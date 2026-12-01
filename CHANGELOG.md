@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.3.0 (2026-12-01)
+
+Phase 1 of the template library: a parameter schema per model that documentation, a GUI and agents
+can share, two new machine templates and a winding designer. Measured live on the FEMM 5 install of
+the 0.2.x suite (build 20261101); numbers in `docs/femm5-facts.md`, "Machine templates".
+
+- `templates.py` (pure): registry of parametric templates with a JSON schema per parameter (type,
+  unit, default, bounds or choices, nullable, description, display group), `list_templates`,
+  `describe`, `validate` (unknown names with suggestions, types, ranges, aliases such as
+  `pole_pairs` -> `poles`, and each template's geometry rules: magnets that do not fit, teeth or
+  yokes that vanish, infeasible windings, invalid sectors) and `build`. Bad input raises
+  `TemplateInputError` (`tool_input`, `hint`). The four benchmarks are registered with full specs
+  and explicit units (mesh sizes in problem units, verified live; currents in A, the round wire's
+  as the peak phasor amplitude; frequency in Hz); `benchmarks.BUILDERS` and `femm_build_benchmark`
+  are unchanged.
+- `winding.py` (pure): star-of-slots designer for 3-phase windings (single or double layer, optional
+  coil span): feasibility with a reason, q, periodicity t = gcd(Q, p), per-slot per-layer phase and
+  sign, slot offset putting phase A's axis at 0 deg, winding factors for any electrical harmonic
+  order (sub-harmonics included). Agrees with `benchmarks.spm_slot_phases` on 12 slots / 4 poles.
+- `templates_pm.py`: `ipm` (inner-rotor interior PM, `layout` "flat" or "v", bridges, centre rib,
+  air pockets, periodic air-gap element) and `spm_outer` (outer-rotor surface PM, stator inside,
+  rotate-and-remesh rotor). Both use the SPM stator code (now `benchmarks._draw_slotted_stator`,
+  which also draws double layers and inward slots; the SPM benchmark's command stream is
+  byte-identical), put the d-axis on phase A at rotor angle 0 (`theta0_deg` 0) and return an
+  analytic `estimate` with its own `tolerance` (`estimate.ipm_gap_b`: one-pole magnetic circuit
+  with saturated bridges). Full machine only.
+- MCP tools `femm_template_list`, `femm_template_describe`, `femm_template_build` (experiments
+  group, 94 tools). `femm_template_build` refuses bad parameters before starting FEMM and sets the
+  session state as `femm_build_benchmark` does.
+- numpy is a core dependency (the experiments import it unconditionally); the `plots` / `dev`
+  extras keep matplotlib.
+- Fix: `femm_health_check` sent numpy booleans to MCP clients as the string `"True"` /
+  `"False"`; check results now carry Python booleans.
+- Tests: `tests/test_winding.py`, `tests/test_templates.py` (schema, validation, builders through a
+  recording link, the three tools on the fake engine), `tests/live/test_live_templates.py` (mesh and
+  health, mean torque vs the dq formula within 3 %, back-EMF balance and period, cogging period,
+  Ld / Lq, estimates within their tolerance).
+
 ## 0.2.1 (2026-11-09)
 
 Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 20261101 (1144).
