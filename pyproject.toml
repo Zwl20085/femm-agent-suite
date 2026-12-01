@@ -30,6 +30,7 @@ Issues = "https://github.com/Zwl20085/femm-agent-suite/issues"
 
 [project.scripts]
 femm-mcp = "femm_agent.server:main"
+femm-studio = "femm_agent.studio:cli"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/femm_agent"]
