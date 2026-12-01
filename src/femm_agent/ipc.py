@@ -25,6 +25,7 @@ import re
 import socket
 import subprocess
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
@@ -65,8 +66,6 @@ _STR_HINT = ("FEMM names and paths cannot contain a double quote or control char
 
 
 def _unsafe_char(ch: str) -> bool:
-    import unicodedata
-
     # " would end the literal; control characters (Cc: \n \r \t NUL NEL ...), line/paragraph separators and
     # lone surrogates are refused outright (they either break the one-line protocol or the .fem file format)
     return ch == '"' or unicodedata.category(ch) in ("Cc", "Zl", "Zp", "Cs")

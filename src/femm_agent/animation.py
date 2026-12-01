@@ -144,7 +144,7 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
     without the arrays. Planar magnetics only.
 
     Memory: all frames are held until the caller drops them (``tri`` int32, ``B`` and ``A`` float32,
-    ``nodes`` float64): about 26 bytes per mesh element per frame, 0.5 MB for a 20 000-element mesh;
+    ``nodes`` float64): about 27 bytes per mesh element per frame (measured on the SPM benchmark), 0.55 MB for a 20 000-element mesh;
     :func:`render_animation` adds one paletted image per frame (about 0.3 MB at the default size). The
     Studio caps an animation at 72 frames (studio/offers.py ANIMATION_FRAME_LIMIT)."""
     import numpy as np

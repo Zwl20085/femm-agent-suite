@@ -22,7 +22,7 @@ import re
 from typing import Any, Callable
 
 STEP_LIMIT = 361          # solves per experiment the page may request
-# Rotation animation: every frame is one solve, and its mesh arrays (about 26 bytes per element) plus a
+# Rotation animation: every frame is one solve, and its mesh arrays (about 27 bytes per element, measured) plus a
 # paletted image (about 0.3 MB) stay in memory until the GIF is written (animation.rotation_frames):
 # about 0.8 MB per frame for a 20 000-element mesh. 72 frames (5 degrees electrical per frame over one
 # period) keep that near 60 MB; the earlier limit of 361 allowed about 300 MB and 361 solves.
