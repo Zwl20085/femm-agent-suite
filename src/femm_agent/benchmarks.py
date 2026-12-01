@@ -187,6 +187,7 @@ def build_ccore(link, path: str, *, gap: float = 1.0, core_width: float = 10.0, 
     return {
         "kind": "ccore", "path": str(path), "units": "millimeters", "depth_mm": depth,
         "groups": {"armature": 1, "core": 2, "coil": 3}, "circuits": ["coil"], "turns": turns, "current": current,
+        "motion": {"groups": [1], "direction": [0.0, 1.0]},          # +y opens the gaps
         "gap_mm": g, "iron": iron_name, "linear": iron.startswith("linear:"),
         "iron_path_mm": l_fe, "core_area_m2": area, "mu_r": mu_r,
         "probe_gap_point": [x0 - w / 2, H + g / 2],
@@ -233,6 +234,7 @@ def build_coilgun(link, path: str, *, slug_radius: float = 0.15625, slug_z: floa
     j = turns * current / (area_in2 * 645.16)  # A/mm^2
     b0 = estimate.thick_solenoid_b_center(j * 1e6, coil_ri * 0.0254, coil_ro * 0.0254, coil_len * 0.0254)
     return {"kind": "coilgun", "path": str(path), "units": "inches", "groups": {"slug": 1, "coil": 3},
+            "motion": {"groups": [1], "direction": [0.0, 1.0]},              # slug along the axis (+z)
             "circuits": ["coil"], "turns": turns, "current": current, "J_A_per_mm2": j,
             "estimate": {"B_center_no_slug_T": b0,
                          "notes": "thick-solenoid centre field (slug perturbs it locally)"}}

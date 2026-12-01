@@ -183,16 +183,88 @@ def test_offers_follow_metadata_not_names():
     ids = [o["id"] for o in offers.offers(machine)]
     assert ids == ["cogging", "back_emf", "torque_vs_angle", "inductance_dq", "animation"]
     assert [o["id"] for o in offers.offers({**machine, "slots": None, "circuits": []})] == ["animation"]
-    act = offers.offers({"groups": {"plunger": 1, "coil": 3}, "circuits": ["coil"], "units": "millimeters"}, {1: 4.0})
+    act = offers.offers({"groups": {"plunger": 1, "coil": 3}, "motion": {"groups": [1], "direction": [0, 1]},
+                         "circuits": ["coil"], "units": "millimeters"}, {1: 4.0})
     assert [o["id"] for o in act] == ["force_vs_position", "inductance"]
     assert act[0]["options"][2]["default"] == 1.0                 # dy = 0.25 x the moving group's smaller side
+    assert act[0]["default"] and not act[1]["default"]
+    # groups alone (a transformer's windings) do not make a moving part; no keys, no offers
+    assert offers.offers({"groups": {"core": 2, "primary": 3}, "circuits": ["primary", "secondary"]}) == []
     assert offers.offers({"circuits": ["wire"]}) == []
-    name, args, kw = offers.call_spec("cogging", {"steps": 9, "periods": 1.0}, machine)
+    name, args, kw = offers.call_spec("cogging", {"steps": 13, "periods": 1.0}, machine)
     assert name == "experiments.cogging" and kw["method"] == "age" and kw["gap_boundary"] == "G" and kw["poles"] == 6
+    cog = offers.offers(machine)[0]
+    assert cog["options"][0]["min"] == 13 and "virtual work" in cog["options"][0]["hint"]
+    with pytest.raises(offers.OptionError):
+        offers.clean_options(cog, {"steps": 9})                    # below 13: refused with the reason in the hint
     with pytest.raises(offers.OptionError):
         offers.clean_options(offers.offers(machine)[0], {"steps": 10 ** 6})
     with pytest.raises(offers.OptionError):
         offers.clean_options(offers.offers(machine)[0], {"bogus": 1})
+
+
+def test_offers_for_the_new_templates_come_from_metadata_keys():
+    from femm_agent import experiments_induction
+    from test_templates import Rec as Rec2
+
+    def meta_of(name, **params):
+        return templates.build(Rec2(), name, f"m/{name}.fem", **params)
+
+    im = meta_of("induction")
+    o = offers.offers(im)
+    assert [x["id"] for x in o] == ["torque_vs_slip"] and o[0]["default"]
+    opts = offers.clean_options(o[0], {})
+    assert opts == {"slip_max": 1.0, "points": 10, "average_positions": False}
+    name, args, kw = offers.call_spec("torque_vs_slip", opts, im)
+    assert name == "experiments_induction.torque_vs_slip" and offers.resolve(name) is experiments_induction.torque_vs_slip
+    assert args[0][0] == 0.0 and args[0][-1] == 1.0 and len(args[0]) == 10 and args[0] == sorted(args[0])
+    assert args[0][1] == pytest.approx(0.005)
+    assert kw["poles"] == 4 and kw["current"] == im["slip_test"]["current"] and "rotor_angles" not in kw
+    kw2 = offers.call_spec("torque_vs_slip", dict(opts, average_positions=True), im)[2]
+    assert kw2["rotor_angles"] == pytest.approx(im["rotor_angles_one_pitch"])
+    assert "experiments_induction.torque_vs_slip(link, [0.0, 0.005" in offers.call_line("torque_vs_slip", opts, im)
+
+    ind = meta_of("inductor_ei")
+    o = {x["id"]: x for x in offers.offers(ind)}
+    assert list(o) == ["inductance_vs_current", "inductance"] and o["inductance_vs_current"]["default"]
+    lo = offers.clean_options(o["inductance_vs_current"], {})
+    name, args, kw = offers.call_spec("inductance_vs_current", lo, ind)
+    assert name == "experiments.inductance" and kw["circuits"] == ["coil"] and len(kw["currents"]) == lo["points"]
+    assert kw["currents"][-1] == pytest.approx(max(ind["inductance_test"]["currents"]))
+
+    tr = meta_of("transformer")
+    o = offers.offers(tr)
+    assert [x["id"] for x in o] == ["inductance"] and o[0]["default"]
+    assert o[0]["options"][0]["default"] == tr["current_primary"]
+    assert offers.call_spec("inductance", {"current": 0.2}, tr)[2]["circuits"] == ["primary", "secondary"]
+
+    so = meta_of("solenoid")
+    o = {x["id"]: x for x in offers.offers(so)}
+    assert list(o) == ["force_vs_position", "inductance"] and o["force_vs_position"]["default"]
+    fo = offers.clean_options(o["force_vs_position"], {})
+    assert fo["group"] == 1 and fo["dx"] == 0 and fo["dy"] == pytest.approx(0.1 * so["gap_mm"]) and fo["steps"] == 9
+
+    for m in (im, ind, tr, so):                       # every reproduction snippet compiles
+        chosen = [(x["id"], offers.clean_options(x, {})) for x in offers.offers(m)]
+        compile(offers.snippet(m["kind"], {}, chosen, m, "0.3.0", "job"), "snippet", "exec")
+
+
+def test_headline_reads_list_entries():
+    res = {"summary": {"L_secant_H": {"coil": [6e-3, 5e-3, 2.5e-3]}}, "health_summary": {"verdict": "CHECK"}}
+    h = offers.headline("inductance_vs_current", res, {"circuits": ["coil"]})
+    assert [x["value"] for x in h] == pytest.approx([6.0, 2.5]) and h[0]["unit"] == "mH"
+    slip = {"summary": {"peak_torque_Nm": 2.48, "slip_at_peak": 0.03, "synchronous_speed_rpm": 1500.0},
+            "health_summary": {"verdict": "CHECK"}}
+    assert [x["value"] for x in offers.headline("torque_vs_slip", slip, {})] == [2.48, 0.03, 1500.0]
+
+
+def test_params_used_marks_changes():
+    full = templates.validate("solenoid", {"gap": 1.5})
+    used = studio_app.params_used("solenoid", full)
+    assert [u["name"] for u in used] == [q["name"] for q in templates.describe("solenoid")["parameters"]]
+    ch = [u["name"] for u in used if u["changed"]]
+    assert ch == ["gap"]
+    assert studio_app._same(2, 2.0) and not studio_app._same(True, 1) and studio_app._same(None, None)
 
 
 def test_geometry_faces_of_fixture():
@@ -210,7 +282,7 @@ def test_geometry_faces_of_fixture():
 
 def test_job_lifecycle_and_sse(studio):
     s, v, _ = req(studio, "POST", "/api/jobs", {"template": "spm", "params": SPM_AGE,
-                                                "experiments": [{"id": "cogging", "options": {"steps": 7}}]})
+                                                "experiments": [{"id": "cogging", "options": {"steps": 13}}]})
     assert s == 200 and v["ok"], v
     jid = v["result"]["job"]["id"]
     events, ids = sse(studio, jid)
@@ -220,7 +292,7 @@ def test_job_lifecycle_and_sse(studio):
     stages = [e["stage"] for e in events if e["type"] == "stage"]
     assert stages == ["build", "solve", "health", "field", "cogging"]
     prog = [e for e in events if e["type"] == "progress"]
-    assert [e["step"] for e in prog if not e.get("done")] == list(range(1, 8))
+    assert [e["step"] for e in prog if not e.get("done")] == list(range(1, 14))
     assert all(e["offer"] == "cogging" for e in prog)
     assert {"angle_deg", "cogging_torque_Nm"} <= set(prog[0]["values"])
     assert any(e.get("done") for e in prog)                       # the experiment's own final event
@@ -230,8 +302,12 @@ def test_job_lifecycle_and_sse(studio):
     assert res["verdict"] in ("PASS", "CHECK", "FAIL") and res["health"]["checks"]
     assert all(c["verdict"] in ("PASS", "CHECK", "FAIL") for c in res["health"]["checks"])
     cog = res["experiments"]["cogging"]
-    assert cog["verdict"] == cog["health_summary"]["verdict"] and len(cog["rows"]) == 7
+    assert cog["verdict"] == cog["health_summary"]["verdict"] and len(cog["rows"]) == 13
     assert res["headline"] and all(h["verdict"] == cog["verdict"] for h in res["headline"])
+    used = {u["name"]: u for u in res["params_used"]}
+    assert used["rotor_method"]["value"] == "age" and used["rotor_method"]["changed"]
+    assert [u["name"] for u in res["params_used"] if u["changed"]] == ["rotor_method"]
+    assert cog["options"] == {"steps": 13, "periods": 1.0}
     assert "experiments.cogging(link, [1]" in res["snippet"] and "templates.build(link, 'spm'" in res["snippet"]
     compile(res["snippet"], "snippet", "exec")
     paths = {f["path"] for f in res["files"]}

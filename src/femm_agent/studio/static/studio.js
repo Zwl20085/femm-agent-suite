@@ -5,7 +5,8 @@
 (function () {
   const SVGNS = "http://www.w3.org/2000/svg";
   const $ = (sel, root) => (root || document).querySelector(sel);
-  const FAMILY_TITLES = { "pm-machine": "PM machines", actuator: "Actuators", conductor: "Conductors" };
+  const FAMILY_TITLES = { "pm-machine": "PM machines", "induction-machine": "Induction machines", actuator: "Actuators",
+    inductor: "Inductors", transformer: "Transformers", conductor: "Conductors" };
   const GROUP_TITLES = { geometry: "Geometry", stator: "Stator", rotor: "Rotor", magnets: "Magnets", winding: "Winding",
     excitation: "Excitation", materials: "Materials", domain: "Domain", mesh: "Mesh", solver: "Solver" };
   const CLASS_TITLES = { steel: "steel", magnet: "magnet", copper: "copper", air: "air", nomesh: "no mesh" };
@@ -553,7 +554,10 @@
             updateRunButton();
           });
         }
+        const hintId = op.hint ? id + "-hint" : null;
+        if (hintId) input.setAttribute("aria-describedby", hintId);
         opts.append(el("div", { class: "opt" }, el("label", { for: id, text: op.label }), input, el("span", { class: "unit", text: op.unit === "-" || op.unit === "1" ? "" : op.unit })));
+        if (op.hint) opts.append(el("div", { class: "ohint small muted", id: hintId, text: `${op.label}: ${op.hint}` }));
       }
       if (o.options.length) wrap.append(opts);
       box.append(wrap);
@@ -797,6 +801,7 @@
     const hs = res.health ? res.health.summary : null;
     v.append(badge(res.verdict), el("div", {}, el("strong", { text: `Model health ${res.verdict}` }),
       el("div", { class: "small muted", text: hs ? `${hs.passed} passed, ${hs.failed} failed, ${hs.not_applicable} not applicable · ${S.tpl === res.template ? "" : res.template + " · "}job ${jobId}` : "health check did not run" })));
+    renderUsed(jobId, res);
     const tb = $("#headline tbody");
     tb.textContent = "";
     const fieldRow = res.field && typeof res.field.B_max_T === "number" ? [{ label: "|B| max (element)", value: res.field.B_max_T, unit: "T", verdict: res.verdict, source: "field map" }] : [];
@@ -870,6 +875,66 @@
     }
     $("#plots-empty").hidden = !!plots.children.length;
     if (plots.children.length) dotTab("plots");
+  }
+
+  // ------------------------------------------------------------------ parameters a job ran with
+  function showValue(v) {
+    if (v === null || v === undefined) return "auto";
+    if (typeof v === "boolean") return v ? "yes" : "no";
+    return typeof v === "number" ? fmt(v) : String(v);
+  }
+
+  function renderUsed(jobId, res) {
+    const used = res.params_used || [];
+    const changed = used.filter((p) => p.changed);
+    $("#used-summary").textContent = `Parameters used: ${res.template}, ` +
+      (changed.length ? `${changed.length} changed from default (${changed.map((p) => p.name).join(", ")})` : "all defaults");
+    const tb = $("#used tbody");
+    tb.textContent = "";
+    for (const p of used) {
+      const tr = el("tr", { class: p.changed ? "changed" : "", title: p.changed ? `default ${showValue(p.default)}` : "default" },
+        el("td", {}, p.name, p.changed ? el("span", { class: "src", text: `default ${showValue(p.default)}` }) : null),
+        el("td", { class: "num", text: showValue(p.value) }), el("td", { class: "unitc", text: p.unit === "-" || p.unit === "1" ? "" : p.unit }));
+      tb.append(tr);
+    }
+    const exps = Object.entries(res.experiments || {});
+    $("#used-exps").textContent = exps.length ? "Experiments: " + exps.map(([k, x]) =>
+      `${k.replace(/_/g, " ")} (${Object.entries(x.options || {}).map(([n, v]) => `${n} ${showValue(v)}`).join(", ") || "no options"})`).join("; ") : "";
+    $("#load-note").textContent = "";
+    $("#load-params").onclick = () => loadParams(res);
+    // open by default when something was changed, so the highlighted values are seen next to the numbers
+    $("#used-block").open = changed.length > 0;
+  }
+
+  async function loadParams(res) {
+    const note = $("#load-note");
+    if (!S.catalogue) return;
+    if (S.tpl !== res.template) {
+      const sel = $("#template");
+      sel.value = res.template;
+      if (sel.value !== res.template) { note.textContent = `template ${res.template} is not in this Studio`; return; }
+      await selectTemplate(res.template);
+    }
+    for (const p of S.schema.parameters) {
+      const v = res.params && p.name in res.params ? res.params[p.name] : p.default;
+      const input = document.getElementById("p-" + p.name);
+      if (!input) continue;
+      setInput(p, input, v);
+      S.values[p.name] = v;
+      delete S.errors[p.name];
+      fieldError(p.name, null);
+      input.closest(".prow").classList.toggle("changed", JSON.stringify(v) !== JSON.stringify(p.default));
+    }
+    // the experiments and their options, too
+    for (const key of Object.keys(S.offerSel)) if (key.startsWith(res.template + ":")) S.offerSel[key] = false;
+    for (const [k, x] of Object.entries(res.experiments || {})) {
+      S.offerSel[res.template + ":" + k] = true;
+      S.offerOpts[res.template + ":" + k] = { ...(x.options || {}) };
+    }
+    showMsg($("#form-error"), null);
+    updateFormState();
+    note.textContent = "loaded: the preview updates";
+    schedule(0);
   }
 
   function dotTab(view) {

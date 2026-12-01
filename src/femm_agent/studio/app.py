@@ -165,6 +165,29 @@ def group_extents(model: femfile.FemmFile) -> dict[int, float]:
     return {g: min(b[1] - b[0], b[3] - b[2]) or max(b[1] - b[0], b[3] - b[2]) for g, b in box.items()}
 
 
+def params_used(template: str, params: dict) -> list[dict[str, Any]]:
+    """The parameters a job ran with, in schema order: name, value, default, unit, group and whether
+    the value differs from the template default (the page highlights those and can load them back)."""
+    try:
+        spec = templates.describe(template)["parameters"]
+    except templates.TemplateInputError:
+        return [{"name": k, "value": v, "default": None, "unit": "", "group": "", "changed": True}
+                for k, v in params.items()]
+    out = []
+    for q in spec:
+        v = params.get(q["name"], q.get("default"))
+        out.append({"name": q["name"], "value": v, "default": q.get("default"), "unit": q.get("unit", ""),
+                    "group": q.get("group", ""), "changed": not _same(v, q.get("default"))})
+    return out
+
+
+def _same(a: Any, b: Any) -> bool:
+    num = (int, float)
+    if isinstance(a, num) and isinstance(b, num) and not isinstance(a, bool) and not isinstance(b, bool):
+        return float(a) == float(b)
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
 def public_meta(meta: dict) -> dict:
     """Builder metadata safe to send to the page (no file paths)."""
     return _jsonable({k: v for k, v in meta.items() if k not in ("path",)})
@@ -425,7 +448,8 @@ class Studio:
         stages = ["build", "solve", "health", "field"] + [o for o, _ in job.chosen]
         model = (job.dir / f"{job.template}.fem").as_posix()
         res: dict[str, Any] = {"template": job.template, "params": job.params, "output_dir": str(job.dir),
-                               "model": f"{job.template}.fem", "experiments": {}, "errors": {}}
+                               "model": f"{job.template}.fem", "experiments": {}, "errors": {},
+                               "params_used": params_used(job.template, job.params)}
         state = "done"
 
         def stage(name: str, label: str) -> None:

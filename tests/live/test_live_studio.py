@@ -71,7 +71,7 @@ def test_live_preview_every_template(studio, name):
     print(f"{name}: preview {time.time() - t0:.2f} s, {g['closed_outlines']} regions, {len(g['labels'])} labels")
 
 
-@pytest.mark.parametrize("name", ["spm", "ipm"])
+@pytest.mark.parametrize("name", ["spm", "ipm", "spm_outer"])
 def test_live_studio_job(studio, name):
     s, v = call(studio, "POST", "/api/preview", {"template": name, "params": {}})
     offered = {o["id"] for o in v["result"]["offers"]}
@@ -100,4 +100,57 @@ def test_live_studio_job(studio, name):
     assert gif.is_file() and gif.stat().st_size > 0 and res["experiments"]["animation"]["animation"]["frames"] == 6
     assert (Path(res["output_dir"]) / "field_B.png").is_file()
     assert not res["errors"]
+    assert res["params_used"] and not any(u["changed"] for u in res["params_used"])
     print(f"{name}: job {elapsed:.1f} s, cogging p-p {pp:.4g} N*m, health {res['verdict']}, gif {gif.stat().st_size} B")
+
+
+# one job per template added in 0.3.0, with the experiment its metadata offers (reduced sizes for speed)
+NEW_TEMPLATE_JOBS = {
+    "induction": ({"torque_vs_slip"}, [{"id": "torque_vs_slip", "options": {"points": 4}}]),
+    "inductor_ei": ({"inductance_vs_current", "inductance"},
+                    [{"id": "inductance_vs_current", "options": {"points": 4}}, {"id": "inductance"}]),
+    "transformer": ({"inductance"}, [{"id": "inductance"}]),
+    "solenoid": ({"force_vs_position", "inductance"}, [{"id": "force_vs_position", "options": {"steps": 5}}]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NEW_TEMPLATE_JOBS))
+def test_live_studio_job_new_templates(studio, name):
+    want, exps = NEW_TEMPLATE_JOBS[name]
+    s, v = call(studio, "POST", "/api/preview", {"template": name, "params": {}})
+    offered = {o["id"]: o for o in v["result"]["offers"]}
+    assert set(offered) == want
+    assert {o["id"] for o in offered.values() if o["default"]} == {e["id"] for e in exps} | (
+        {"inductance"} if name == "inductor_ei" else set())
+    t0 = time.time()
+    s, v = call(studio, "POST", "/api/jobs", {"template": name, "params": {}, "experiments": exps})
+    assert s == 200 and v["ok"], v
+    jid = v["result"]["job"]["id"]
+    events = stream(studio, jid)
+    elapsed = time.time() - t0
+    stages = [e["stage"] for e in events if e["type"] == "stage"]
+    assert stages == ["build", "solve", "health", "field"] + [e["id"] for e in exps]
+    assert events[-1]["type"] == "done" and events[-1]["state"] == "done", events[-1]
+    s, v = call(studio, "GET", f"/api/jobs/{jid}")
+    res = v["result"]["result"]
+    assert not res["errors"], res["errors"]
+    assert res["health"]["summary"]["failed"] == 0, res["health"]["summary"]       # model health not FAIL
+    assert (Path(res["output_dir"]) / "field_B.png").is_file()
+    verdicts = {k: x["verdict"] for k, x in res["experiments"].items()}
+    failing = {k: x["health_summary"]["failing"] for k, x in res["experiments"].items()}
+    for e in exps:
+        prog = [ev for ev in events if ev["type"] == "progress" and ev["offer"] == e["id"] and not ev.get("done")]
+        assert prog and prog[-1]["step"] == prog[-1]["total"]
+    if name == "induction":
+        prog = [ev for ev in events if ev["type"] == "progress" and ev["offer"] == "torque_vs_slip" and not ev.get("done")]
+        assert [ev["values"]["slip"] for ev in prog] == [r[0] for r in res["experiments"]["torque_vs_slip"]["rows"]]
+        assert all("torque_Nm" in ev["values"] for ev in prog)                          # the live curve
+        assert {h["label"] for h in res["headline"]} >= {"peak torque", "slip at peak torque"}
+        assert any(e["key"] == "psi_phase_peak_Wb_at_s0" for e in res["estimates"])
+    if name == "transformer":
+        # known: secant mutuals of the M-19 core are not reciprocal at one test current (docs/femm5-facts.md)
+        assert failing["inductance"] in ([], ["mutual_reciprocity"])
+    else:
+        assert all(vd != "FAIL" for vd in verdicts.values()), failing
+    print(f"{name}: job {elapsed:.1f} s, health {res['verdict']}, experiments {verdicts}, failing {failing}, "
+          f"headline {[(h['label'], round(h['value'], 5)) for h in res['headline']]}")

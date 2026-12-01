@@ -5,9 +5,14 @@ The offer list is derived from the template builder's metadata keys, never from 
 templates added to the registry appear with the right experiments without a Studio change:
 
 * a rotating machine (``rotate_groups`` and ``poles``): cogging (needs ``slots``), back-EMF (needs
-  ``circuits``), torque vs angle and dq inductance (three circuits), rotation animation;
-* a part that moves (``groups`` without ``rotate_groups``): force vs position (group to move and
-  step are options), inductance matrix when there are ``circuits``;
+  ``circuits``), torque vs angle and dq inductance (three circuits), rotation animation; an air-gap
+  element with ``air_gap_rotor_side = 'outer'`` runs them with ``gap_side='outer'``;
+* a cage induction machine (``slip_test``, the arguments of torque_vs_slip): torque vs slip, with
+  rotor-position averaging offered when ``rotor_angles_one_pitch`` is present;
+* a part that moves (``motion`` = {groups, direction, step?, steps?}): force vs position;
+* an inductance test (``inductance_test`` = {circuits, currents} for L(I), {circuits, current} for
+  the matrix): inductance vs current when it lists ``currents``; the inductance matrix whenever
+  there are ``circuits`` and a ``motion`` or ``inductance_test`` key;
 * every model: the health check and the |B| field map (always run, not optional).
 """
 from __future__ import annotations
@@ -17,6 +22,10 @@ import re
 from typing import Any, Callable
 
 STEP_LIMIT = 361          # solves per experiment the page may request
+COGGING_MIN_STEPS = 13    # experiments.COGGING_MIN_STEPS_PER_PERIOD
+COGGING_STEPS_HINT = ("at least 13: with fewer samples per cogging period the check of the torque against "
+                      "virtual work (dW'/dtheta from coenergy differences) is too coarse and fails "
+                      "(measured: 9 steps FAIL, 13 and 31 PASS)")
 
 
 class OptionError(ValueError):
@@ -43,11 +52,18 @@ def rotor_method(meta: dict) -> str:
     return "age" if meta.get("air_gap_boundary") else "rotate"
 
 
+def _gap_side_kw(meta: dict) -> dict[str, Any]:
+    """``gap_side`` for the experiments when the metadata puts the rotor on the OUTER side of the
+    air-gap element (``air_gap_rotor_side``); the experiments' default is 'inner'."""
+    return {"gap_side": "outer"} if meta.get("air_gap_rotor_side") == "outer" else {}
+
+
 def _rotation_kw(meta: dict) -> dict[str, Any]:
     method = rotor_method(meta)
     kw: dict[str, Any] = {"method": method, "center": tuple(meta.get("center") or (0.0, 0.0))}
     if method == "age":
         kw["gap_boundary"] = meta.get("air_gap_boundary")
+        kw.update(_gap_side_kw(meta))
     elif meta.get("torque_groups"):
         kw["torque_groups"] = list(meta["torque_groups"])
     return kw
@@ -90,7 +106,8 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
         if meta.get("slots"):
             out.append({"id": "cogging", "title": "Cogging torque",
                         "description": "Zero-current torque over one cogging period with its harmonics.",
-                        "options": [_opt("steps", "steps", "int", 31, "1", min=3, max=STEP_LIMIT),
+                        "options": [_opt("steps", "steps", "int", 31, "1", min=COGGING_MIN_STEPS, max=STEP_LIMIT,
+                                         hint=COGGING_STEPS_HINT),
                                     _opt("periods", "periods", "float", 1.0, "1", min=0.25, max=4.0)],
                         "chart": {"x": "angle_deg", "y": "cogging_torque_Nm", "xlabel": "rotor angle (deg mech)",
                                   "ylabel": "cogging torque (N*m)"}, "default": True})
@@ -125,29 +142,101 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
                                 _opt("zero_currents", "open circuit", "bool", True)],
                     "chart": {"x": "angle_deg", "y": "torque_Nm", "xlabel": "rotor angle (deg mech)",
                               "ylabel": "torque (N*m)"}, "default": False})
-    elif _moving_groups(meta):
+    elif isinstance(meta.get("slip_test"), dict):
+        st = meta["slip_test"]
+        avg = meta.get("rotor_angles_one_pitch")
+        opts = [_opt("slip_max", "largest slip", "float", 1.0, "1", min=0.001, max=2.0),
+                _opt("points", "slips", "int", len(SLIP_FRACTIONS) + 1, "1", min=3, max=40)]
+        if isinstance(avg, list) and avg:
+            opts.append(_opt("average_positions", f"average {len(avg)} rotor positions", "bool", False))
+        out.append({"id": "torque_vs_slip", "title": "Torque vs slip",
+                    "description": (f"Frozen-rotor time-harmonic solve per slip at constant current "
+                                    f"({_fmt_num(st.get('current'))} A peak, {_fmt_num(st.get('frequency'))} Hz): "
+                                    "torque, bar loss, flux linkage, power factor; air-gap power balance checked. "
+                                    "Averaging over rotor positions balances the phases at high slip "
+                                    f"({len(avg) if isinstance(avg, list) else 1} x the solves)."),
+                    "options": opts,
+                    "chart": {"x": "slip", "y": "torque_Nm", "xlabel": "slip", "ylabel": "torque (N*m)"},
+                    "default": True})
+    else:
+        motion = meta.get("motion") if isinstance(meta.get("motion"), dict) else None
+        it = meta.get("inductance_test") if isinstance(meta.get("inductance_test"), dict) else None
         groups = _moving_groups(meta)
-        g0 = groups[0][1]
-        side = (group_bbox or {}).get(g0)
-        step = float(f"{0.25 * side:.2g}") if side else 0.25
-        out.append({"id": "force_vs_position", "title": "Force vs position",
-                    "description": "Move one group step by step and re-solve: WST force checked against "
-                                   "virtual work dW'/ds.",
-                    "options": [_opt("group", "moving group", "choice", g0, "-",
-                                     choices=[g for _, g in groups], labels=[f"{n} ({g})" for n, g in groups]),
-                                _opt("dx", "step x", "float", 0.0, units, min=-1e4, max=1e4),
-                                _opt("dy", "step y", "float", step, units, min=-1e4, max=1e4),
-                                _opt("steps", "steps", "int", 9, "1", min=2, max=STEP_LIMIT)],
-                    "chart": {"x": "position", "y": "F_along_motion_N", "xlabel": f"displacement ({units})",
-                              "ylabel": "force along motion (N)"}, "default": True})
-        if circuits:
+        mgroups = [int(g) for g in (motion or {}).get("groups") or [] if isinstance(g, (int, float))]
+        if motion is not None and mgroups:
+            names = {g: n for n, g in groups}
+            g0 = mgroups[0]
+            ux, uy = _unit((motion.get("direction") or [0.0, 1.0]))
+            if isinstance(motion.get("step"), (int, float)) and motion["step"] > 0:
+                step = float(motion["step"])
+            else:
+                side = (group_bbox or {}).get(g0)
+                step = float(f"{0.25 * side:.2g}") if side else 0.25
+            nsteps = int(motion.get("steps") or 9)
+            out.append({"id": "force_vs_position", "title": "Force vs position",
+                        "description": "Move one group step by step and re-solve: WST force checked against "
+                                       "virtual work dW'/ds.",
+                        "options": [_opt("group", "moving group", "choice", g0, "-", choices=mgroups,
+                                         labels=[f"{names.get(g, 'group')} ({g})" for g in mgroups]),
+                                    _opt("dx", "step x", "float", _round(ux * step), units, min=-1e4, max=1e4),
+                                    _opt("dy", "step y", "float", _round(uy * step), units, min=-1e4, max=1e4),
+                                    _opt("steps", "steps", "int", nsteps, "1", min=2, max=STEP_LIMIT)],
+                        "chart": {"x": "position", "y": "F_along_motion_N", "xlabel": f"displacement ({units})",
+                                  "ylabel": "force along motion (N)"}, "default": True})
+        lofi = it is not None and isinstance(it.get("currents"), list) and it["currents"]
+        if lofi:
+            cs = [float(c) for c in it["currents"] if isinstance(c, (int, float))]
+            c0 = (list(it.get("circuits") or circuits) or ["?"])[0]
+            out.append({"id": "inductance_vs_current", "title": "Inductance vs current L(I)",
+                        "description": f"Excite {c0} alone at evenly spaced currents up to the largest one: secant "
+                                       "and incremental inductance; saturation shows as a falling L.",
+                        "options": [_opt("i_max", "largest current", "float", max(cs), "A", min=1e-6, max=1e5),
+                                    _opt("points", "currents", "int", len(cs), "1", min=2, max=40)],
+                        "chart": {"x": "current_A", "y": "L_secant_H", "xlabel": "current (A)",
+                                  "ylabel": f"secant inductance {c0} (H)"}, "default": motion is None})
+        if circuits and (motion is not None or it is not None):
+            cur = (it or {}).get("current")
+            cur = float(cur) if isinstance(cur, (int, float)) and cur > 0 else float(meta.get("current") or 1.0) or 1.0
             out.append({"id": "inductance", "title": "Inductance matrix",
-                        "description": "Self and mutual inductance by flux-linkage differences.",
-                        "options": [_opt("current", "test current", "float",
-                                         float(meta.get("current") or 1.0) or 1.0, "A", min=1e-6, max=1e5)],
+                        "description": "Self and mutual inductance by flux-linkage differences (one test current "
+                                       "in each circuit in turn).",
+                        "options": [_opt("current", "test current", "float", cur, "A", min=1e-6, max=1e5)],
                         "chart": {"x": "current_A", "y": f"psi_{circuits[0]}_per_A", "xlabel": "current (A)",
-                                  "ylabel": "psi per A (H)"}, "default": False})
+                                  "ylabel": "psi per A (H)"},
+                        "default": motion is None})
     return out
+
+
+# torque_vs_slip: slips = [0] + points - 1 log-spaced up to slip_max (same spread as the default sweep)
+SLIP_FRACTIONS = (0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.5, 1.0)
+
+
+def slips_for(slip_max: float, points: int) -> list[float]:
+    """0 plus ``points - 1`` slips spaced logarithmically from slip_max / 200 to slip_max (the
+    experiment's default spread: dense near the breakdown slip)."""
+    n = int(points) - 1
+    if n == 1:
+        return [0.0, float(slip_max)]
+    lo = math.log10(slip_max / 200.0)
+    hi = math.log10(slip_max)
+    return [0.0] + [float(f"{10 ** (lo + (hi - lo) * k / (n - 1)):.4g}") for k in range(n)]
+
+
+def _unit(v: Any) -> tuple[float, float]:
+    try:
+        x, y = float(v[0]), float(v[1])
+    except (TypeError, ValueError, IndexError):
+        return 0.0, 1.0
+    n = math.hypot(x, y)
+    return (x / n, y / n) if n > 0 else (0.0, 1.0)
+
+
+def _round(v: float) -> float:
+    return 0.0 if abs(v) < 1e-12 else float(f"{v:.4g}")
+
+
+def _fmt_num(v: Any) -> str:
+    return f"{v:g}" if isinstance(v, (int, float)) else "?"
 
 
 def clean_options(offer: dict, opts: dict | None) -> dict[str, Any]:
@@ -212,6 +301,7 @@ def call_spec(offer_id: str, opts: dict, meta: dict) -> tuple[str, list, dict]:
                               "center": tuple(meta.get("center") or (0.0, 0.0))}
         if rotor_method(meta) == "age":
             kw["gap_boundary"] = meta.get("air_gap_boundary")
+            kw.update(_gap_side_kw(meta))
         elif meta.get("torque_groups"):
             kw["torque_groups"] = list(meta["torque_groups"])
         return "experiments.inductance", [], kw
@@ -224,15 +314,31 @@ def call_spec(offer_id: str, opts: dict, meta: dict) -> tuple[str, list, dict]:
         return "experiments.force_vs_position", [[opts["group"]]], {"dx": opts["dx"], "dy": opts["dy"],
                                                                     "steps": opts["steps"]}
     if offer_id == "inductance":
-        return "experiments.inductance", [], {"circuits": circuits, "current": opts["current"]}
+        it = meta.get("inductance_test") if isinstance(meta.get("inductance_test"), dict) else {}
+        return "experiments.inductance", [], {"circuits": list(it.get("circuits") or circuits),
+                                              "current": opts["current"]}
+    if offer_id == "inductance_vs_current":
+        it = meta.get("inductance_test") or {}
+        n = opts["points"]
+        cur = [float(f"{opts['i_max'] * k / n:.6g}") for k in range(1, n + 1)]
+        return "experiments.inductance", [], {"circuits": list(it.get("circuits") or circuits[:1]), "currents": cur}
+    if offer_id == "torque_vs_slip":
+        kw = dict(meta["slip_test"])
+        kw["circuits"] = list(kw.get("circuits") or circuits)
+        if opts.get("average_positions") and meta.get("rotor_angles_one_pitch"):
+            kw["rotor_angles"] = [float(a) for a in meta["rotor_angles_one_pitch"]]
+        if meta.get("center"):
+            kw.setdefault("center", tuple(meta["center"]))
+        return "experiments_induction.torque_vs_slip", [slips_for(opts["slip_max"], opts["points"])], kw
     raise OptionError(f"unknown experiment {offer_id!r}")
 
 
 def resolve(name: str) -> Callable[..., dict]:
-    from .. import animation, experiments
+    from .. import animation, experiments, experiments_induction
 
     mod, fn = name.split(".")
-    return getattr({"experiments": experiments, "animation": animation}[mod], fn)
+    return getattr({"experiments": experiments, "animation": animation,
+                    "experiments_induction": experiments_induction}[mod], fn)
 
 
 def run_offer(link, offer_id: str, opts: dict, meta: dict, out_dir, restore_path: str) -> dict:
@@ -261,7 +367,7 @@ def snippet(template: str, params: dict, chosen: list[tuple[str, dict]], meta: d
     plist = ",\n".join(f"        {k!r}: {_py(v)}" for k, v in params.items())
     lines = [f'"""Reproduces FEMM Studio job {job_id} with the Python API (femm-agent-suite {version})."""',
              "from pathlib import Path", "",
-             "from femm_agent import animation, diagnostics, experiments, ipc, templates", "",
+             "from femm_agent import animation, diagnostics, experiments, experiments_induction, ipc, templates", "",
              'out = Path("femm-studio-run").resolve()     # any folder', "out.mkdir(exist_ok=True)",
              f'model = (out / "{template}.fem").as_posix()',
              "link = ipc.launch(port=ipc.pick_free_port())", "try:",
@@ -292,6 +398,10 @@ _HEADLINES: dict[str, list[tuple[str, str, str, float]]] = {
     "inductance_dq": [("PM flux linkage psi_pm", "psi_pm_Wb", "Wb", 1.0), ("Ld", "Ld_H", "mH", 1e3), ("Lq", "Lq_H", "mH", 1e3),
                       ("saliency Lq/Ld", "saliency_Lq_over_Ld", "1", 1.0)],
     "inductance": [("self inductance, {c}", "self_H.{c}", "mH", 1e3)],
+    "inductance_vs_current": [("L secant at the smallest current, {c}", "L_secant_H.{c}.0", "mH", 1e3),
+                              ("L secant at the largest current, {c}", "L_secant_H.{c}.-1", "mH", 1e3)],
+    "torque_vs_slip": [("peak torque", "peak_torque_Nm", "N*m", 1.0), ("slip at peak torque", "slip_at_peak", "1", 1.0),
+                       ("synchronous speed", "synchronous_speed_rpm", "rpm", 1.0)],
     "force_vs_position": [("force at start", "force_at_start_N", "N", 1.0), ("max |force|", "max_abs_force_N", "N", 1.0)],
     "animation": [("|B| max over frames", "B_max_T", "T", 1.0),
                   ("mean torque over frames", "torque_mean_Nm", "N*m", 1.0)],
@@ -299,10 +409,17 @@ _HEADLINES: dict[str, list[tuple[str, str, str, float]]] = {
 
 
 def _dig(d: Any, path: str) -> Any:
+    """``a.b.c`` into nested dicts; a part that is an integer (``0``, ``-1``) indexes a list."""
     for part in path.split("."):
-        if not isinstance(d, dict) or part not in d:
+        if isinstance(d, list) and re.fullmatch(r"-?\d+", part):
+            i = int(part)
+            if not -len(d) <= i < len(d):
+                return None
+            d = d[i]
+        elif isinstance(d, dict) and part in d:
+            d = d[part]
+        else:
             return None
-        d = d[part]
     return d
 
 
@@ -355,7 +472,20 @@ ESTIMATE_LINKS: dict[str, tuple[str, Callable[[dict, dict, str], float | None], 
                 "force at the built position", "N"),
     "inductance_H": ("inductance", lambda r, o, c: _dig(r.get("summary") or {}, f"self_H.{c}"), 60.0,
                      "self inductance", "H"),
+    "psi_phase_peak_Wb_at_s0": ("torque_vs_slip", lambda r, o, c: _row_at(r, "slip", 0.0, f"psi_{c}_Wb"), 15.0,
+                                "phase flux linkage at s -> 0 (magnetising)", "Wb"),
 }
+
+
+def _row_at(res: dict, key_col: str, key: float, column: str) -> float | None:
+    cols = res.get("columns") or []
+    if key_col not in cols or column not in cols:
+        return None
+    for row in res.get("rows") or []:
+        if row[cols.index(key_col)] == key:
+            v = row[cols.index(column)]
+            return float(v) if isinstance(v, (int, float)) else None
+    return None
 
 
 def estimate_rows(meta: dict, results: dict[str, dict], options: dict[str, dict],

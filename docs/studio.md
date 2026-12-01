@@ -50,13 +50,38 @@ to the registry appear without any Studio change.
   magnetostatic solves, not a transient simulation).
 * *Plots*: the experiment PNGs.
 
-**Right: run and results.** The experiments offered depend on what the template's builder
-returns, not on its name: a rotating machine (`rotate_groups` and `poles`) gets cogging torque
-(with `slots`), back-EMF (with circuits), torque vs angle under a dq drive and Ld/Lq (three
-circuits), and the rotation animation; a model with a movable part (`groups`, no rotor) gets force
-vs position and the inductance matrix. Every run also builds, solves, runs the health check and
-draws the field map. Jobs run one at a time; the queue shows them, each can be cancelled (a
-running job's engine is stopped at once).
+**Right: run and results.** The experiments offered depend on the keys of the metadata the
+template's builder returns, never on its name (`studio/offers.py`):
+
+| Metadata key(s) | Offered (pre-selected in bold) | Templates today |
+|---|---|---|
+| `rotate_groups` + `poles` | **cogging** (needs `slots`), back-EMF (circuits), torque vs angle under a dq drive and Ld/Lq (three circuits), rotation animation | spm, ipm, spm_outer |
+| `air_gap_boundary` + `air_gap_rotor_side = 'outer'` | the rotating experiments run with `gap_side='outer'` (outer angle stepped, torque sign flipped) | spm_outer |
+| `slip_test` (+ `rotor_angles_one_pitch`) | **torque vs slip** with a live torque-slip curve; options: largest slip, number of slips (0 plus log-spaced up to it), averaging over the rotor positions of one bar pitch | induction |
+| `motion` = {groups, direction, step?, steps?} | **force vs position** (group, step x / y and steps from the key) | solenoid, ccore, coilgun |
+| `inductance_test` with `currents` | **inductance vs current L(I)** (largest current, number of currents) | inductor_ei |
+| `circuits` + (`motion` or `inductance_test`) | inductance matrix (pre-selected when nothing moves; test current from `inductance_test.current`) | inductor_ei, transformer, solenoid, ccore, coilgun |
+
+Every run also builds, solves, runs the health check and draws the field map. Jobs run one at a
+time; the queue shows them, each can be cancelled (a running job's engine is stopped at once).
+
+Option limits carry their reason. Cogging needs at least 13 steps: with fewer samples per cogging
+period the check of the torque against virtual work (dW'/dtheta from coenergy differences) is too
+coarse and fails (measured on the SPM benchmark: 9 steps 32.7 % RMS, FAIL; 13 steps 10.1 %; 31
+steps 3.7 %, tolerance 15 %); the field hint says so, and `experiments.cogging` adds a warning
+(not an error) below 13 samples per period when called directly.
+
+The transformer's inductance matrix with a library steel reports `mutual_reciprocity` FAIL: one
+test current in either winding is not the same ampere-turns, and the secant mutuals of a
+nonlinear core then differ (M12 / M21 = 1.28 at 0.2 A, default shell core). With a linear core
+(`core = "linear:2000"`) they agree to 1e-13.
+
+**Parameters used.** Above the headline numbers, "Parameters used" lists every parameter the job
+ran with in schema order, highlights the ones changed from the template default (with the default
+beside them), lists each experiment's options, and opens by itself when something was changed.
+"Load these parameters into the form" switches to the job's template if needed, fills the form
+with the job's values, selects the job's experiments with their options and rebuilds the preview,
+so a result can be repeated or varied from where it was.
 
 Results put the health verdict next to every number: each headline number carries the PASS /
 CHECK / FAIL of the checks behind it (the experiment's own rules; the model's health check for
@@ -81,7 +106,7 @@ Light and dark themes follow the system; the theme button in the top bar pins on
 | `POST /api/validate` `{template, params}` | full parameter set, or `{ok: false, error: {message, hint, field}}` |
 | `POST /api/preview` `{template, params}` | geometry JSON, builder metadata, offered experiments (cached) |
 | `GET /api/jobs`, `POST /api/jobs` `{template, params, experiments: [{id, options}]}` | queue; submit a job |
-| `GET /api/jobs/<id>` | state and result |
+| `GET /api/jobs/<id>` | state and result (`params_used`: name, value, default, unit, changed) |
 | `POST /api/jobs/<id>/cancel` | cancel a queued or running job |
 | `GET /api/jobs/<id>/events` | Server-Sent Events (`Last-Event-ID` resumes) |
 | `GET /api/jobs/<id>/files/<path>` | a file from that job's folder (`?download=1` as attachment) |

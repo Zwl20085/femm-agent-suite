@@ -124,6 +124,16 @@
       <div id="results-empty" class="muted small">No results yet. Every number shown here carries the verdict of the checks behind it.</div>
       <div id="results" hidden>
         <div id="verdict" class="verdict"></div>
+        <details id="used-block" class="used">
+          <summary class="small"><span id="used-summary">Parameters used</span></summary>
+          <p class="muted small">The model this result was computed from. Highlighted: changed from the template default.</p>
+          <table id="used" class="numbers used-table"><caption class="sr">Parameters this job ran with</caption><thead><tr><th scope="col">Parameter</th><th scope="col" class="num">Value</th><th scope="col">Unit</th></tr></thead><tbody></tbody></table>
+          <div id="used-exps" class="small muted"></div>
+          <div class="row-actions">
+            <button type="button" id="load-params" class="btn">Load these parameters into the form</button>
+            <span id="load-note" class="muted small" aria-live="polite"></span>
+          </div>
+        </details>
         <table id="headline" class="numbers"><caption class="sr">Headline numbers</caption><thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Value</th><th scope="col">Unit</th><th scope="col">Checks</th></tr></thead><tbody></tbody></table>
         <div id="estimates-block" hidden>
           <div class="h2">Analytic estimate vs FEM</div>
