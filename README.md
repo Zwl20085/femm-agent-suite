@@ -150,6 +150,12 @@ The console script `femm-mcp` is the same server.
 
 </details>
 
+## FEMM Studio
+
+For people rather than agents: `python -m femm_agent --studio` (or `femm-studio`) opens a local web page
+(127.0.0.1 only) to pick a template, edit its parameters, preview the geometry and run the solve,
+health check and experiments with live progress. See [docs/studio.md](docs/studio.md).
+
 ## Tool groups
 
 95 tools in 12 groups. One line per tool: [`.claude/skills/femm/references/tool-map.md`](.claude/skills/femm/references/tool-map.md).

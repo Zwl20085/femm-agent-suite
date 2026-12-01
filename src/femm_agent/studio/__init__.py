@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     if not studio.femm_available():
         print("  FEMM 5 not found: the page loads and validates, preview/run show the diagnosis "
               "(python -m femm_agent --doctor).")
-    print("  Ctrl+C to stop.")
+    print("  Ctrl+C to stop.", flush=True)
     if not args.no_browser:
         try:
             webbrowser.open(server.url)

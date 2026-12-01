@@ -255,13 +255,14 @@
   function onParam(p, input) {
     const r = parseParam(p, input);
     const row = input.closest(".prow");
+    S.lastChanged = p.name;
     if (r.error) { S.errors[p.name] = r.error; fieldError(p.name, r.error); }
     else {
       delete S.errors[p.name];
       S.values[p.name] = r.value;
       fieldError(p.name, null);
     }
-    row.classList.toggle("changed", !r.error && JSON.stringify(r.value) !== JSON.stringify(p.default));
+    row.classList.toggle("changed", !!r.error || JSON.stringify(r.value) !== JSON.stringify(p.default));
     updateFormState();
     schedule(450);
   }
@@ -310,7 +311,10 @@
       if (!S.errors[name]) fieldError(name, null);
     });
     if (!v.ok) {
-      const f = v.error && v.error.field;
+      // a cross-parameter problem is shown at the field just edited when the message or hint names it
+      const text = v.error ? `${v.error.message} ${v.error.hint || ""}` : "";
+      const named = S.lastChanged && new RegExp(`(^|[^A-Za-z0-9_])${S.lastChanged}([^A-Za-z0-9_]|$)`).test(text);
+      const f = named ? S.lastChanged : v.error && v.error.field;
       if (!(f && fieldError(f, v.error))) showMsg($("#form-error"), v.error);
       else showMsg($("#form-error"), null);
       S.preview = null;
@@ -721,7 +725,7 @@
 
   // ------------------------------------------------------------------ live chart
   function startChart(offer) {
-    S.chart = { offer: offer.id, x: offer.chart.x, y: offer.chart.y, xlabel: offer.chart.xlabel, ylabel: offer.chart.ylabel, pts: [] };
+    S.chart = { title: offer.title, offer: offer.id, x: offer.chart.x, y: offer.chart.y, xlabel: offer.chart.xlabel, ylabel: offer.chart.ylabel, pts: [] };
     $("#chart-title").textContent = offer.title + " (live)";
     drawChart();
   }
@@ -736,6 +740,13 @@
     return { lo: Math.min(lo, t[0]), hi: Math.max(hi, t[t.length - 1]), ticks: t };
   }
 
+  function tickFmt(v) {
+    if (v === 0) return "0";
+    const a = Math.abs(v);
+    if (a >= 1e4 || a < 1e-2) return v.toExponential(1).replace("e+", "e").replace(".0e", "e");
+    return String(Number(v.toPrecision(3)));
+  }
+
   function drawChart() {
     const svg = $("#chart");
     const c = S.chart;
@@ -743,7 +754,7 @@
     if (!c) return;
     const W = svg.clientWidth || 600, H = svg.clientHeight || 260;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    const m = { l: 64, r: 14, t: 10, b: 38 };
+    const m = { l: 74, r: 14, t: 10, b: 38 };
     const xs = c.pts.map((p) => p[0]), ys = c.pts.map((p) => p[1]);
     const xt = niceTicks(xs.length ? Math.min(...xs) : 0, xs.length ? Math.max(...xs) : 1, 6);
     const yt = niceTicks(ys.length ? Math.min(...ys) : -1, ys.length ? Math.max(...ys) : 1, 5);
@@ -751,10 +762,10 @@
     const Y = (v) => H - m.b - ((v - yt.lo) / (yt.hi - yt.lo)) * (H - m.t - m.b);
     for (const v of yt.ticks) {
       svg.append(sv("line", { class: "grid", x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }));
-      const t = sv("text", { class: "tick", x: m.l - 6, y: Y(v) + 3, "text-anchor": "end" }); t.textContent = fmt(v); svg.append(t);
+      const t = sv("text", { class: "tick", x: m.l - 6, y: Y(v) + 3, "text-anchor": "end" }); t.textContent = tickFmt(v); svg.append(t);
     }
     for (const v of xt.ticks) {
-      const t = sv("text", { class: "tick", x: X(v), y: H - m.b + 14, "text-anchor": "middle" }); t.textContent = fmt(v); svg.append(t);
+      const t = sv("text", { class: "tick", x: X(v), y: H - m.b + 14, "text-anchor": "middle" }); t.textContent = tickFmt(v); svg.append(t);
     }
     svg.append(sv("line", { class: "axis", x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }));
     svg.append(sv("line", { class: "axis", x1: m.l, x2: m.l, y1: m.t, y2: H - m.b }));
@@ -777,6 +788,9 @@
   function renderResult(jobId, res) {
     $("#results-empty").hidden = true;
     $("#results").hidden = false;
+    const pane = $(".pane.right");
+    pane.scrollTop = $("#results-panel").offsetTop - pane.offsetTop - 8;
+    if (S.chart) $("#chart-title").textContent = S.chart.title + " (final)";
     const v = $("#verdict");
     v.className = "verdict " + res.verdict;
     v.textContent = "";
@@ -822,7 +836,10 @@
     dl.textContent = "";
     for (const f of res.files || []) {
       if (f.path.indexOf("frames/") === 0) continue;
-      dl.append(el("li", {}, el("a", { href: fileUrl(jobId, f.path, true), download: f.path.split("/").pop(), text: f.path }), el("span", { class: "size", text: bytes(f.bytes) })));
+      const parts = f.path.split("/");
+      const name = parts.pop();
+      dl.append(el("li", {}, parts.length ? el("span", { class: "dir", text: parts.join("/") + "/" }) : null,
+        el("a", { href: fileUrl(jobId, f.path, true), download: name, text: name }), el("span", { class: "size", text: bytes(f.bytes) })));
     }
     $("#folder").textContent = res.output_dir;
     $("#snippet").textContent = res.snippet;
@@ -899,7 +916,24 @@
   }
 
   // ------------------------------------------------------------------ start
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    else delete document.documentElement.dataset.theme;
+    $("#theme").textContent = "theme: " + (t || "system");
+    try { if (t) localStorage.setItem("femmStudioTheme", t); else localStorage.removeItem("femmStudioTheme"); } catch (e) { /* ignore */ }
+  }
+  function wireTheme() {
+    let t = null;
+    try { t = localStorage.getItem("femmStudioTheme"); } catch (e) { t = null; }
+    applyTheme(t);
+    $("#theme").addEventListener("click", () => {
+      const cur = document.documentElement.dataset.theme || null;
+      applyTheme(cur === null ? "light" : cur === "light" ? "dark" : null);
+    });
+  }
+
   async function start() {
+    wireTheme();
     S.token = readToken();
     wireTabs();
     wireGeometry();

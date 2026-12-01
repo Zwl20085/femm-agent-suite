@@ -20,6 +20,7 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"   # dev install (Pyt
 .venv\Scripts\python -m pytest -m live                         # live tests (need FEMM 5 installed)
 .venv\Scripts\python -m femm_agent                             # run the MCP server (stdio)
 .venv\Scripts\python -m femm_agent --doctor [--json]           # environment diagnosis (also --version)
+.venv\Scripts\python -m femm_agent --studio [--port N] [--no-browser]   # FEMM Studio web GUI (also femm-studio)
 ```
 
 Live tests need `FEMM_DIR` (or a default install) and stay marked `@pytest.mark.live` so CI is
@@ -41,7 +42,8 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |      postproc, scripting, docs, experiments, health, report
                         |-- experiments.py  standard tests (cogging, torque-angle, back-EMF, force-vs-position)
                         |     |-- experiments_sweeps.py  inductance / L(I), AC sweep, parametric
-                        |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers;
+                        |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers,
+                        |     |                          progress(callback): contextvar hook, one event per step;
                         |     |                          imported by both modules above, imports neither
                         |     `-- preflight.py   groups (labels for WST groups) / circuits with coil labels exist,
                         |                        rotational-sector detection (before any solve)
@@ -53,10 +55,21 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries
                         |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib)
+                        |-- animation.py   rotor-rotation frames (one static solve per angle, model restored) +
+                        |                   GIF render with fixed |B| scale and flux-line levels
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)
                         `-- guide.py / doctor.py  skills for skill-less clients (femm_guide), environment
                                             diagnosis (femm_doctor, --doctor); both import no mcp
+
+browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib only, imports no mcp; docs/studio.md)
+                        |-- server.py    ThreadingHTTPServer: Host / Origin / token checks, JSON API, SSE,
+                        |                 files confined to the job folder, static/ (vanilla HTML/CSS/JS)
+                        |-- app.py       Studio: validate, cached preview (one preview engine), job queue
+                        |                 (one engine per job, one job at a time, cancel kills the engine)
+                        |-- offers.py    experiments offered from builder metadata keys, option checks,
+                        |                 call spec shared by the run and the reproducing snippet, headlines
+                        `-- geometry.py  .fem -> planar faces filled by material class, labels, boundaries
 ```
 
 `server.build_server()` creates the server and a `ToolContext` (`tools/_common.py`), then imports

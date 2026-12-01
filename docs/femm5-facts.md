@@ -395,6 +395,11 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
   label the solver fails with `a region has no material assigned`.
 - `mi_modifyboundprop("AGE", 10, angle)` rotates the inner side (the rotor) by `angle` degrees and
   the mesh does not change between steps. `mo_gapintegral("AGE", 0)` returns the torque as one value.
+- Sign: a positive inner angle turns the rotor counter-clockwise. Measured on the ipm template
+  (rotor nodes turned by +angle about the origin for display, solution A read from the .ans): A on
+  the inner gap circle matches A on the outer circle at the same displayed position to 0.03 % of
+  the A range at 18 and 33 deg; with the opposite sign it misses by 36 % and 56 %
+  (`animation.rotation_frames`; FEMM 5 install used for 0.3.x, build number not recorded).
 - The WST block integral (22) on the rotor reads about 1e-16 N*m across an air-gap element. Use
   `mo_gapintegral` for torque with this route.
 - Against the rotate-and-re-mesh route on the same 12-slot / 4-pole SPM: cogging peak to peak

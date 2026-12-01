@@ -1,0 +1,107 @@
+# FEMM Studio
+
+FEMM Studio is an optional local web page for people. Agents keep using the MCP server; the Studio
+runs the same Python API (templates, experiments, health check) behind a form, and needs nothing
+beyond the package itself: a standard-library HTTP server and static HTML/CSS/JS shipped in the
+wheel. The page makes no external requests and sends no telemetry.
+
+## Starting it
+
+```powershell
+python -m femm_agent --studio                 # opens the browser
+femm-studio --port 8800 --no-browser           # console script, prints the address
+python -m femm_agent --studio --work-dir D:\runs\studio --verbose
+```
+
+Options: `--port N` (default 8765; the next free port is used if it is taken, `0` = any),
+`--no-browser`, `--work-dir DIR` (default `$FEMM_AGENT_WORK/studio`, else
+`~/femm-agent-work/studio`), `--verbose` (log every request). The printed address looks like
+`http://127.0.0.1:8765/#token=...`: the token is created at each launch and the page needs it for
+every API call, so open that exact address (the page keeps the token for the browser tab after
+the first load). Ctrl+C stops the server, cancels queued jobs and closes every FEMM engine it
+started.
+
+Without FEMM 5 installed the page still loads, the template list and the parameter form work and
+validate, and the preview and run areas show the `--doctor` diagnosis with the fix (install FEMM 5
+or set `FEMM_DIR`).
+
+## The page
+
+**Left: template and parameters.** Templates come from the registry (`templates.list_templates`)
+grouped by family; the form is generated from `templates.describe`: one section per display group,
+the unit beside each field, min/max enforced as you type, a reset button on every changed field,
+"Reset all to defaults", and the registry's own validation (`templates.validate`) a moment after each
+change. Problems appear under the field with the hint that says what to do; a geometry problem that
+involves several parameters is shown under the one you just edited when it names it. Templates added
+to the registry appear without any Studio change.
+
+**Centre: views.**
+
+* *Geometry*: the model built in FEMM (not solved) and drawn from the saved .fem: regions filled by
+  material class (steel, magnet with its magnetisation arrow, copper coloured by circuit with the
+  turn direction as dot or cross, air), boundary-condition edges highlighted. Wheel or +/- to
+  zoom, drag or arrow keys to pan, 0 to fit. It updates about half a second after a valid change;
+  identical parameter sets come from a cache (keyed by a hash of the full parameter set).
+* *Run*: progress of the job (stages build, solve, health, field, then each experiment), and a
+  live chart of the running experiment's curve, fed point by point over Server-Sent Events from
+  the experiments' progress hook (`experiments_core.progress`).
+* *Field map*: |B| per element after the solve.
+* *Animation*: the rotor-rotation GIF when "Rotation animation" was run (a sequence of
+  magnetostatic solves, not a transient simulation).
+* *Plots*: the experiment PNGs.
+
+**Right: run and results.** The experiments offered depend on what the template's builder
+returns, not on its name: a rotating machine (`rotate_groups` and `poles`) gets cogging torque
+(with `slots`), back-EMF (with circuits), torque vs angle under a dq drive and Ld/Lq (three
+circuits), and the rotation animation; a model with a movable part (`groups`, no rotor) gets force
+vs position and the inductance matrix. Every run also builds, solves, runs the health check and
+draws the field map. Jobs run one at a time; the queue shows them, each can be cancelled (a
+running job's engine is stopped at once).
+
+Results put the health verdict next to every number: each headline number carries the PASS /
+CHECK / FAIL of the checks behind it (the experiment's own rules; the model's health check for
+the field values), the model's health rules are listed with their messages, analytic estimates
+from the builder are compared with the FEM value and the tolerance (estimate_meta's expected
+error of the formula, or the template's own tolerance), and the doubts list says why a number
+should not be taken at face value yet. Downloads cover every CSV, JSON, PNG, GIF and .fem of the
+job; "Copy Python snippet" gives code that reproduces the run with the package API (also saved as
+`reproduce.py` in the job folder), and the output folder path is shown.
+
+Light and dark themes follow the system; the theme button in the top bar pins one for the tab
+(light, dark, system).
+
+## API (JSON over HTTP on 127.0.0.1)
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/status` | version, FEMM found, queue; the doctor report when FEMM is missing |
+| `GET /api/doctor` | the `--doctor` report |
+| `GET /api/templates` | registry grouped by family |
+| `GET /api/templates/<name>` | `templates.describe(name)` |
+| `POST /api/validate` `{template, params}` | full parameter set, or `{ok: false, error: {message, hint, field}}` |
+| `POST /api/preview` `{template, params}` | geometry JSON, builder metadata, offered experiments (cached) |
+| `GET /api/jobs`, `POST /api/jobs` `{template, params, experiments: [{id, options}]}` | queue; submit a job |
+| `GET /api/jobs/<id>` | state and result |
+| `POST /api/jobs/<id>/cancel` | cancel a queued or running job |
+| `GET /api/jobs/<id>/events` | Server-Sent Events (`Last-Event-ID` resumes) |
+| `GET /api/jobs/<id>/files/<path>` | a file from that job's folder (`?download=1` as attachment) |
+
+Replies use the tool envelope shape: `{"ok": true, "result": ...}` or `{"ok": false, "error":
+{"message", "hint"}}`.
+
+## Security
+
+The server can start FEMM and write files, so it is local only and refuses requests a web page
+from elsewhere could make:
+
+* it binds 127.0.0.1 and has no remote mode;
+* the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding);
+* a request with a foreign `Origin`, and a state-changing request marked `Sec-Fetch-Site:
+  cross-site` or `same-site`, is refused (CSRF); POST bodies must be `application/json`;
+* every `/api/` call needs the per-launch token (`X-Studio-Token`; GET may use `?token=` for
+  EventSource, images and downloads); responses carry a strict Content-Security-Policy and
+  `Referrer-Policy: no-referrer`;
+* there is no endpoint that runs scripts or FEMM commands: only registered templates with
+  validated parameters and the offered experiments with range-checked options;
+* files are served only from the job's own folder (resolved path inside it, regular files of the
+  listed types) and from the packaged static files.
