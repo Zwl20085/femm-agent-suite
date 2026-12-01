@@ -149,7 +149,7 @@ Stress tensor vs virtual work 3.64 % RMS over 2.0-0.4 mm; force 1.066 x the magn
 <td><b><a href="docs/templates/ccore.md">ccore</a></b>: U-core and armature.<br><code>gap</code>, <code>core_width</code>, <code>turns</code>, <code>iron</code>.<br>
 Gap B 0.238 T vs 0.2405 T; force by two methods within 1.6 % RMS over 1-3 mm.</td>
 <td><b><a href="docs/templates/coilgun.md">coilgun</a></b>: axisymmetric coil and iron slug.<br><code>coil_ri</code>, <code>coil_len</code>, <code>slug_z</code>.<br>
-Centre field 0.2305 T vs 0.2289 T thick-solenoid formula (+0.7 %).</td>
+Coil alone: centre field 0.2305 T vs 0.2289 T from the thick-solenoid formula (+0.7 %).</td>
 <td><b><a href="docs/templates/round_wire.md">round_wire</a></b>: copper wire, AC.<br><code>radius</code>, <code>frequency</code>.<br>
 R(f) vs the exact Bessel solution: 0.0 % to 100 Hz, 0.1 % at 1 kHz, 1.3 % at 10 kHz.</td>
 </tr>
