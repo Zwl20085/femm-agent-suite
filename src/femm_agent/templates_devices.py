@@ -105,6 +105,64 @@ def rogowski_factor(h: float, s: float) -> float:
     return 1.0 - (1.0 - math.exp(-x)) / x
 
 
+# ----------------------------------------------------------------------------- open-boundary extent
+
+ABC_MARGIN = 1.1     # abc_radius must exceed the farthest drawn point or region label by this factor
+
+
+def _farthest(centre: tuple[float, float], points) -> float:
+    return max(math.hypot(x - centre[0], y - centre[1]) for x, y in points)
+
+
+def abc_problem(abc_radius: float | None, extent: float) -> list[tuple[str, str]]:
+    """A problem when an explicit ``abc_radius`` does not enclose everything the builder draws inside
+    the mi_makeABC circle (geometry and the outside air label) with the ABC_MARGIN margin. Without
+    this the outside air label falls outside the circle and FEMM stops the mesh with "a region has no
+    material assigned" (measured; docs/femm5-facts.md)."""
+    if abc_radius is None or abc_radius > ABC_MARGIN * extent:
+        return []
+    return [(f"abc_radius {abc_radius:g} mm does not enclose the model: the farthest drawn point or air label is "
+             f"{extent:.4g} mm from the boundary centre (needs > {ABC_MARGIN:g} x that = {ABC_MARGIN * extent:.4g} mm)",
+             f"Use abc_radius >= {1.5 * extent:.4g} mm (1.5 x), or null for the default (3 x the model size).")]
+
+
+def inductor_ei_abc_extent(*, center_w: float, outer_w: float, window_w: float, window_h: float, yoke: float,
+                           i_h: float, gap: float, gap_location: str, **_: Any) -> float:
+    """Farthest point build_inductor_ei places inside its open boundary, from the boundary centre (mm)."""
+    xo = center_w / 2 + window_w + outer_w
+    top = yoke + window_h + i_h + (gap if gap_location == "all" else 0.0)
+    size = max(2 * xo, top)
+    cy = top / 2
+    return _farthest((0.0, cy), [(xo, 0.0), (xo, top), (xo + 0.5 * size, cy)])
+
+
+def transformer_abc_extent(*, core_type: str, leg_w: float, outer_w: float, window_w: float, window_h: float,
+                           yoke: float, leg_clearance: float, primary_build: float, duct: float,
+                           secondary_build: float, winding_h: float, **_: Any) -> float:
+    """Farthest point build_transformer places inside its open boundary, from the boundary centre (mm)."""
+    H = 2 * yoke + window_h
+    if core_type == "shell":
+        xo = leg_w / 2 + window_w + outer_w
+        cx, pts = 0.0, [(xo, 0.0), (xo, H), (xo + 0.5 * max(2 * xo, H), H / 2)]
+    else:
+        width = 2 * leg_w + window_w
+        x_left = -(leg_clearance + primary_build + duct + secondary_build)    # the outside winding side
+        y1 = yoke + (window_h - winding_h) / 2
+        cx, pts = width / 2, [(width, 0.0), (width, H), (width + 0.5 * max(width, H), H / 2), (0.0, 0.0),
+                              (x_left, y1), (x_left, H - y1)]
+    return _farthest((cx, H / 2), pts)
+
+
+def solenoid_abc_extent(*, frame_or: float, frame_h: float, plate_t: float, stop_len: float, gap: float,
+                        plunger_len: float, plunger_r: float, **_: Any) -> float:
+    """Farthest point build_solenoid places inside its open boundary, from the boundary centre (mm); its
+    outside air label is placed at a fraction of the radius and is always inside."""
+    z_b = frame_h - plate_t - stop_len - gap - plunger_len
+    zc = (z_b + frame_h) / 2
+    return _farthest((0.0, zc), [(frame_or, 0.0), (frame_or, frame_h), (0.0, frame_h), (plunger_r, z_b),
+                                 (0.0, z_b)])
+
+
 # ----------------------------------------------------------------------------- EI inductor
 
 def inductor_ei_checks(*, center_w: float, outer_w: float, window_w: float, window_h: float, yoke: float,
@@ -234,9 +292,12 @@ def build_inductor_ei(link, path: str, *, gap: float = 1.0, gap_location: str = 
             "gap_mm": gap, "gap_location": gap_location, "core": core_name, "linear": mu_r is not None,
             "mu_r": mu_r, "J_A_per_mm2": j, "probe_gap_point": [0.0, (yc + yI) / 2],
             "coil_window_mm": [c2 - c1, hc],
-            "inductance_test": {"circuits": ["coil"], "currents": currents, "current_2T_centre_leg_A": i_2t,
-                                "note": "L(I) currents: 0.05 ... 1.5 x the current for 2 T in the centre leg (gap "
-                                        "model, ideal iron); femm_experiment_inductance(**inductance_test)"},
+            # exactly the keyword arguments of femm_experiment_inductance / experiments.inductance
+            "inductance_test": {"circuits": ["coil"], "currents": currents},
+            "current_2T_centre_leg_A": i_2t,
+            "inductance_test_note": "L(I) currents: 0.05 ... 1.5 x current_2T_centre_leg_A, the current for 2 T in "
+                                    "the centre leg (gap model, ideal iron); femm_experiment_inductance("
+                                    "**inductance_test)",
             "estimate": est}
 
 
@@ -370,12 +431,13 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
             "current_primary": current_primary, "current_secondary": current_secondary,
             "short_circuit_secondary_current": -turns_primary / turns_secondary * current_primary,
             "core": core_name, "linear": mu_r is not None, "mu_r": mu_r,
-            "inductance_test": {"circuits": ["primary", "secondary"], "current": current_primary,
-                                "note": "inductance matrix at one test current per circuit "
-                                        "(femm_experiment_inductance(**inductance_test)); with a library steel the "
-                                        "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "
-                                        "docs/femm5-facts.md): one current in either winding is not the same "
-                                        "ampere-turns, so mutual_reciprocity is informational there"},
+            # exactly the keyword arguments of femm_experiment_inductance / experiments.inductance
+            "inductance_test": {"circuits": ["primary", "secondary"], "current": current_primary},
+            "inductance_test_note": "inductance matrix at one test current per circuit "
+                                    "(femm_experiment_inductance(**inductance_test)); with a library steel the "
+                                    "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "
+                                    "docs/femm5-facts.md): one current in either winding is not the same "
+                                    "ampere-turns, so mutual_reciprocity is informational there",
             "estimate": est}
 
 

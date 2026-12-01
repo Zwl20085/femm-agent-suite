@@ -13,7 +13,9 @@ def test_encode_args():
     assert encode_arg(1.5) == "1.5"
     assert encode_arg(True) == "1"
     assert encode_arg("Air") == '"Air"'
-    assert encode_arg('a"b') == '"a\\"b"'
+    with pytest.raises(ipc.ArgumentError):          # '\\"' became '\\\\"' on the wire: the quote ended the literal
+        encode_arg('a"b')
+    assert encode_arg("it's") == '"it\'s"'
     assert encode_arg("C:\\x\\y.fem") == '"C:/x/y.fem"'
     assert encode_arg([1, "a"]) == '[1,"a"]'
     assert encode_arg(1 + 2j) == "(1.0+2.0j)"

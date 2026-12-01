@@ -24,6 +24,9 @@ from .. import __version__, femfile, templates
 from . import geometry, offers
 
 MAX_EVENTS = 20000
+# finished jobs kept in memory (result and event history); older ones are dropped from the queue view,
+# their output folders stay on disk. /api/jobs lists the 10 most recent finished jobs.
+MAX_FINISHED_JOBS = 20
 MAX_STR_PARAM = 200
 PREVIEW_CACHE = 64
 SOLVE_TIMEOUT = 600.0
@@ -254,7 +257,8 @@ class Studio:
         self.jobs: dict[str, Job] = collections.OrderedDict()
         self.queue: collections.deque[Job] = collections.deque()
         self.qcond = threading.Condition()
-        self.preview_lock = threading.Lock()
+        self.preview_lock = threading.Lock()          # one preview build at a time (one preview engine)
+        self.cache_lock = threading.Lock()            # every read and write of preview_cache
         self.preview_link = None
         self.preview_cache: collections.OrderedDict[str, dict] = collections.OrderedDict()
         self.current: Job | None = None
@@ -286,16 +290,31 @@ class Studio:
                               extra={"doctor": self.doctor()})
 
     # ------------------------------------------------------------------ preview
+    def _cache_get(self, key: str) -> dict | None:
+        """Cached preview or None; the LRU order is updated under the cache lock (a hit can no longer
+        be evicted between the lookup and move_to_end by a preview finishing in another thread)."""
+        with self.cache_lock:
+            hit = self.preview_cache.get(key)
+            if hit is not None:
+                self.preview_cache.move_to_end(key)
+            return hit
+
+    def _cache_put(self, key: str, value: dict) -> None:
+        with self.cache_lock:
+            self.preview_cache[key] = value
+            self.preview_cache.move_to_end(key)
+            while len(self.preview_cache) > PREVIEW_CACHE:
+                self.preview_cache.popitem(last=False)
+
     def preview(self, template: Any, params: Any) -> dict:
         full = validate(template, params)
         key = param_hash(template, full)
-        hit = self.preview_cache.get(key)
+        hit = self._cache_get(key)
         if hit is not None:
-            self.preview_cache.move_to_end(key)
             return {**hit, "cached": True}
         self._need_femm()
         with self.preview_lock:
-            hit = self.preview_cache.get(key)
+            hit = self._cache_get(key)
             if hit is not None:
                 return {**hit, "cached": True}
             t0 = time.time()
@@ -325,9 +344,7 @@ class Studio:
             out = {"template": template, "family": fam, "params": full, "hash": key,
                    "geometry": geometry.preview_geometry(model), "meta": public_meta(meta),
                    "offers": offers.offers(meta, group_extents(model)), "build_s": round(time.time() - t0, 3)}
-            self.preview_cache[key] = out
-            while len(self.preview_cache) > PREVIEW_CACHE:
-                self.preview_cache.popitem(last=False)
+            self._cache_put(key, out)
             return {**out, "cached": False}
 
     def _drop_preview_link(self) -> None:
@@ -383,10 +400,20 @@ class Studio:
             return [j.info() for j in items]
 
     def get(self, job_id: str) -> Job:
-        job = self.jobs.get(job_id) if isinstance(job_id, str) else None
+        with self.qcond:
+            job = self.jobs.get(job_id) if isinstance(job_id, str) else None
         if job is None:
-            raise StudioError(f"no job {job_id!r}", "Start a run first; job ids are listed by /api/jobs.", status=404)
+            raise StudioError(f"no job {job_id!r}", f"Start a run first; job ids are listed by /api/jobs. Only the "
+                              f"{MAX_FINISHED_JOBS} most recent finished jobs are kept in memory; older results are "
+                              f"in their folders under {self.jobs_dir}.", status=404)
         return job
+
+    def _evict_finished(self) -> None:
+        """Drop the oldest finished jobs beyond MAX_FINISHED_JOBS from memory (files stay on disk)."""
+        with self.qcond:
+            done = [jid for jid, j in self.jobs.items() if j.terminal]
+            for jid in done[:max(0, len(done) - MAX_FINISHED_JOBS)]:
+                del self.jobs[jid]
 
     def job_view(self, job_id: str) -> dict:
         job = self.get(job_id)
@@ -403,7 +430,12 @@ class Studio:
                 job.state = "cancelled"
                 job.finished = time.time()
                 job.emit({"type": "done", "state": "cancelled"})
-                return job.info()
+                info = job.info()
+            else:
+                info = None
+        if info is not None:
+            self._evict_finished()
+            return info
         if job.state == "running":
             job.cancel_requested = True
             job.emit({"type": "log", "message": "cancel requested: stopping the engine"})
@@ -445,6 +477,7 @@ class Studio:
                 job.emit({"type": "done", "state": "failed", "error": job.error})
             finally:
                 self.current = None
+                self._evict_finished()
 
     # ------------------------------------------------------------------ the pipeline
     def _run(self, job: Job) -> None:
@@ -467,6 +500,8 @@ class Studio:
         try:
             stage("build", f"building {job.template}")
             job.link = self.engine_factory(str(job.dir))
+            if job.cancel_requested:            # cancelled while the engine was starting (nothing to kill then)
+                raise Cancelled()
             meta = templates.build(job.link, job.template, model, **job.params)
             res["meta"] = public_meta(meta)
             stage("solve", "meshing and solving")

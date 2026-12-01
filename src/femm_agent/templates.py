@@ -26,6 +26,13 @@ from typing import Any, Callable
 from . import benchmarks, estimate, templates_devices, templates_induction, templates_pm, winding
 
 TYPES = ("float", "int", "str", "choice", "bool")
+# Upper bounds of the count parameters. Slots, poles, rotor bars, coil span and sector: 1000 is
+# above the largest machines drawn in 2D (large hydro generators have a few hundred slots and up to
+# about 100 poles) and keeps validation cheap (winding.design is linear in the slot count: 3e6 slots
+# took 16 s, 1000 take milliseconds), which matters because the Studio validates on every keystroke.
+# Turns cost nothing to compute; 1e6 is above any wound component and only stops typos.
+MAX_COUNT = 1000
+MAX_TURNS = 1_000_000
 GROUPS = ("geometry", "stator", "rotor", "magnets", "winding", "excitation", "materials", "domain", "mesh", "solver")
 
 
@@ -117,11 +124,11 @@ POLES_ALIAS = {"pole_pairs": ("poles", _poles_alias)}
 
 def _poles(default: int) -> Param:
     return Param("poles", "int", "1", default, "number of magnet poles 2p (even); pole_pairs = p is accepted instead",
-                 "rotor", min=2)
+                 "rotor", min=2, max=MAX_COUNT)
 
 
 def _slots(default: int) -> Param:
-    return Param("slots", "int", "1", default, "number of stator slots Q", "stator", min=3)
+    return Param("slots", "int", "1", default, "number of stator slots Q", "stator", min=3, max=MAX_COUNT)
 
 
 def _stator_common(slot_open, tip_h, slot_w, slot_depth) -> tuple[Param, ...]:
@@ -167,6 +174,11 @@ def _check_ccore(p: dict) -> list[tuple[str, str]]:
         if p["abc_radius"] <= 0.75 * size:
             out.append((f"abc_radius {p['abc_radius']} mm does not enclose the model (size {size} mm)",
                         "Use abc_radius >= 1.5 x the model size, or null for 3 x."))
+        elif not out:
+            # the coil under the base reaches below y = 0 (benchmarks.build_ccore)
+            top, ci, ch = H + p["gap"] + p["armature_h"], x0 - w - 2, min(8.0, H - w - 4)
+            ext = templates_devices._farthest((0.0, top / 2), [(x0, 0.0), (x0, top), (ci, -1.0 - ch)])
+            out += templates_devices.abc_problem(p["abc_radius"], ext)
     return out
 
 
@@ -204,10 +216,10 @@ def _check_spm(p: dict) -> list[tuple[str, str]]:
 
     out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet")
     pp = p["poles"] // 2
-    out += _spm_balance(p["slots"], pp)
     Rs = p["rotor_r"] + p["magnet_t"] + p["gap"]
     out += templates_pm.stator_checks(p["slots"], Rs, p["slot_open"], p["tip_h"], p["slot_w"], p["slot_depth"],
                                       p["stator_or"], False)
+    out += _spm_balance(p["slots"], pp)
     if not out:
         try:
             n = bs.resolve_sector(p["sector"], p["slots"], p["poles"],
@@ -225,6 +237,11 @@ def _check_round_wire(p: dict) -> list[tuple[str, str]]:
     if p["boundary_radius"] <= p["radius"]:
         return [(f"boundary_radius {p['boundary_radius']} mm <= wire radius {p['radius']} mm",
                  "Use boundary_radius > radius (10x is typical).")]
+    # measured (FEMM 5, build 06Oct2026): an air annulus of 0.02 % of the radius fails to mesh ("a region
+    # has no material assigned"), 0.1 % meshes; 1 % keeps a margin
+    if p["boundary_radius"] < 1.01 * p["radius"]:
+        return [(f"boundary_radius {p['boundary_radius']} mm leaves an air annulus thinner than 1 % of the wire radius "
+                 f"{p['radius']} mm (FEMM cannot mesh it)", "Use boundary_radius >= 1.01 x radius (10x is typical).")]
     return []
 
 
@@ -249,18 +266,19 @@ def _winding_checks(p: dict) -> list[tuple[str, str]]:
 
 
 def _check_ipm(p: dict) -> list[tuple[str, str]]:
-    out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet") + _winding_checks(p)
+    # cheap geometry first, the star-of-slots winding (winding.design) last
+    out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet")
     geo = templates_pm.ipm_pole_geometry(layout=p["layout"], rotor_or=p["rotor_or"], bridge=p["bridge"],
                                          magnet_w=p["magnet_w"], magnet_t=p["magnet_t"], pocket_len=p["pocket_len"],
                                          rib=p["rib"], v_angle=p["v_angle"], poles=p["poles"])
     out += geo["problems"]
     out += templates_pm.stator_checks(p["slots"], p["rotor_or"] + p["gap"], p["slot_open"], p["tip_h"], p["slot_w"],
                                       p["slot_depth"], p["stator_or"], False)
-    return out
+    return out + _winding_checks(p)
 
 
 def _check_induction(p: dict) -> list[tuple[str, str]]:
-    out = _linear_or_library(p["steel"], "steel") + _winding_checks(p)
+    out = _linear_or_library(p["steel"], "steel")
     out += templates_induction.rotor_checks(rotor_or=p["rotor_or"], rotor_bars=p["rotor_bars"], bar_type=p["bar_type"],
                                             bridge=p["bridge"], bar_w=p["bar_w"], bar_depth=p["bar_depth"],
                                             bar_open=p["bar_open"])
@@ -269,14 +287,14 @@ def _check_induction(p: dict) -> list[tuple[str, str]]:
     if p["rotor_bars"] == p["slots"]:
         out.append((f"rotor_bars = slots = {p['slots']}: the rotor locks (cogging at standstill, cusps in the torque)",
                     "Use a rotor bar count different from the slot count (e.g. 36 slots / 28 bars)."))
-    return out
+    return out + _winding_checks(p)
 
 
 def _check_inductor_ei(p: dict) -> list[tuple[str, str]]:
     out = _linear_or_library(p["core"], "core")
     out += templates_devices.inductor_ei_checks(**{k: p[k] for k in (
         "center_w", "outer_w", "window_w", "window_h", "yoke", "i_h", "gap", "gap_location", "coil_clearance")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.inductor_ei_abc_extent(**p))
 
 
 def _check_transformer(p: dict) -> list[tuple[str, str]]:
@@ -284,7 +302,7 @@ def _check_transformer(p: dict) -> list[tuple[str, str]]:
     out += templates_devices.transformer_checks(**{k: p[k] for k in (
         "core_type", "leg_w", "outer_w", "window_w", "window_h", "leg_clearance", "primary_build", "duct",
         "secondary_build", "winding_h")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.transformer_abc_extent(**p))
 
 
 def _check_solenoid(p: dict) -> list[tuple[str, str]]:
@@ -292,16 +310,16 @@ def _check_solenoid(p: dict) -> list[tuple[str, str]]:
     out += templates_devices.solenoid_checks(**{k: p[k] for k in (
         "frame_or", "frame_h", "shell_t", "plate_t", "hole_r", "plunger_r", "plunger_len", "stop_len", "gap",
         "coil_ri", "coil_clearance")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.solenoid_abc_extent(**p))
 
 
 def _check_spm_outer(p: dict) -> list[tuple[str, str]]:
-    out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet") + _winding_checks(p)
+    out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet")
     out += templates_pm.spm_outer_checks(stator_ir=p["stator_ir"], stator_or=p["stator_or"], gap=p["gap"],
                                          magnet_t=p["magnet_t"], rotor_or=p["rotor_or"], magnet_arc=p["magnet_arc"])
     out += templates_pm.stator_checks(p["slots"], p["stator_or"], p["slot_open"], p["tip_h"], p["slot_w"],
                                       p["slot_depth"], p["stator_ir"], True)
-    return out
+    return out + _winding_checks(p)
 
 
 # ----------------------------------------------------------------------------- registry
@@ -310,7 +328,7 @@ _WINDING = (
     Param("layers", "int", "1", 1, "winding layers: 1 (single) or 2 (double, coil sides side by side)", "winding",
           min=1, max=2),
     Param("coil_span", "int", "1", None, "coil span in slot pitches (double layer only); null = floor(Q / 2p), "
-                                         "at least 1", "winding", min=1, nullable=True),
+                                         "at least 1", "winding", min=1, max=MAX_COUNT, nullable=True),
 )
 
 _MACHINE_RETURNS = ("metadata: groups (rotor 1, stator iron 2, coils 3), circuits A/B/C, rotate_groups, torque_groups, "
@@ -327,6 +345,7 @@ def _register(t: Template) -> None:
     assert len(names) == len(set(names)), t.name
     for q in t.params:
         assert q.type in TYPES and q.group in GROUPS and q.unit and q.description, (t.name, q)
+        assert q.type != "int" or q.max is not None, f"{t.name}.{q.name}: every count needs a maximum"
     TEMPLATES[t.name] = t
 
 
@@ -344,7 +363,7 @@ _register(Template(
         _len("armature_h", 10.0, "thickness of the armature bar", "geometry"),
         _len("depth", 20.0, "stack depth (out of plane)", "geometry"),
         Param("turns", "int", "1", 200, "turns of each coil side (circuit 'coil', +turns above and -turns below the "
-                                        "base, in series)", "winding", min=1),
+                                        "base, in series)", "winding", min=1, max=MAX_TURNS),
         Param("current", "float", "A", 2.0, "DC current of circuit 'coil' (current per turn)", "excitation"),
         Param("iron", "str", "-", "linear:2000", "core and armature material: a FEMM 5 library name or "
                                                   "'linear:<mu_r>'", "materials"),
@@ -369,7 +388,7 @@ _register(Template(
         _len("coil_ri", 0.25, "coil inner radius", "geometry", unit="in"),
         _len("coil_ro", 1.25, "coil outer radius", "geometry", unit="in"),
         _len("coil_len", 1.5, "coil length (axial)", "geometry", unit="in"),
-        Param("turns", "int", "1", 1000, "coil turns (circuit 'coil')", "winding", min=1),
+        Param("turns", "int", "1", 1000, "coil turns (circuit 'coil')", "winding", min=1, max=MAX_TURNS),
         Param("current", "float", "A", 9.677, "DC current of circuit 'coil' (current per turn)", "excitation"),
         Param("slug_material", "str", "-", "linear:2500", "slug material: a FEMM 5 library name or 'linear:<mu_r>'",
               "materials"),
@@ -394,7 +413,7 @@ _register(Template(
         *_stator_common(2.0, 1.0, 5.0, 12.0),
         DEPTH,
         Param("turns_per_slot", "int", "1", 20, "turns of the coil side in each slot (series circuits A, B, C)",
-              "winding", min=1),
+              "winding", min=1, max=MAX_TURNS),
         STEEL, MAGNET,
         Param("rotor_method", "choice", "-", None, "rotor motion: 'rotate' (rotate groups [1, 10] and re-mesh) or "
                                                    "'age' (periodic air-gap element 'AGE'); null = 'rotate' for the "
@@ -402,7 +421,7 @@ _register(Template(
               choices=("rotate", "age"), nullable=True),
         Param("sector", "int", "1", None, "draw 1/N of the machine with (anti)periodic cut lines (null or 1 = full "
                                           "machine; N must divide slots, poles and the winding)", "geometry", min=1,
-              nullable=True),
+              max=MAX_COUNT, nullable=True),
         _mesh("mesh_gap", 0.5, "the air gap"), _mesh("mesh_magnet", 1.5, "the magnets"),
         _mesh("mesh_iron", 2.5, "rotor and stator iron"), _mesh("mesh_coil", 2.5, "the coils"),
         SMARTMESH, PRECISION,
@@ -458,7 +477,7 @@ _register(Template(
                                 "magnet up to the bridge", "rotor"),
         DEPTH,
         Param("turns_per_slot", "int", "1", 20, "turns per slot (all coil sides; a double layer gets half per layer)",
-              "winding", min=1),
+              "winding", min=1, max=MAX_TURNS),
         STEEL, MAGNET,
         _mesh("mesh_gap", 0.35, "the air-gap layers"), _mesh("mesh_magnet", 1.0, "magnets and air pockets"),
         _mesh("mesh_iron", 2.5, "rotor and stator iron"), _mesh("mesh_coil", 2.0, "the coils"),
@@ -490,7 +509,7 @@ _register(Template(
         *_stator_common(2.0, 1.5, 4.5, 7.0),
         DEPTH,
         Param("turns_per_slot", "int", "1", 40, "turns per slot (all coil sides; a double layer gets half per layer)",
-              "winding", min=1),
+              "winding", min=1, max=MAX_TURNS),
         STEEL, MAGNET,
         Param("rotor_method", "choice", "-", "age", "rotor motion: 'age' (periodic air-gap element 'AGE', rotor on "
                                                     "its outer side, mesh unchanged between steps) or 'rotate' "
@@ -517,7 +536,8 @@ _register(Template(
         Param("layers", "int", "1", 2, "winding layers: 1 (single) or 2 (double, coil sides side by side)", "winding",
               min=1, max=2),
         _WINDING[1],
-        Param("rotor_bars", "int", "1", 28, "number of rotor bars (must differ from slots)", "rotor", min=4),
+        Param("rotor_bars", "int", "1", 28, "number of rotor bars (must differ from slots)", "rotor", min=4,
+              max=MAX_COUNT),
         Param("bar_type", "choice", "-", "semi-closed", "rotor slots: 'closed' (an iron bridge of thickness `bridge` "
                                                          "over each bar) or 'semi-closed' (an air opening of width "
                                                          "`bar_open` through it)", "rotor",
@@ -533,7 +553,7 @@ _register(Template(
         _len("bar_open", 1.0, "width of the bar opening at the rotor surface (semi-closed only)", "rotor"),
         _len("depth", 80.0, "stack length (out of plane)", "geometry"),
         Param("turns_per_slot", "int", "1", 30, "turns per slot (all coil sides; a double layer gets half per layer)",
-              "winding", min=1),
+              "winding", min=1, max=MAX_TURNS),
         Param("bar_conductivity", "float", "MS/m", 34.45, "bar conductivity (34.45 = FEMM's 'Aluminum, 1100'; "
                                                           "copper 58)", "materials", min=0.0, exclusive_min=True),
         Param("end_ring_factor", "float", "1", 0.0, "referred end-ring resistance / bar resistance, lumped into the "
@@ -581,7 +601,7 @@ _register(Template(
         _len("depth", 20.0, "stack depth (out of plane)", "geometry"),
         _len("coil_clearance", 1.0, "clearance between the coil and the core on every side", "winding"),
         Param("turns", "int", "1", 100, "coil turns (circuit 'coil': +turns in the left window, -turns in the right)",
-              "winding", min=1),
+              "winding", min=1, max=MAX_TURNS),
         Param("current", "float", "A", 1.0, "DC current of circuit 'coil'", "excitation"),
         Param("core", "str", "-", "M-19 14 mil", f"core material: {_LIN_LIB}", "materials"),
         Param("abc_radius", "float", "mm", None, "radius of the mi_makeABC open boundary; null = 3 x the larger core "
@@ -615,8 +635,10 @@ _register(Template(
         _len("duct", 2.0, "duct between primary and secondary", "winding"),
         _len("secondary_build", 4.0, "radial build (width) of the secondary winding", "winding"),
         _len("winding_h", 36.0, "height of both windings (centred in the window)", "winding"),
-        Param("turns_primary", "int", "1", 100, "primary turns N1 (circuit 'primary')", "winding", min=1),
-        Param("turns_secondary", "int", "1", 50, "secondary turns N2 (circuit 'secondary')", "winding", min=1),
+        Param("turns_primary", "int", "1", 100, "primary turns N1 (circuit 'primary')", "winding", min=1,
+              max=MAX_TURNS),
+        Param("turns_secondary", "int", "1", 50, "secondary turns N2 (circuit 'secondary')", "winding", min=1,
+              max=MAX_TURNS),
         Param("current_primary", "float", "A", 0.2, "DC current of circuit 'primary' (0.2 A: about 1 T in the wound "
                                                     "leg of the default M-19 core, open circuit)", "excitation"),
         Param("current_secondary", "float", "A", 0.0, "DC current of circuit 'secondary' (0 = open circuit; "
@@ -652,7 +674,7 @@ _register(Template(
         _len("plate_t", 4.0, "thickness of the top and bottom plates", "geometry"),
         _len("coil_ri", 7.5, "coil inner radius", "winding"),
         _len("coil_clearance", 0.5, "clearance between the coil and the shell / plates", "winding"),
-        Param("turns", "int", "1", 400, "coil turns (circuit 'coil')", "winding", min=1),
+        Param("turns", "int", "1", 400, "coil turns (circuit 'coil')", "winding", min=1, max=MAX_TURNS),
         Param("current", "float", "A", 1.0, "DC current of circuit 'coil'", "excitation"),
         Param("steel", "str", "-", "1010 Steel (hot rolled)", f"frame, stop and plunger material: {_LIN_LIB}",
               "materials"),
@@ -696,6 +718,25 @@ def describe(name: str) -> dict[str, Any]:
             "aliases": {a: target for a, (target, _) in t.aliases.items()}, "returns": t.returns}
 
 
+MAX_NAME_LEN = 100
+_NAME_FORBIDDEN = "\"'\\"
+
+
+def _checked_name(t: Template, q: Param, v: str) -> str:
+    """Allow-list for string parameters (material names, 'linear:<mu_r>'): printable characters only,
+    no quotes or backslashes, at most MAX_NAME_LEN characters. Every FEMM 5 library name passes (none
+    contains a quote, a backslash or a control character); anything else is refused here, before FEMM."""
+    hint = (f"{q.name}: a FEMM 5 library name (femm_material_search) or 'linear:<mu_r>'; printable characters "
+            f"only, no quotes or backslashes, at most {MAX_NAME_LEN} characters; default {q.default!r}.")
+    if len(v) > MAX_NAME_LEN:
+        raise TemplateInputError(f"{t.name}.{q.name} is longer than {MAX_NAME_LEN} characters", hint)
+    bad = sorted({ch for ch in v if ch in _NAME_FORBIDDEN or not ch.isprintable()})
+    if bad:
+        raise TemplateInputError(f"{t.name}.{q.name} contains characters a name cannot have: "
+                                 f"{', '.join(repr(c) for c in bad)}", hint)
+    return v
+
+
 def _coerce(t: Template, q: Param, v: Any) -> Any:
     def bad(expect: str) -> TemplateInputError:
         return TemplateInputError(f"{t.name}.{q.name} must be {expect}, got {v!r}",
@@ -728,7 +769,7 @@ def _coerce(t: Template, q: Param, v: Any) -> Any:
     if q.type == "str":
         if not isinstance(v, str):
             raise bad("a string")
-        return v
+        return _checked_name(t, q, v)
     if q.type == "choice":
         if v not in q.choices:
             raise TemplateInputError(f"{t.name}.{q.name} = {v!r} is not one of {list(q.choices)}",

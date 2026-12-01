@@ -2,14 +2,19 @@
 
 Security model (a local server that can start FEMM and write files):
 
-* listens on 127.0.0.1 only; there is no remote mode;
+* listens on 127.0.0.1 only (on Windows with ``SO_EXCLUSIVEADDRUSE``); there is no remote mode;
+* every connection has a socket timeout (``CONNECTION_TIMEOUT_S``), so idle connections are closed;
+* the browser is opened through a user-only launcher file, so the token is not on a command line
+  (``femm_agent.studio.open_browser``);
 * every request must carry ``Host: 127.0.0.1:<port>`` or ``localhost:<port>`` (DNS rebinding);
 * a request with an ``Origin`` other than this server's is refused, and so is a state-changing
   request a browser marks ``Sec-Fetch-Site: cross-site`` / ``same-site`` (CSRF);
 * every ``/api/`` call needs the per-launch random token (``X-Studio-Token`` header; GET requests
   may pass ``?token=`` instead, for EventSource, images and downloads); POST bodies must be JSON;
-* no endpoint runs scripts or FEMM commands: the page can only pick a registered template, its
-  validated parameters and the offered experiments with range-checked options;
+* no endpoint runs caller-supplied code or FEMM commands: the page can only pick a registered template, its
+  validated parameters (numbers range-checked, names allow-listed by ``templates.validate``) and
+  the offered experiments with range-checked options; every string reaching FEMM goes through
+  ``ipc.encode_str``, which refuses anything that could leave its string literal;
 * files are served only from the job's own output folder (resolved path inside it, regular file)
   and the fixed set of packaged static files.
 """
@@ -20,6 +25,7 @@ import json
 import mimetypes
 import re
 import secrets
+import socket
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +37,7 @@ from .app import Studio, StudioError, template_catalogue, validate
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_BODY = 256 * 1024
+CONNECTION_TIMEOUT_S = 30.0
 FILE_TYPES = {".png": "image/png", ".gif": "image/gif", ".csv": "text/csv; charset=utf-8",
               ".json": "application/json", ".fem": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8"}
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -43,6 +50,14 @@ _JOB_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
 class StudioHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        # Windows lets another process bind the same port with SO_REUSEADDR and take connections;
+        # SO_EXCLUSIVEADDRUSE refuses that (POSIX does not allow it without SO_REUSEADDR on both sockets)
+        excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if excl is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, excl, 1)
+        super().server_bind()
 
     def __init__(self, studio: Studio, port: int = 0, token: str | None = None, quiet: bool = True):
         self.studio = studio
@@ -62,6 +77,10 @@ class Handler(BaseHTTPRequestHandler):
     server: StudioHTTPServer
     server_version = "FEMMStudio"
     sys_version = ""
+    # per-connection socket timeout (StreamRequestHandler.setup): an idle or trickling connection is
+    # closed after this many seconds instead of pinning a server thread; the SSE stream writes a
+    # keep-alive every 9 s, so it is not affected
+    timeout = CONNECTION_TIMEOUT_S
 
     # ------------------------------------------------------------------ plumbing
     def log_message(self, fmt: str, *args: Any) -> None:

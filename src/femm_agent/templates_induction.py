@@ -55,6 +55,13 @@ def rotor_checks(*, rotor_or: float, rotor_bars: int, bar_type: str, bridge: flo
     whose top is ``bridge`` below the rotor surface; 'semi-closed' bars have an air opening of
     ``bar_open`` through the bridge."""
     out = []
+    if bridge < MIN_FEATURE:
+        # measured (FEMM 5, build 06Oct2026, default induction model): bridge 0.02 mm fails to mesh ("a region
+        # has no material assigned") for closed and semi-closed bars, 0.05 mm meshes; MIN_FEATURE is the
+        # smallest web the validators accept anywhere
+        out.append((f"bridge {bridge} mm is thinner than {MIN_FEATURE} mm (the smallest web the templates draw; "
+                    "FEMM fails to mesh bridges of a few hundredths of a millimetre)",
+                    f"Use bridge >= {MIN_FEATURE} mm."))
     x_t = rotor_or - bridge
     x_b = x_t - bar_depth
     if x_b < MIN_CORE:
