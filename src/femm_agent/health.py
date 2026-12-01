@@ -72,16 +72,26 @@ def energy_coenergy_linear(energy: float, coenergy: float, linear: bool = True, 
                            has_magnets: bool = False) -> dict:
     """For a linear problem without magnets the energy W and coenergy W' (codes 2 and 17) are equal.
     A big gap in a 'linear' model means something is saturating (a nonlinear B-H curve is active).
-    With permanent magnets W and W' differ by the magnet terms, so the rule does not apply."""
+    With permanent magnets W and W' differ by the magnet terms, so the rule does not apply.
+
+    Nonlinear without magnets: W' >= W (saturation, the B-H curve bends down) passes. W' < W is not
+    an error: below its maximum-permeability point a real steel's B-H curve bends up (the
+    initial-permeability region), which gives W' < W (measured on M-19: W'/W = 0.54 / 0.68 / 1.27 at
+    0.05 / 0.1 / 0.2 A on the transformer template, docs/femm5-facts.md). That case is reported with
+    ``ok = None`` (informational, a CHECK in the verdict), never as a FAIL."""
     name = "energy_equals_coenergy"
     if has_magnets:
         return not_applicable(name, f"permanent magnets present (W = {energy:.6g} J, W' = {coenergy:.6g} J differ by magnet terms)")
     if not linear:
+        ratio = coenergy / energy if energy else float("nan")
         if coenergy < energy * 0.999 and energy > 0:
-            return _check(name, False, coenergy, f">= {energy:.6g}", None,
-                          "coenergy below energy in a nonlinear problem: inconsistent (should be W' >= W for saturating iron)")
+            return _check(name, None, coenergy, energy, None,
+                          f"informational (nonlinear): W' = {coenergy:.6g} J < W = {energy:.6g} J (ratio {ratio:.3f}). "
+                          "Expected when the steel works below its maximum-permeability point (the initial-permeability "
+                          "region of the B-H curve, roughly below 1 T for M-19 or 1010 steel), where the curve bends up; "
+                          "W = W' holds only for a linear model", ratio=ratio)
         return _check(name, True, coenergy, energy, None,
-                      f"nonlinear: W' = {coenergy:.6g} J >= W = {energy:.6g} J (ratio {coenergy / energy if energy else float('nan'):.3f}; >1 indicates saturation)")
+                      f"nonlinear: W' = {coenergy:.6g} J >= W = {energy:.6g} J (ratio {ratio:.3f}; >1 indicates saturation)")
     err = _rel_err(energy, coenergy)
     ok = err <= tolerance
     return _check(name, ok, coenergy, energy, tolerance,

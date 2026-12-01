@@ -88,7 +88,7 @@ experiments -> postprocess.
 | Post-processing | `femm_point_values` `femm_block_integral` `femm_line_integral` `femm_circuit_results` `femm_select_block` `femm_mesh_arrays` `femm_field_stats` `femm_gap_results` `femm_save_bitmap` `femm_make_plot` |
 | Scripting | `femm_call` `femm_eval` `femm_run_script` `femm_run_lua` `femm_journal` `femm_export_pyfemm_script` |
 | Knowledge | `femm_api_search` `femm_api_get` `femm_manual_section` `femm_examples_list` `femm_facts` |
-| Experiments | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_build_benchmark` |
+| Experiments | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_experiment_torque_vs_slip` `femm_build_benchmark` |
 | Analytic layer (offline) | `femm_estimate` `femm_units_convert` `femm_check_rule` |
 | Judgement and reports | `femm_health_check` `femm_report` `femm_compare_results` `femm_file_summary` `femm_plot_field` |
 

@@ -41,6 +41,8 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |      postproc, scripting, docs, experiments, health, report
                         |-- experiments.py  standard tests (cogging, torque-angle, back-EMF, force-vs-position)
                         |     |-- experiments_sweeps.py  inductance / L(I), AC sweep, parametric
+                        |     |-- experiments_induction.py  torque vs slip (rotor-frame cage model; imports
+                        |     |                          experiments_core and templates_induction only)
                         |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers;
                         |     |                          imported by both modules above, imports neither
                         |     `-- preflight.py   groups (labels for WST groups) / circuits with coil labels exist,
@@ -49,7 +51,10 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   spm sector=N: 1/N with (anti)periodic cut lines + air-gap element)
                         |-- templates.py   registry: parameter schema (type, unit, default, bounds, group) +
                         |                   validate/build for every model; templates_pm.py: ipm (flat/V,
-                        |                   AGE rotor), spm_outer (rotate rotor); winding.py: star of slots
+                        |                   AGE rotor), spm_outer (rotate rotor); winding.py: star of slots;
+                        |                   templates_induction.py: cage induction motor (slip frequency,
+                        |                   bars in no circuit); templates_devices.py: inductor_ei,
+                        |                   transformer (shell/core), axisymmetric plunger solenoid
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries
                         |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib)

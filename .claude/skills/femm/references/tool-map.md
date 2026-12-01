@@ -124,7 +124,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_examples_list` | Example models and scripts shipped with FEMM 5, with headers. |
 | `femm_facts` | The project's verified FEMM 5 behaviour, optionally filtered by a word. Read before trusting FEMM 4.2 habits. |
 
-## Experiments (12) - magnetics, need a document
+## Experiments (13) - magnetics, need a document
 
 | Tool | When / why |
 |---|---|
@@ -136,8 +136,9 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_experiment_ac_sweep` | Frequency sweep: Z, R(f), L(f) and losses, with the AC power-balance check. |
 | `femm_experiment_parametric` | Generic sweep: per case apply pre-processor commands or a template, solve, collect point/block/circuit/gap/line/expression outputs. |
 | `femm_experiment_bh_check` | Magnet operating points (B_m, H_m, Pc, B_m/Br) with a demagnetisation flag. |
+| `femm_experiment_torque_vs_slip` | Induction motor (rotor-frame cage model, e.g. template `induction`): torque, bar loss, stator flux linkage, V/A and power factor vs slip at constant current; air-gap power balance, phase balance, single-maximum checks; optional rotor-position averaging. |
 | `femm_build_benchmark` | Build a validated model from scratch: ccore, coilgun, spm (rotate or age), round_wire; returns groups, circuits and analytic estimates. Needs no document. |
-| `femm_template_list` | Offline: the parametric templates (the four benchmarks plus ipm flat/V and spm_outer) with family, title, one line each. |
+| `femm_template_list` | Offline: the parametric templates (the four benchmarks plus ipm flat/V, spm_outer, induction, inductor_ei, transformer, solenoid) with family, title, one line each. |
 | `femm_template_describe` | Offline: one template's parameter schema - type, unit, default, bounds or choices, description, display group, aliases. |
 | `femm_template_build` | Validate parameters (names, types, ranges, geometry, winding feasibility) before FEMM runs, then build and save the model; returns groups, circuits, winding, d-axis angle and estimates with tolerances. Needs no document. |
 

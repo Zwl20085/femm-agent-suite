@@ -37,6 +37,29 @@ the 0.2.x suite (build 20261101); numbers in `docs/femm5-facts.md`, "Machine tem
   recording link, the three tools on the fake engine), `tests/live/test_live_templates.py` (mesh and
   health, mean torque vs the dq formula within 3 %, back-EMF balance and period, cogging period,
   Ld / Lq, estimates within their tolerance).
+- Four more templates (numbers in `docs/femm5-facts.md`, "Induction, inductor, transformer and
+  solenoid templates"):
+  - `induction` (`templates_induction.py`, family induction-machine): three-phase squirrel-cage
+    motor, closed or semi-closed bars, star-of-slots stator winding; rotor frame at standstill,
+    time-harmonic at the slip frequency, bars as solid conductors in no circuit (ideal end rings,
+    optional `end_ring_factor`), current-fed. Analytic magnetising inductance (15 %).
+  - `inductor_ei` (`templates_devices.py`, inductor): planar gapped EI core, gap in the centre leg
+    or all legs; estimate with Roters fringing and window leakage (15 %).
+  - `transformer` (transformer): single phase, two concentric windings, shell or core type;
+    turns ratio (1 %) and leakage inductance by the window formula (10 % shell, 15 % core).
+  - `solenoid` (actuator): axisymmetric plunger solenoid with frame, stop and sleeve gap; Maxwell
+    pull estimate (25 %).
+- `experiments_induction.torque_vs_slip` and the MCP tool `femm_experiment_torque_vs_slip`
+  (experiments group, 95 tools): per slip WST torque, bar and rotor loss, torque from the bar loss
+  and from the stator flux linkages, psi per phase, V/A and power factor at the supply frequency;
+  checks for the air-gap power balance (5 %), phase balance (3 %; informational at one frozen rotor
+  position, where slot leakage unbalances the phases at high slip, a hard check when averaged), T(0)
+  and a single maximum; optional averaging over rotor positions (`rotor_angles`).
+- Fix: `energy_equals_coenergy` reported FAIL for W' < W in a nonlinear model, which is normal for
+  steel below its maximum-permeability point (default inductor_ei and solenoid: W'/W = 0.984 /
+  0.980). It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
+- Tests: `tests/test_templates2.py` (validation, builders through a recording link, the pure rules,
+  the experiment on an analytic fake, the tool on the fake engine), `tests/live/test_live_templates2.py`.
 
 ## 0.2.1 (2026-11-09)
 
