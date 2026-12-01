@@ -9,7 +9,7 @@ from typing import Any, Callable, Sequence
 from . import estimate, health, plotting
 from .experiments_core import (BI_ENERGY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE, POINT_FIELDS, _SETUP_RE,
                           ExperimentInputError, Ops, Run, _flat, _jsonable, _named, _num, _restore_currents, as_complex,
-                          as_float)
+                          as_float, check_gap_side)
 
 
 # ============================================================================= inductance
@@ -18,7 +18,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                currents: Sequence[float] | None = None,
                torque_groups: Sequence[int] | None = None, gap_boundary: str | None = None,
                center: Sequence[float] = (0.0, 0.0), out_dir=None,
-               restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+               restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None,
+               gap_side: str = "inner") -> dict:
     """Inductance matrix by flux-linkage differences: L_jk = (psi_j(I_k = current) - psi_j(0)) / current
     (subtracting the zero-current solve removes PM flux; for saturating iron this is the secant
     inductance about the PM operating point).
@@ -27,7 +28,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
     ``"pole_pairs": p``) instead injects d- and q-axis currents at the present rotor position
     (theta0 = electrical angle of the d-axis w.r.t. phase A) and returns psi_pm, Ld, Lq, saliency
     and the dq torque, checked against the FEM torque (WST on ``torque_groups`` or
-    ``mo_gapintegral(gap_boundary, 0)``).
+    ``mo_gapintegral(gap_boundary, 0)``, negated with ``gap_side='outer'`` for a rotor on the outer
+    side of the air-gap element).
 
     ``currents = [I1, I2, ...]`` (A) gives L(I) instead: for each circuit (default all) and each
     current, only that circuit carries the current; rows are (circuit, current, psi, L_secant =
@@ -37,6 +39,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
     ``center`` (problem units, default (0, 0)) is the rotation centre used to detect a rotational
     sector (as in the rotating experiments); on a 1/N sector ``full_machine`` is added."""
     run = Run(link, "inductance", out_dir, restore_path, solve_timeout, tag)
+    check_gap_side(gap_side)
     ops = run.ops
     allc = run.circuit_names()
     run.require_circuits(circuits)
@@ -67,7 +70,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
         if torque_groups:
             extra["torque"] = as_float(ops.block_integral(BI_TORQUE, torque_groups))
         elif gap_boundary:
-            extra["torque"] = as_float(ops.gap_integral(gap_boundary, 0))
+            extra["torque"] = ops.rotor_gap_torque(gap_boundary, gap_side)
         ops.close_post()
         return fl, extra
 
@@ -175,7 +178,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
         _restore_currents(run)
     return run.finish({"circuits": circuits if not dq else dq.get("circuits"), "current": current, "dq": dq,
                        "currents": list(currents) if currents is not None else None,
-                       "torque_groups": torque_groups, "gap_boundary": gap_boundary, "center": list(center)},
+                       "torque_groups": torque_groups, "gap_boundary": gap_boundary, "gap_side": gap_side,
+                       "center": list(center)},
                       cols, rows, summary, plots)
 
 

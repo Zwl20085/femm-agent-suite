@@ -23,8 +23,10 @@ from . import estimate, femfile, health, plotting
 from .experiments_core import (  # noqa: F401  (re-exported: the public names of this module since 0.1)
     BI_AREA, BI_COENERGY, BI_CURRENT, BI_ENERGY, BI_FX, BI_FY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE,
     BI_VOLUME, POINT_FIELDS, _CPLX_RE, _SETUP_RE, ExperimentInputError, Ops, Run, _angles, _csv_cell, _flat,
-    _jsonable, _named, _num, _restore_currents, _zero_currents, as_complex, as_float)
+    _jsonable, _named, _num, _restore_currents, _zero_currents, as_complex, as_float, check_gap_side)
 from .units import MU0
+
+COGGING_MIN_STEPS_PER_PERIOD = 13   # samples per cogging period below which the virtual-work check is too coarse
 
 # ============================================================================= force vs position
 
@@ -139,15 +141,18 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
                     method: str, gap_boundary: str | None, torque_groups: Sequence[int] | None,
                     circuits: Sequence[str], drive: dict | None, record_coenergy: bool = True,
                     step_values: Callable[[dict], dict] | None = None,
-                    after_solve: Callable[[dict], None] | None = None) -> list[dict]:
+                    after_solve: Callable[[dict], None] | None = None, gap_side: str = "inner") -> list[dict]:
     """Shared loop: set rotor angle, (optionally) set dq currents for that angle, solve, read
     torque(s), flux linkages and coenergy. Restores the rotor angle afterwards.
 
-    ``step_values(rec)`` maps a step record to the progress-event values (column names of the
+    ``gap_side`` ('inner' / 'outer'): which side of the air-gap element is the rotor; 'outer' steps
+    the outer angle and negates ``mo_gapintegral`` (the torque on the inner side) to give the rotor
+    torque. ``step_values(rec)`` maps a step record to the progress-event values (column names of the
     calling experiment; default: angle, torque, coenergy, flux linkages). ``after_solve(rec)`` runs
     while the step's solution is still loaded (e.g. to read bulk arrays); it may add keys to rec."""
     ops = run.ops
     cx, cy = (float(center[0]), float(center[1])) if center else (0.0, 0.0)
+    check_gap_side(gap_side)
     gap0 = 0.0
     if method == "age":
         if not gap_boundary:
@@ -156,7 +161,7 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
                                        "method='rotate'.")
         for b in run.model.boundaries():
             if b.get("BdryName") == gap_boundary:
-                gap0 = float(b.get("innerangle") or 0)
+                gap0 = float(b.get("outerangle" if gap_side == "outer" else "innerangle") or 0)
                 if int(b.get("BdryType", 0)) not in (6, 7):
                     raise ExperimentInputError(f"boundary {gap_boundary!r} is not a (anti)periodic air gap (BdryFormat 6/7)",
                                                f"Air-gap boundaries in this model: {_age_names(run)}; pass one as "
@@ -180,7 +185,7 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
                     ops.rotate_groups(rotate_groups, d, cx, cy)
                 current_angle = ang
             else:
-                ops.set_gap_angle(gap_boundary, gap0 + ang)
+                ops.set_gap_angle(gap_boundary, gap0 + ang, gap_side)
             currents = {}
             if drive:
                 currents = dq_currents(drive, ang)
@@ -189,14 +194,14 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
             ops.solve()
             rec: dict[str, Any] = {"angle": ang, "currents": currents}
             if method == "age":
-                rec["torque_gap"] = as_float(ops.gap_integral(gap_boundary, 0))
+                rec["torque_gap"] = ops.rotor_gap_torque(gap_boundary, gap_side)
                 rec["torque"] = rec["torque_gap"]
             else:
                 rec["torque_wst"] = as_float(ops.block_integral(BI_TORQUE, tg))
                 rec["torque"] = rec["torque_wst"]
                 if gap_boundary:
                     try:
-                        rec["torque_gap"] = as_float(ops.gap_integral(gap_boundary, 0))
+                        rec["torque_gap"] = ops.rotor_gap_torque(gap_boundary, gap_side)
                     except Exception:
                         pass
             if record_coenergy:
@@ -211,7 +216,7 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
         if method == "rotate" and current_angle:
             ops.rotate_groups(rotate_groups, -current_angle, cx, cy)
         elif method == "age":
-            ops.set_gap_angle(gap_boundary, gap0)
+            ops.set_gap_angle(gap_boundary, gap0, gap_side)
     return out
 
 
@@ -246,21 +251,26 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
                     start: float = 0.0, stop: float = 90.0, steps: int = 19, center: Sequence[float] = (0.0, 0.0),
                     method: str = "rotate", gap_boundary: str | None = None, torque_groups: Sequence[int] | None = None,
                     drive: dict | None = None, circuits: Sequence[str] | None = None, out_dir=None, restore_path=None,
-                    tolerance: float = 0.1, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+                    tolerance: float = 0.1, solve_timeout: float | None = 600.0, tag: str | None = None,
+                    gap_side: str = "inner") -> dict:
     """Rotor torque vs mechanical angle.
 
     ``method='rotate'`` rotates ``rotate_groups`` about ``center`` and re-meshes each step; torque is
     the WST torque (block integral 22) on ``torque_groups`` (default ``rotate_groups``; leave out the
     rotor-side air). ``method='age'`` uses a FEMM 5 periodic air-gap element boundary instead: the
-    inner side is rotated with ``mi_modifyboundprop(gap_boundary, 10, angle)`` and torque comes from
-    ``mo_gapintegral(gap_boundary, 0)``; the mesh never changes. ``drive`` (see :func:`dq_currents`)
-    makes the stator currents follow the rotor; without it currents are left as set. Health: torque
-    vs virtual work dW'/dtheta (fixed currents only)."""
+    rotor side is turned with ``mi_modifyboundprop(gap_boundary, 10, angle)`` (``gap_side='inner'``,
+    default, inner rotor) or ``(..., 11, angle)`` (``gap_side='outer'``, outer rotor) and torque comes
+    from ``mo_gapintegral(gap_boundary, 0)`` (negated for an outer rotor: it is the inner side's
+    torque); the mesh never changes. ``drive`` (see :func:`dq_currents`) makes the stator currents
+    follow the rotor; without it currents are left as set. Health: torque vs virtual work
+    dW'/dtheta (fixed currents only)."""
     run = Run(link, "torque_vs_angle", out_dir, restore_path, solve_timeout, tag)
+    check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     angs = _angles(angles, start, stop, steps, True)
-    recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive)
+    recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive,
+                           gap_side=gap_side)
     if drive:
         _restore_currents(run)
     tq = [r["torque"] for r in recs]
@@ -317,7 +327,7 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
                                                        dashed=("virtual work", "dq formula")))]
     return run.finish({"rotate_groups": list(rotate_groups), "torque_groups": list(torque_groups or rotate_groups),
                        "angles": angs, "center": list(center), "method": method, "gap_boundary": gap_boundary,
-                       "drive": drive}, cols, rows, summary, plots)
+                       "gap_side": gap_side, "drive": drive}, cols, rows, summary, plots)
 
 
 # ============================================================================= cogging
@@ -327,22 +337,34 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
             periods: float = 1.0, center: Sequence[float] = (0.0, 0.0), method: str = "rotate",
             gap_boundary: str | None = None, torque_groups: Sequence[int] | None = None,
             circuits: Sequence[str] | None = None, out_dir=None, restore_path=None,
-            solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+            solve_timeout: float | None = 600.0, tag: str | None = None, gap_side: str = "inner") -> dict:
     """Zero-current torque over ``periods`` cogging periods (360/lcm(Q, 2p) mech deg), with the
     end point included, plus its harmonic spectrum (order n = n * lcm(Q,2p) per revolution).
     All circuits are set to 0 A during the sweep and restored afterwards. Exactly one of ``poles``
-    (2p, preferred) or ``pole_pairs``."""
+    (2p, preferred) or ``pole_pairs``. ``gap_side`` as in :func:`torque_vs_angle`.
+
+    Resolution: with fewer than :data:`COGGING_MIN_STEPS_PER_PERIOD` samples per cogging period
+    (12 intervals) the virtual-work cross-check dW'/dtheta is too coarse (measured on the SPM
+    benchmark: 9 steps FAIL, 13 and 31 PASS); the result then carries a warning (not an error)."""
     poles = 2 * estimate.resolve_pole_pairs(poles, pole_pairs, "cogging")
     run = Run(link, "cogging", out_dir, restore_path, solve_timeout, tag)
+    check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     period = estimate.cogging_period_deg(slots, poles)
     angs = _angles(None, 0.0, period * periods, steps, True)
+    per_period = (len(angs) - 1) / periods + 1 if periods > 0 else len(angs)
+    if per_period < COGGING_MIN_STEPS_PER_PERIOD - 1e-9:
+        run.warnings.append(
+            f"cogging: {len(angs)} steps over {periods:g} period(s) = {per_period:.3g} samples per cogging period; "
+            f"below {COGGING_MIN_STEPS_PER_PERIOD} the virtual-work cross-check (dW'/dtheta from coenergy differences) "
+            "is too coarse and fails (SPM benchmark: 9 steps FAIL, 13 and 31 PASS); use steps >= "
+            f"{math.ceil((COGGING_MIN_STEPS_PER_PERIOD - 1) * periods) + 1}")
     _zero_currents(run, run.circuit_names())
     try:
         recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, None,
                                step_values=lambda r: {"angle_deg": r["angle"], "cogging_torque_Nm": r["torque"],
-                                                      "coenergy_J": r["coenergy"]})
+                                                      "coenergy_J": r["coenergy"]}, gap_side=gap_side)
     finally:
         _restore_currents(run)
     tq = [r["torque"] for r in recs]
@@ -371,7 +393,8 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
              ("harmonics", lambda p: plotting.plot_harmonics(p, h["order"], h["amplitude"], title="Cogging harmonics",
                                                              xlabel="order (per cogging period)", ylabel="amplitude (N*m)"))]
     return run.finish({"slots": slots, "poles": poles, "steps": steps, "periods": periods, "method": method,
-                       "gap_boundary": gap_boundary, "rotate_groups": list(rotate_groups)}, cols, rows, summary, plots)
+                       "gap_boundary": gap_boundary, "gap_side": gap_side, "rotate_groups": list(rotate_groups)},
+                      cols, rows, summary, plots)
 
 
 # ============================================================================= back-EMF
@@ -380,16 +403,17 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
              rpm: float = 1000.0, steps: int = 36,
             circuits: Sequence[str] | None = None, center: Sequence[float] = (0.0, 0.0), method: str = "rotate",
             gap_boundary: str | None = None, psi_estimate: float | None = None, out_dir=None, restore_path=None,
-            solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+            solve_timeout: float | None = 600.0, tag: str | None = None, gap_side: str = "inner") -> dict:
     """Open-circuit flux linkage per circuit over one electrical period (360/p mech deg, ``steps``
     samples, end point excluded) and the back-EMF e = dpsi/dt = omega_m * dpsi/dtheta_m, computed
     spectrally (exact for periodic samples). Reports fundamental, THD, line-line EMF, harmonics.
     Health: balanced phases (sum ~ 0 for three phases), half-period antisymmetry. Give exactly one
-    of ``poles`` (2p, preferred) or ``pole_pairs`` (p)."""
+    of ``poles`` (2p, preferred) or ``pole_pairs`` (p). ``gap_side`` as in :func:`torque_vs_angle`."""
     import numpy as np
 
     pole_pairs = estimate.resolve_pole_pairs(poles, pole_pairs, "back_emf")
     run = Run(link, "back_emf", out_dir, restore_path, solve_timeout, tag)
+    check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs)
     circuits = list(circuits) if circuits is not None else run.default_circuits()
     if not circuits:
@@ -404,7 +428,8 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
                                record_coenergy=False,
                                step_values=lambda r: {"angle_deg_mech": r["angle"],
                                                       "angle_deg_elec": pole_pairs * r["angle"],
-                                                      **{f"psi_{c}_Wb": r["flux"][c] for c in circuits}})
+                                                      **{f"psi_{c}_Wb": r["flux"][c] for c in circuits}},
+                               gap_side=gap_side)
     finally:
         _restore_currents(run)
     omega_m = rpm * 2 * math.pi / 60
@@ -465,7 +490,7 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
                                                              title=f"Back-EMF harmonics, {circuits[0]}",
                                                              xlabel="electrical order", ylabel="amplitude (V)", max_order=19))]
     return run.finish({"poles": 2 * pole_pairs, "pole_pairs": pole_pairs, "rpm": rpm, "steps": steps, "circuits": circuits, "method": method,
-                       "gap_boundary": gap_boundary}, cols, rows, summary, plots)
+                       "gap_boundary": gap_boundary, "gap_side": gap_side}, cols, rows, summary, plots)
 
 
 # ============================================================================= PM operating points

@@ -139,8 +139,9 @@ def run(link, model_path: str, checks: Sequence[str] | None = None, *, rotor_gro
             tg = as_float(_first(ops.gap_integral(a, 0)))
             facts[f"torque_gap[{a}]_Nm"] = tg
             out.append({"name": f"torque_route[{a}]", "ok": None, "value": tg, "expected": None, "tolerance": None,
-                        "message": f"air-gap element {a!r} present: use mo_gapintegral torque ({tg:.6g} N*m); the WST "
-                                   "block integral does not see across an air-gap element (reads ~0)"})
+                        "message": f"air-gap element {a!r} present: use mo_gapintegral torque ({tg:.6g} N*m, the torque "
+                                   "on the element's inner side; an outer rotor gets minus this); the WST block "
+                                   "integral does not see across an air-gap element (reads ~0)"})
     if "force" in want and force_groups:
         fx = as_float(ops.block_integral(BI_FX, force_groups))
         fy = as_float(ops.block_integral(BI_FY, force_groups))

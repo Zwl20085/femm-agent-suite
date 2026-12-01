@@ -110,14 +110,18 @@ round_wire):
   Rotor moves through the air-gap element `AGE`: experiments `method="age"`,
   `gap_boundary="AGE"`; torque from `femm_gap_results`, not the WST block integral.
 - `spm_outer`: outer-rotor surface PM, stator inside, magnets (`magnet_arc` of the pole pitch) on
-  the rotor back-iron. Defaults: 12 slots, 10 poles, double-layer tooth coils (kw1 0.933). Rotor by
-  rotate-and-remesh: `rotate_groups` [1, 10], `torque_groups` [1].
+  the rotor back-iron. Defaults: 12 slots, 10 poles, double-layer tooth coils (kw1 0.933). Rotor
+  through the air-gap element `AGE` with the rotor on its OUTER side (`air_gap_rotor_side`
+  "outer"): experiments `method="age"`, `gap_boundary="AGE"`, `gap_side="outer"`. Without
+  `gap_side="outer"` the experiments turn the stator side and report the stator's torque (opposite
+  sign). `rotor_method="rotate"` draws the rotate-and-remesh variant (`rotate_groups` [1, 10],
+  `torque_groups` [1]); its cogging at the default gap mesh is re-meshing noise (0.79 vs 0.55 N m).
 
 Both use a star-of-slots winding (`layers` 1 or 2, optional `coil_span`; the result has the slot
 table and kw1), put phase A's axis and the d-axis at 0 degrees (`theta0_deg` 0, `drive` in the
 result is ready for the experiments' drive/dq dicts) and draw the full machine only. Each returns an
 `estimate` with its own `tolerance`. Measured with the defaults (FEMM 5 build 20261101): mean torque
-vs 3/2 p (psi_d i_q - psi_q i_d) within 1.3 %, Lq/Ld 2.5 (ipm v), 2.0 (ipm flat), 1.09 (spm_outer),
+vs 3/2 p (psi_d i_q - psi_q i_d) within 0.01 % (air-gap element; 1.3 % for spm_outer rotate), Lq/Ld 2.5 (ipm v), 2.0 (ipm flat), 1.09 (spm_outer),
 psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (SRM, sectors of these templates) is drawn
 with `femm-geometry`.
 

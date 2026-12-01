@@ -405,8 +405,9 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
 - Against the rotate-and-re-mesh route on the same 12-slot / 4-pole SPM: cogging peak to peak
   0.3835 vs 0.3824 N*m (0.3 %), back-EMF fundamental 9.977 vs 9.973 V. Each step took 0.19 s vs
   0.15 s (the rotate figure includes re-meshing).
-- Not exercised: antiperiodic air gap (BdryFormat 7), the outer-angle property (propnum 11),
-  `mo_getgapharmonics` / `mo_getallgapb` in the experiments.
+- Not exercised: antiperiodic air gap (BdryFormat 7), `mo_getgapharmonics` / `mo_getallgapb` in
+  the experiments. The outer-angle property (propnum 11) was measured in 0.3.0 (section "Air-gap
+  element with the rotor outside").
 
 **Accuracy against analytic references**
 
@@ -569,9 +570,9 @@ use `method="age"`.
   gap mesh): mean torque vs the dq formula 1.3 % (AGE route on the ipm: 0.01 %). Cogging over 0.3 deg
   steps: `cogging_vs_virtual_work` 27 % RMS (tolerance 15 %, FAIL) while the cogging itself repeats
   to 3.8 % of peak to peak over two periods; re-meshing noise in the coenergy difference dominates at
-  such small steps. The air-gap element is not used for the outer rotor because the experiments
-  rotate its inner side (`mi_modifyboundprop(..., 10, angle)`), which is the stator there; the outer
-  angle (propnum 11) is still unexercised.
+  such small steps. (Superseded in 0.3.0: spm_outer now uses an air-gap element with the rotor on
+  its outer side by default, see "Air-gap element with the rotor outside" below; `rotor_method =
+  'rotate'` keeps the drawing measured here.)
 - **Measured with the defaults** (24-slot / 4-pole IPM with V and flat magnets, 12-slot / 10-pole
   outer-rotor SPM, double-layer tooth coils; N42 linear, M-19 14 mil):
 
@@ -587,7 +588,9 @@ use `method="age"`.
   | psi_pm FEM / estimate | 0.951 (tolerance 25 %) | 0.979 (25 %) | 0.969 (20 %) |
   | gap B1 FEM / estimate | 0.941 (25 %) | 0.969 (25 %) | 0.978 (15 %) |
 
-  The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
+  The spm_outer column is the rotate-and-remesh drawing (now `rotor_method='rotate'`); with the
+  default air-gap element the mean torque is 5.32365 N m (+0.001 % vs dq) and the cogging peak to
+  peak 0.554 N m (section "Air-gap element with the rotor outside"). The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
   operating point: 1.00 at -5 A, 1.054 at 1 A. A first draft with deep parallel slots in the inner
   stator (tooth roots 4.7 mm under a 1.1 T gap) saturated (1.7 % of the steel above 1.8 T) and gave
   Lq / Ld = 1.85 and psi_pm 0.79 of the estimate; the shipped defaults (shallower slots, larger
@@ -685,6 +688,56 @@ use `method="age"`.
   | solenoid (2 mm gap, 400 At) | WST force / estimate | 2.4610 / 2.3079 N = 1.066 | 25 % |
   | | WST vs virtual work over 2.0 -> 0.4 mm, 0.2 mm steps | 3.64 % RMS of the peak (28.99 N); end point 28.99 vs 26.06 N | 5 % RMS |
   | | force along the stroke | 2.46, 2.92, 3.50, 4.34, 5.55, 7.40, 10.48, 16.31, 28.99 N | rising |
+
+## Air-gap element with the rotor outside; the `<No Mesh>` annulus (0.3.0; same install, build 20261101)
+
+Probes on the default spm_outer (12 slots / 10 poles, 1 mm gap) drawn with a periodic air-gap
+element 'AGE' between circles at 0.4 and 0.6 of the gap, the rotor (magnets, back iron, rotor-side
+gap air) outside it, compared with the same machine by rotate-and-remesh (WST torque on the
+rotor); `tests/live/test_live_spm_outer_age.py` repeats them.
+
+- **Which property turns which side.** `mi_modifyboundprop("AGE", 11, a)` (outer angle) turns the
+  outer side by +a degrees, counter-clockwise; propnum 10 (inner angle) turns the inner side.
+  Only the relative angle enters the solution: inner = -1 deg and outer = +1 deg gave the same gap
+  torque to all printed digits (0.215802 N m), so did inner = -1.5 and outer = +1.5 deg with the
+  loaded currents (-5.046679 N m). Cogging gap torque at outer = +1 deg: +0.2158 N m; at outer =
+  -1 deg: -0.2190 N m; rotate-and-remesh rotor WST at +1 / -1 deg: -0.2132 / +0.2432 N m.
+- **Sign of `mo_gapintegral`.** It is the torque on the INNER side of the element,
+  counter-clockwise positive (on an inner-rotor machine that is the rotor torque). With the rotor
+  outside it is minus the rotor torque: id = 0, iq = 10 A at rotor angle 0: gap integral -5.2896
+  N m, rotor WST (rotate-and-remesh) +5.3491 N m; the WST block integral on the rotor across the
+  element reads 0 (-0.000000). The experiments take `gap_side='outer'` (template metadata
+  `air_gap_rotor_side`), step propnum 11 and negate the gap torque.
+- **Cogging, air-gap element vs rotate-and-remesh** (31 steps over the 6 deg period, open circuit):
+
+  | gap mesh (mm) | p-p AGE (N m) | p-p rotate (N m) | AGE / rotate - 1 | RMS diff / p-p | AGE: RMS(T - dW'/dtheta) / p-p | rotate: same |
+  |---|---|---|---|---|---|---|
+  | 0.35 (default) | 0.5543 | 0.7860 | -29.5 % | 10.8 % | 4.0 % | 21.6 % (`cogging_vs_virtual_work` FAIL) |
+  | 0.2 | 0.5376 | 0.5373 | +0.05 % | 0.7 % | 4.2 % | 11.3 % |
+  | 0.1 | 0.5234 | 0.5212 | +0.4 % | 0.4 % | 4.3 % | 7.7 % |
+
+  The rotate-and-remesh cogging at the default gap mesh is re-meshing noise (its virtual-work check
+  fails; the earlier 0.721 N m was such a run); with a fixed mesh the air-gap element is smooth at
+  every mesh and converges from above (0.554 / 0.538 / 0.523 N m). Default kept at 0.35 mm.
+- **Mean torque** at id = 0, iq = 10 A over one electrical period (73 points): AGE 5.32365 N m vs
+  the dq formula from the FEM flux linkages 5.32360 N m (+0.001 %); rotate-and-remesh 5.39499 N m
+  (+1.35 % vs its dq value); AGE / rotate - 1 = -1.3 %.
+- **Animation.** With `gap_side='outer'` the displayed outer nodes are turned. At open circuit the
+  |B| of the rotor-side elements (which belong to the rotor's mesh) changed by 1.3 % between frames
+  0 and 18 deg, the stator teeth by 17 %: the mesh outside the element is the rotor's frame.
+- **The `<No Mesh>` label of the annulus is required, and both AGE templates have it.** The ipm
+  template and the spm benchmark (`rotor_method='age'`) place a `<No Mesh>` label at mid-gap; FEMM
+  saves it as a `[NumHoles]` row, not in `[NumBlockLabels]`, so a parser or preview that lists only
+  block labels does not show it (the likely source of the report that the ipm annulus had none).
+  Deleting it (`mi_selectlabel` + `mi_deleteselectedlabels`): both models fail to solve with
+  `a region has no material assigned` (exit code 10). With it: ipm 22418 elements, 0 element
+  centroids between the two AGE circles, gap torque -0.000253 N m at no load; spm 10592
+  elements, 0 in the annulus, 0.00131 N m. The fact above ("the annulus needs a `<No Mesh>` block
+  label") stands; nothing in the templates was wrong.
+- **Cogging needs >= 13 samples per period for the virtual-work check.** SPM benchmark (defaults,
+  rotate-and-remesh, one 30 deg period): 9 steps `cogging_vs_virtual_work` 32.7 % RMS (FAIL, p-p
+  0.3390 N m), 13 steps 10.1 % (PASS, 0.3766 N m), 31 steps 3.7 % (PASS, 0.3825 N m). The Studio's
+  minimum is 13; `experiments.cogging` warns below 13 samples per period.
 
 ## Open questions (unverified)
 

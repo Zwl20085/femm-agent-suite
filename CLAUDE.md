@@ -53,7 +53,8 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   spm sector=N: 1/N with (anti)periodic cut lines + air-gap element)
                         |-- templates.py   registry: parameter schema (type, unit, default, bounds, group) +
                         |                   validate/build for every model; templates_pm.py: ipm (flat/V,
-                        |                   AGE rotor), spm_outer (rotate rotor); winding.py: star of slots;
+                        |                   AGE rotor), spm_outer (AGE with the rotor OUTSIDE: gap_side='outer',
+                        |                   or rotate); winding.py: star of slots;
                         |                   templates_induction.py: cage induction motor (slip frequency,
                         |                   bars in no circuit); templates_devices.py: inductor_ei,
                         |                   transformer (shell/core), axisymmetric plunger solenoid
@@ -72,8 +73,9 @@ browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib only, imports no mcp; d
                         |                 files confined to the job folder, static/ (vanilla HTML/CSS/JS)
                         |-- app.py       Studio: validate, cached preview (one preview engine), job queue
                         |                 (one engine per job, one job at a time, cancel kills the engine)
-                        |-- offers.py    experiments offered from builder metadata keys, option checks,
-                        |                 call spec shared by the run and the reproducing snippet, headlines
+                        |-- offers.py    experiments offered from builder metadata keys (rotate_groups, slip_test,
+                        |                 motion, inductance_test, air_gap_rotor_side; never template names),
+                        |                 option checks, call spec shared by the run and the snippet, headlines
                         `-- geometry.py  .fem -> planar faces filled by material class, labels, boundaries
 ```
 

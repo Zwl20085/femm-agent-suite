@@ -90,6 +90,11 @@ Wb-turn, inductance H. Planar results include the model depth.
 | torque | WST block integral 22 on `torque_groups` | `mo_gapintegral(name, 0)` (WST reads ~0 here) |
 | mesh noise | mesh changes every step | mesh fixed |
 | agreement on the SPM | cogging 0.3824 N*m p-p | 0.3835 N*m p-p (0.3 %) |
+| outer rotor (spm_outer) | cogging re-meshing noise at a 0.35 mm gap mesh (0.79 N*m p-p, VW check FAIL); 0.5373 at 0.2 mm | `gap_side="outer"`: outer angle (propnum 11) stepped, torque = -mo_gapintegral; 0.5543 at 0.35 mm, 0.5376 at 0.2 mm (+0.05 %) |
+
+`gap_side` ("inner" default, "outer") exists on the cogging, torque-vs-angle, back-EMF,
+inductance (dq) and animation tools; templates return it as `air_gap_rotor_side`. With the rotor
+outside and the default "inner", the stator side turns and the torque has the wrong sign.
 
 Run both on important results and compare with `femm_compare_results(a_json, b_json, rtol=0.05)`.
 
@@ -100,7 +105,9 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   force on `force_groups`; an attracting armature moved away from the core shows negative force.
 - **Cogging**: the period is 360 / lcm(Q, 2p) mechanical degrees (`femm_estimate
   ("cogging_period_deg")`). A non-zero mean means a current is still on or the sweep does not span
-  whole periods. Use enough steps per period (31 by default) and both routes when the number matters.
+  whole periods. Use enough steps per period (31 by default; at least 13, below which the
+  virtual-work check fails: 9 steps 32.7 % RMS on the SPM, and the result warns) and both routes
+  when the number matters.
 - **Back-EMF**: EMF = omega x dpsi/dtheta by spectral derivative. A large THD is normal for full-pitch
   windings with full-arc magnets (27 % on the SPM). Use the fundamental for dq work.
 - **Ld / Lq**: subtracting the zero-current solve removes magnet flux; with saturating iron these are

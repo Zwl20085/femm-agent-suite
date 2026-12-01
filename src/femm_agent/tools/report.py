@@ -150,7 +150,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                               torque_groups: list[int] | None = None, zero_currents: bool = False,
                               fps: float = 8.0, b_max: float | None = None, levels: int = 20,
                               png_frames: bool = False, zoom: list[float] | None = None,
-                              session: str = "main") -> dict:
+                              gap_side: str = "inner", session: str = "main") -> dict:
         """Rotor-rotation GIF of the open planar magnetics model: |B| colour map with a FIXED colour
         scale and flux lines (contours of A) at FIXED levels across frames, geometry outline, rotor
         angle and torque per frame. A sequence of magnetostatic solves (one per angle), not a
@@ -159,7 +159,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         period, which then loops seamlessly). Same rotor options as femm_experiment_torque_vs_angle:
         method='rotate' rotates `rotate_groups` about `center` and re-meshes (torque = WST on
         `torque_groups`); method='age' steps the air-gap element `gap_boundary` (the only one is
-        used if omitted; the rotor side is turned for display). `zero_currents` = open circuit.
+        used if omitted; the rotor side is turned for display; `gap_side`='outer' for an outer rotor
+        such as spm_outer, see its air_gap_rotor_side). `zero_currents` = open circuit.
         `b_max` (T) fixes the colour scale (default the 99.5th percentile over all frames); `levels`
         flux lines; `zoom` [xmin, xmax, ymin, ymax]; `png_frames` also writes frame_000.png ... .
         The model is restored and re-solved afterwards; the session is left unchecked. Returns paths
@@ -174,7 +175,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             return _run(s, animation.animate_rotation, angles=angs, rotate_groups=rotate_groups, method=method,
                         gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)), torque_groups=torque_groups,
                         zero_currents=zero_currents, fps=fps, b_max=b_max, levels=levels, png_frames=png_frames,
-                        zoom=zoom)
+                        zoom=zoom, gap_side=gap_side)
         return run_tool(ctx, session, go, need="document")
 
     @mcp.tool()

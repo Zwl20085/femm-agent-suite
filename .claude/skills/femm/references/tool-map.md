@@ -129,7 +129,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | Tool | When / why |
 |---|---|
 | `femm_experiment_force_vs_position` | Move groups step by step, WST force, coenergy and flux linkage per step; checked against virtual work. Actuators, plungers, coilguns. |
-| `femm_experiment_torque_vs_angle` | Torque vs rotor angle by rotate-and-remesh or air-gap element; optional dq drive with a mean-torque check. |
+| `femm_experiment_torque_vs_angle` | Torque vs rotor angle by rotate-and-remesh or air-gap element (`gap_side="outer"` for an outer rotor, as on cogging, back-EMF, inductance and the animation); optional dq drive with a mean-torque check. |
 | `femm_experiment_cogging` | Zero-current torque over cogging periods with harmonics; zero-mean, periodicity and virtual-work checks. |
 | `femm_experiment_back_emf` | Open-circuit flux linkage over one electrical period -> EMF, fundamental, THD, line-line EMF, Ke. |
 | `femm_experiment_inductance` | Self/mutual inductance matrix by flux-linkage differences, or psi_pm, Ld, Lq and dq torque at one rotor position. |

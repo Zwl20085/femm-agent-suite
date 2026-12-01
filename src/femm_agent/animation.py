@@ -6,8 +6,9 @@ is the static field for the rotor held at that angle with the currents as set (o
 
 :func:`rotation_frames` drives FEMM (through ``link.call`` like the experiments): it works on a saved
 copy of the current magnetics document, positions the rotor for each angle with either method the
-experiments support (``'rotate'``: rotate the rotor groups and re-mesh; ``'age'``: step the inner
-angle of a periodic air-gap element, mesh unchanged), solves, and collects per frame the mesh
+experiments support (``'rotate'``: rotate the rotor groups and re-mesh; ``'age'``: step the
+rotor-side angle of a periodic air-gap element, inner or outer per ``gap_side``, mesh unchanged),
+solves, and collects per frame the mesh
 (nodes, triangles), |B| per element and the vector potential A at the nodes. The model is restored
 afterwards exactly as the experiments restore it (geometry / gap angle back, currents back, saved
 to ``restore_path`` and re-solved). With ``'age'`` the rotor-side nodes are rotated for display only,
@@ -27,7 +28,8 @@ from typing import Any, Sequence
 
 from . import femfile
 from .experiments import _preflight_rotation, _rotation_sweep
-from .experiments_core import ExperimentInputError, Run, _flat, _restore_currents, _zero_currents, as_float
+from .experiments_core import (ExperimentInputError, Run, _flat, _restore_currents, _zero_currents, as_float,
+                               check_gap_side)
 
 BLUES = ["#f4f8fd", "#9ec5f0", "#2a78d6", "#14407a", "#0a1f3d"]   # same ramp as plotting.plot_field
 FLUX_LINE = "#eb6834"
@@ -123,14 +125,16 @@ def _nodal_a(run: Run, bulk: dict) -> tuple[Any, str]:
 def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] = (1,), *, method: str = "rotate",
                     gap_boundary: str | None = None, center: Sequence[float] = (0.0, 0.0),
                     torque_groups: Sequence[int] | None = None, zero_currents: bool = False, out_dir=None,
-                    restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict[str, Any]:
+                    restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None,
+                    gap_side: str = "inner") -> dict[str, Any]:
     """Solve the model at each rotor angle (mechanical degrees) and collect the frames.
 
     A sequence of magnetostatic solutions, not a transient simulation. ``method='rotate'`` rotates
     ``rotate_groups`` about ``center`` and re-meshes each step (torque = WST block integral on
-    ``torque_groups``, default ``rotate_groups``); ``method='age'`` steps the inner angle of the
-    periodic air-gap element ``gap_boundary`` (torque from ``mo_gapintegral``). ``zero_currents``
-    sets every circuit to 0 A during the sweep (open circuit; restored afterwards).
+    ``torque_groups``, default ``rotate_groups``); ``method='age'`` steps the rotor-side angle of the
+    periodic air-gap element ``gap_boundary`` (``gap_side`` 'inner', default, or 'outer' for an
+    outer rotor; torque from ``mo_gapintegral``, negated for 'outer'). ``zero_currents`` sets every
+    circuit to 0 A during the sweep (open circuit; restored afterwards).
 
     Returns ``{"frames": [...], "result": <experiment result>}``. Each frame is a dict with
     ``angle`` (deg), ``nodes`` (N, 2) as displayed (rotor side turned for 'age'), ``tri`` (M, 3)
@@ -159,11 +163,17 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         raise ExperimentInputError(f"no arc of the model carries the air-gap boundary {gap_boundary!r}",
                                    "Pass the name of the periodic air-gap boundary drawn on the gap circles.")
     rot_set = {int(g) for g in rotate_groups}
+    check_gap_side(gap_side)
+    outer = gap_side == "outer"
+
+    def rotor_side(r) -> Any:
+        # rotor side of the air-gap element: inside the split radius (inner rotor) or outside it (outer rotor)
+        return r >= r_split * (1 - 1e-9) if outer else r <= r_split * (1 + 1e-9)
 
     def edge_rotates(e: dict) -> bool:
         if method == "rotate":
             return e["group"] in rot_set
-        return all(math.hypot(x - cx, y - cy) <= r_split * (1 + 1e-9) for x, y in e["pts"])
+        return all(rotor_side(math.hypot(x - cx, y - cy)) for x, y in e["pts"])
 
     moving = [edge_rotates(e) for e in edges]
     frames: list[dict[str, Any]] = []
@@ -176,9 +186,9 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         nodes = bulk["nodes"].astype(float)
         ang = rec["angle"]
         if method == "age" and ang:
-            inner = np.hypot(nodes[:, 0] - cx, nodes[:, 1] - cy) <= r_split
+            side = rotor_side(np.hypot(nodes[:, 0] - cx, nodes[:, 1] - cy))
             nodes = nodes.copy()
-            nodes[inner] = _rotate(nodes[inner], ang, (cx, cy))
+            nodes[side] = _rotate(nodes[side], ang, (cx, cy))
         outline = [(_rotate(e["pts"], ang, (cx, cy)) if mv and ang else np.asarray(e["pts"], dtype=float))
                    for e, mv in zip(edges, moving)]
         # with 'rotate' the saved geometry is already turned by FEMM, but the outline comes from the
@@ -191,7 +201,7 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         _zero_currents(run, run.circuit_names())
     try:
         _rotation_sweep(run, angs, rotate_groups, (cx, cy), method, gap_boundary, torque_groups, [], None,
-                        record_coenergy=False, after_solve=grab,
+                        record_coenergy=False, after_solve=grab, gap_side=gap_side,
                         step_values=lambda r: {"angle_deg": r["angle"], "torque_Nm": r["torque"],
                                                "B_max_T": float(frames[-1]["B"].max()) if len(frames[-1]["B"]) else 0.0})
     finally:
@@ -202,7 +212,8 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
                "B_max_T": max(r[2] for r in rows), "A_source": sorted(sources),
                "note": "sequence of magnetostatic solutions (one per rotor angle), not a transient simulation"}
     result = run.finish({"angles": angs, "rotate_groups": list(rotate_groups), "method": method,
-                         "gap_boundary": gap_boundary, "center": [cx, cy], "zero_currents": zero_currents,
+                         "gap_boundary": gap_boundary, "gap_side": gap_side, "center": [cx, cy],
+                         "zero_currents": zero_currents,
                          "torque_groups": list(torque_groups or rotate_groups)},
                         ["angle_deg", "torque_Nm", "B_max_T", "elements"], rows, summary)
     return {"frames": frames, "result": result}
@@ -331,14 +342,15 @@ def animate_rotation(link, angles: Sequence[float], rotate_groups: Sequence[int]
                      torque_groups: Sequence[int] | None = None, zero_currents: bool = False,
                      gif_path: str | Path | None = None, fps: float = 8.0, b_max: float | None = None,
                      levels: int = 20, png_frames: bool = False, zoom: Sequence[float] | None = None, out_dir=None,
-                     restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict[str, Any]:
+                     restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None,
+                     gap_side: str = "inner") -> dict[str, Any]:
     """:func:`rotation_frames` + :func:`render_animation`: the experiment result (rows angle,
     torque, B max; csv/json; model restored) with ``files.gif`` and an ``animation`` entry
     {gif, frames, b_max_T, flux_levels, png_dir}. Frame arrays are never returned. A sequence of
-    magnetostatic solutions, not a transient simulation."""
+    magnetostatic solutions, not a transient simulation. ``gap_side`` as in :func:`rotation_frames`."""
     got = rotation_frames(link, angles, rotate_groups, method=method, gap_boundary=gap_boundary, center=center,
                           torque_groups=torque_groups, zero_currents=zero_currents, out_dir=out_dir,
-                          restore_path=restore_path, solve_timeout=solve_timeout, tag=tag)
+                          restore_path=restore_path, solve_timeout=solve_timeout, tag=tag, gap_side=gap_side)
     res = got["result"]
     run_dir = Path(res["files"]["csv"]).parent
     gif = Path(gif_path) if gif_path else run_dir / "animation.gif"

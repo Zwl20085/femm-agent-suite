@@ -38,6 +38,24 @@ class ExperimentInputError(ValueError):
         self.hint = hint
 
 
+# ============================================================================= air-gap element sides
+# Measured on FEMM 5 build 20261101 (spm_outer, docs/femm5-facts.md): mi_modifyboundprop propnum 10 turns
+# the inner side, 11 the outer side, both counter-clockwise positive; mo_gapintegral(bdry, 0) is the torque
+# on the inner side (counter-clockwise positive), so a rotor on the outer side gets minus that.
+GAP_SIDES = ("inner", "outer")
+GAP_ANGLE_PROP = {"inner": 10, "outer": 11}
+GAP_TORQUE_SIGN = {"inner": 1.0, "outer": -1.0}
+
+
+def check_gap_side(side: Any) -> str:
+    """'inner' or 'outer' (which side of the air-gap element is the rotor), else ExperimentInputError."""
+    if side not in GAP_SIDES:
+        raise ExperimentInputError(f"gap_side must be 'inner' or 'outer', got {side!r}",
+                                   "Pass gap_side='inner' when the rotor is inside the air-gap element (inner-rotor "
+                                   "machine) or 'outer' for an outer rotor; templates return it as air_gap_rotor_side.")
+    return side
+
+
 # ============================================================================= progress hook
 
 _PROGRESS: contextvars.ContextVar[Callable[[dict], Any] | None] = contextvars.ContextVar("femm_progress",
@@ -199,8 +217,17 @@ class Ops:
     def set_current(self, circuit: str, value: float | complex) -> None:
         self.call("mi_modifycircprop", circuit, 1, value)
 
-    def set_gap_angle(self, bdry: str, inner_deg: float) -> None:
-        self.call("mi_modifyboundprop", bdry, 10, inner_deg)
+    def set_gap_angle(self, bdry: str, angle_deg: float, side: str = "inner") -> None:
+        """Turn one side of the air-gap element ``bdry``: ``side='inner'`` sets the inner angle
+        (propnum 10), ``'outer'`` the outer angle (propnum 11); both counter-clockwise positive
+        (measured, docs/femm5-facts.md)."""
+        self.call("mi_modifyboundprop", bdry, GAP_ANGLE_PROP[check_gap_side(side)], angle_deg)
+
+    def rotor_gap_torque(self, bdry: str, side: str = "inner") -> float:
+        """Torque on the rotor from ``mo_gapintegral(bdry, 0)``, which is the torque on the INNER side
+        of the element (counter-clockwise positive): with the rotor on the outer side it is minus that
+        (measured on spm_outer: rotor WST +5.349 N m, gap integral -5.290 N m, docs/femm5-facts.md)."""
+        return GAP_TORQUE_SIGN[check_gap_side(side)] * as_float(self.gap_integral(bdry, 0))
 
     def save_as(self, path: str | Path) -> None:
         self.call("mi_saveas", str(path).replace("\\", "/"))

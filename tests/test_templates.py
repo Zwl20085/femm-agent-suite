@@ -2,6 +2,7 @@
 recording link, and the three MCP tools through the tool registry with the fake engine."""
 import inspect
 import json
+import math
 import re
 
 import pytest
@@ -165,17 +166,34 @@ def test_spm_outer_build_through_a_recorder():
     rec = Rec()
     meta = templates.build(rec, "spm_outer", "m/o.fem")
     json.dumps(meta)
-    assert meta["rotor_method"] == "rotate" and meta["rotate_groups"] == [1, 10] and meta["torque_groups"] == [1]
+    # default: air-gap element with the rotor on its OUTER side
+    assert meta["rotor_method"] == "age" and meta["air_gap_boundary"] == "AGE" and meta["air_gap_rotor_side"] == "outer"
+    assert meta["rotate_groups"] == [1] and meta["torque_groups"] == [1]
+    r = meta["radii_mm"]
+    assert r["bore"] < r["age_inner"] < r["age_outer"] < r["magnet_inner"] and "sliding" not in r
     assert meta["poles"] == 10 and meta["layers"] == 2 and meta["winding"]["kw1"] == pytest.approx(0.9330, abs=1e-4)
     labs = _labels(rec)
     coils = [a for _, _, a in labs if a[0] == "Copper"]
     assert len(coils) == 24 and all(abs(a[6]) == 20 for a in coils)     # 40 turns per slot, 20 per layer
     mags = sorted(a[4] for _, _, a in labs if a[0] == "N42")
     assert len(mags) == 10 and mags[0] == 0.0
-    ring = [a for _, _, a in labs if a[0] == "Air" and a[5] == 10]
-    assert len(ring) == 1
+    assert sum(1 for _, _, a in labs if a[0] == "<No Mesh>") == 1
+    assert not [a for _, _, a in labs if a[0] == "Air" and a[5] == 10]                # no sliding ring
+    gap_air = [(x, y) for x, y, a in labs if a[0] == "Air" and a[5] == 1]               # rotor-side gap air
+    assert len(gap_air) == 1 and r["age_outer"] < math.hypot(*gap_air[0]) < r["magnet_inner"]
+    props = [c for c in rec.calls if c[0] == "mi_addboundprop" and c[1][0] == "AGE"]
+    assert len(props) == 1 and props[0][1][9] == 6
     w = winding.design(12, poles=10, layers=2)
     assert meta["slot_phases"] == w["layout"] and meta["slot_angles_deg"] == w["slot_angles_deg"]
+    # rotate-and-remesh variant: sliding ring group 10, no air-gap element
+    rec = Rec()
+    meta = templates.build(rec, "spm_outer", "m/o.fem", rotor_method="rotate")
+    assert meta["rotor_method"] == "rotate" and meta["rotate_groups"] == [1, 10] and meta["air_gap_boundary"] is None
+    assert meta["air_gap_rotor_side"] is None and "sliding" in meta["radii_mm"]
+    ring = [a for _, _, a in _labels(rec) if a[0] == "Air" and a[5] == 10]
+    assert len(ring) == 1
+    # ipm: rotor on the inner side
+    assert templates.build(Rec(), "ipm", "m/i.fem")["air_gap_rotor_side"] == "inner"
 
 
 def test_ipm_pole_geometry_is_inside_the_rotor():
