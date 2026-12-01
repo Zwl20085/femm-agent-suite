@@ -441,6 +441,10 @@ def build_round_wire(link, path: str, *, radius: float = 5.0, boundary_radius: f
     lm = depth * 1e-3
     return {"kind": "round_wire", "path": str(path), "units": "millimeters", "circuits": ["wire"],
             "radius_mm": radius, "boundary_radius_mm": boundary_radius, "depth_mm": depth, "sigma_S_per_m": sigma,
+            # the A = 0 circle is the return conductor by design: the field reaching it is the model, not an
+            # air box that is too small (diagnostics.run(not_applicable=...), femm_health_check)
+            "health_not_applicable": {"outer_boundary_far_enough": "the A = 0 circle is the return conductor by "
+                                                                   "design (coaxial return path), not an air box"},
             "estimate": {"R_dc_ohm": lm / (sigma * math.pi * a * a),
                          "L_dc_H": lm * estimate.wire_inductance_per_length(a, boundary_radius * 1e-3),
                          "L_external_H": lm * MU0 / (2 * math.pi) * math.log(boundary_radius / radius),

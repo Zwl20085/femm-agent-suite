@@ -27,7 +27,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
     def femm_health_check(checks: list[str] | None = None, rotor_groups: list[int] | None = None,
                           stator_groups: list[int] | None = None, force_groups: list[int] | None = None,
                           reaction_groups: list[int] | None = None, flux_lines: list[list[list[float]]] | None = None,
-                          b_limit: float = 1.8, session: str = "main") -> dict:
+                          b_limit: float = 1.8, not_applicable: dict[str, str] | None = None,
+                          session: str = "main") -> dict:
         """Judge a loaded magnetics solution against physics invariants. Needs the model saved and femm_solve done.
         `checks`: subset of mesh, precision, energy, saturation, boundary, torque, force, ac, flux, pm (default all
         that apply). `rotor_groups` / `stator_groups`: group numbers for the torque check (WST on one vs minus the
@@ -36,14 +37,17 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         1.8). Returns {checks: [{name, ok, value, expected, tolerance, message}], summary, facts}; summary.verdict
         is PASS (none failed, >= 1 passed, none inconclusive), CHECK (nothing applicable or some ok=null) or FAIL
         (any failed). Marks the session `checked` until the next solve/load. Invariants pass self-consistent wrong
-        models: also compare a key number with femm_estimate(name, args, fem_value=...)."""
+        models: also compare a key number with femm_estimate(name, args, fem_value=...). `not_applicable`:
+        {rule_name: reason} for rules that do not apply to this model by design; the rule is still computed and
+        listed with ok=null and the reason (e.g. {"outer_boundary_far_enough": "the A = 0 circle is the return
+        conductor"}; templates return it as health_not_applicable). Unknown rule names are an input error."""
         def go(s: Session) -> Any:
             if s.physics != "magnetics":
                 raise ToolInputError("femm_health_check covers magnetics models", "Open a .fem model and solve it.")
             path = _saved_model(s)
             res = diagnostics.run(s.link, path, checks, rotor_groups=rotor_groups, stator_groups=stator_groups,
                                   force_groups=force_groups, reaction_groups=reaction_groups, flux_lines=flux_lines,
-                                  b_limit=b_limit)
+                                  b_limit=b_limit, not_applicable=not_applicable)
             s.checked = True
             return res
         return run_tool(ctx, session, go, need="solution")
