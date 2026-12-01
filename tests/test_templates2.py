@@ -300,6 +300,27 @@ def test_torque_vs_slip_averages_rotor_positions(tmp_path):
     assert {c["name"]: c for c in same["health"]}[name]["ok"] is False
 
 
+def test_torque_vs_slip_reports_progress(tmp_path):
+    from femm_agent import experiments_core
+
+    events = []
+    pitch = 360 / 28
+    with experiments_core.progress(events.append):
+        r = ei.torque_vs_slip(FakeInduction(), [0, 0.03, 1.0], frequency=50, current=4.0, poles=4, rotor_groups=[1],
+                              bar_groups=[1], rotor_angles=[0, pitch / 2], out_dir=tmp_path)
+    for e in events:
+        json.dumps(e, allow_nan=False)
+    steps = [e for e in events if not e.get("done")]
+    assert [e["step"] for e in steps] == list(range(1, 7)) and all(e["total"] == 6 for e in steps)
+    assert events[-1] == {"experiment": "torque_vs_slip", "done": True}
+    v = steps[1]["values"]                                   # s = 0.03 at the first rotor position
+    assert v["slip"] == 0.03 and v["rotor_angle_deg"] == 0 and v["torque_Nm"] == pytest.approx(2.5)
+    assert {"slip_frequency_Hz", "bar_loss_W", "rotor_loss_W", "torque_from_bar_loss_Nm", "psi_A_Wb"} <= set(v)
+    assert steps[0]["values"]["torque_from_bar_loss_Nm"] is None       # slip 0
+    assert steps[3]["values"]["rotor_angle_deg"] == pytest.approx(pitch / 2)
+    assert not any("progress" in w for w in r["warnings"])
+
+
 def test_torque_vs_slip_needs_a_current_and_three_circuits(tmp_path):
     with pytest.raises(ei.ExperimentInputError, match="must be > 0 A"):
         ei.torque_vs_slip(FakeInduction(), [0.1], poles=4, rotor_groups=[1], bar_groups=[1], out_dir=tmp_path)
