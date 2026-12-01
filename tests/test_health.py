@@ -134,3 +134,15 @@ def test_live_health_check_ccore(tmp_path):
         assert r["facts"]["force_N"][1] < 0  # the armature is pulled towards the core
     finally:
         link.close()
+
+
+def test_ok_is_a_python_bool_with_numpy_inputs():
+    import json
+
+    import numpy as np
+
+    for chk in (health.saturation(np.array([1.0, 2.5]), np.array([1.0, 1.0])),
+                health.linear_material_overflux(np.array([1.0, 2.0])),
+                health.mesh_quality(np.array([30.0, 40.0]))):
+        assert type(chk["ok"]) is bool, chk
+        json.dumps(chk, default=float)       # MCP sent numpy bools as the string "True"

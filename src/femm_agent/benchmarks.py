@@ -86,6 +86,63 @@ def _save(link, path):
     link.call("mi_saveas", str(path).replace("\\", "/"))
 
 
+def _rot(pt, deg):
+    """Point rotated counter-clockwise by ``deg`` about the origin."""
+    t = math.radians(deg)
+    return (pt[0] * math.cos(t) - pt[1] * math.sin(t), pt[0] * math.sin(t) + pt[1] * math.cos(t))
+
+
+def _draw_slotted_stator(link, *, slots: int, bore: float, slot_open: float, tip_h: float, slot_w: float,
+                         slot_depth: float, offset: float, sides, turns: int, mesh_coil: float,
+                         inward: bool = False) -> float:
+    """Parallel-sided slots, their openings and the bore arcs between them, plus one copper label
+    per coil side (circuit = phase, group 3). Slot k is centred at ``offset + k * 360 / slots`` deg.
+
+    ``sides[k]`` lists ``(phase, sign)`` per layer: one entry = single layer (label on the slot
+    centre line), two = double layer split side by side by a radial line, layer 0 on the
+    counter-clockwise half. Each label gets ``sign * turns`` turns. ``inward=False`` draws an outer
+    stator (slots open towards the centre, bore at radius ``bore``, slot bottom further out);
+    ``inward=True`` an inner stator of an outer-rotor machine (slots cut inwards from radius
+    ``bore``). Returns the radius of the slot bottom on the centre line."""
+    d = -1.0 if inward else 1.0
+    pitch = 360.0 / slots
+    half_open = slot_open / 2.0
+    xb = math.sqrt(bore * bore - half_open * half_open)
+    x_tip = bore + d * tip_h
+    x_bot = x_tip + d * slot_depth
+    hw = slot_w / 2.0
+    local = [(xb, -half_open), (x_tip, -half_open), (x_tip, -hw), (x_bot, -hw), (x_bot, hw), (x_tip, hw),
+             (x_tip, half_open), (xb, half_open)]
+    double = any(len(s) > 1 for s in sides)
+    if double:
+        local += [(x_tip, 0.0), (x_bot, 0.0)]          # 8, 9: ends of the layer split line
+        edges = ((0, 1), (1, 2), (2, 3), (3, 9), (9, 4), (4, 5), (5, 6), (6, 7), (1, 8), (8, 6), (8, 9))
+    else:
+        edges = ((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (1, 6))
+    open_ang = 2 * math.degrees(math.asin(half_open / bore))
+    for k in range(slots):
+        th = offset + k * pitch
+        P = [_rot(q, th) for q in local]
+        for q in P:
+            link.call("mi_addnode", *q)
+        for a, b in edges:
+            link.call("mi_addsegment", *P[a], *P[b])
+    for k in range(slots):
+        th = offset + k * pitch
+        P8 = _rot(local[7], th)
+        P1n = _rot(local[0], th + pitch)
+        link.call("mi_addarc", *P8, *P1n, pitch - open_ang, 1)
+    xc = (x_tip + x_bot) / 2
+    for k in range(slots):
+        th = offset + k * pitch
+        layers = sides[k]
+        ys = [0.0] if len(layers) == 1 else [hw / 2, -hw / 2]
+        for (ph, sign), yl in zip(layers, ys):
+            cx, cy = _rot((xc, yl), th)
+            _label(link, cx, cy, "Copper", ph, group=3, turns=sign * turns, meshsize=mesh_coil)
+    return x_bot
+
+
 # ----------------------------------------------------------------------------- C-core
 
 def build_ccore(link, path: str, *, gap: float = 1.0, core_width: float = 10.0, outer_w: float = 60.0,
@@ -260,41 +317,13 @@ def build_spm(link, path: str, *, slots: int = 12, poles: int | None = None, pol
         link.call("mi_addcircprop", ph, 0, 1)
 
     # ---- stator: slots + bore arcs
-    pitch = 360.0 / slots
-    offset = pitch / 2.0
-    half_open = slot_open / 2.0
-    xb = math.sqrt(Rs * Rs - half_open * half_open)
-    x_tip = Rs + tip_h
-    x_bot = x_tip + slot_depth
-    hw = slot_w / 2.0
-    local = [(xb, -half_open), (x_tip, -half_open), (x_tip, -hw), (x_bot, -hw), (x_bot, hw), (x_tip, hw),
-             (x_tip, half_open), (xb, half_open)]
-
-    def rot(pt, deg):
-        t = math.radians(deg)
-        return (pt[0] * math.cos(t) - pt[1] * math.sin(t), pt[0] * math.sin(t) + pt[1] * math.cos(t))
-
+    offset = 180.0 / slots
     phases = spm_slot_phases(slots, p, offset)
-    open_ang = 2 * math.degrees(math.asin(half_open / Rs))
-    for k in range(slots):
-        th = offset + k * pitch
-        P = [rot(q, th) for q in local]
-        for q in P:
-            link.call("mi_addnode", *q)
-        for a, b in ((0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (1, 6)):
-            link.call("mi_addsegment", *P[a], *P[b])
-    for k in range(slots):
-        th = offset + k * pitch
-        P8 = rot(local[7], th)
-        P1n = rot(local[0], th + pitch)
-        link.call("mi_addarc", *P8, *P1n, pitch - open_ang, 1)
-    for k in range(slots):
-        th = offset + k * pitch
-        ph, sign = phases[k]
-        cx, cy = rot(((x_tip + x_bot) / 2, 0), th)
-        _label(link, cx, cy, "Copper", ph, group=3, turns=sign * turns_per_slot, meshsize=mesh_coil)
+    x_bot = _draw_slotted_stator(link, slots=slots, bore=Rs, slot_open=slot_open, tip_h=tip_h, slot_w=slot_w,
+                                 slot_depth=slot_depth, offset=offset, sides=[[s] for s in phases],
+                                 turns=turns_per_slot, mesh_coil=mesh_coil)
     _circle(link, stator_or, maxseg=3, bdry="A=0", group=2)
-    _label(link, *rot(((x_bot + stator_or) / 2, 0), 0), steel, group=2, meshsize=mesh_iron)
+    _label(link, *_rot(((x_bot + stator_or) / 2, 0), 0), steel, group=2, meshsize=mesh_iron)
 
     # ---- rotor: iron disk + 2p magnets
     npole = 2 * p

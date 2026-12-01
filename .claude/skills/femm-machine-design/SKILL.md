@@ -1,6 +1,6 @@
 ---
 name: femm-machine-design
-description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing. Use when the user wants to design or sanity-check a surface-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
+description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark, femm_template_list, femm_template_describe, femm_template_build) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing, parametric templates for interior-PM (flat or V magnets) and outer-rotor surface-PM machines with star-of-slots windings. Use when the user wants to design or sanity-check a surface-PM or interior-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
 ---
 
 # Machine design: numbers by hand, then a FEMM model
@@ -93,10 +93,33 @@ these parameters (mm, defaults in brackets):
 It returns radii, groups (`rotate_groups`, `torque_groups` [1]), circuits A/B/C, the slot phase
 table, and estimates (Br, Carter, gap B, turns per phase, psi_pm, cogging period, EMF at 1000 rpm).
 The winding is single-layer, laid out by `spm_slot_phases` (phase A's axis and the rotor d-axis at
-0 degrees). Only the 12-slot / 4-pole layout was validated against FEM; for other Q/p check the
-slot phase table and the three-phase balance of `femm_experiment_back_emf` before trusting it.
-Interior-PM rotors, double-layer windings and outer rotors are not built by the tool: draw them
-with `femm-geometry`, or ask for them as a new builder.
+0 degrees). Only the 12-slot / 4-pole layout was validated against FEM; `femm_template_build("spm",
+...)` refuses slot/pole counts for which that layout is not balanced.
+
+### Templates: interior-PM and outer-rotor machines
+
+`femm_template_list` lists every parametric template; `femm_template_describe(name)` gives each
+parameter's type, unit, default, bounds and group; `femm_template_build(name, params)` checks the
+parameters (unknown names, ranges, geometry that does not fit, infeasible windings) before FEMM
+runs, builds, and returns the metadata. Besides the four benchmarks (ccore, coilgun, spm,
+round_wire):
+
+- `ipm`: inner-rotor interior-PM machine, `layout` "v" (two magnets per pole, `v_angle`, centre
+  `rib`) or "flat" (one bar per pole), air pockets from the magnet ends to a `bridge` under the
+  rotor surface, the SPM stator. Defaults: 24 slots, 4 poles, single layer, rotor 35 mm, gap 1 mm.
+  Rotor moves through the air-gap element `AGE`: experiments `method="age"`,
+  `gap_boundary="AGE"`; torque from `femm_gap_results`, not the WST block integral.
+- `spm_outer`: outer-rotor surface PM, stator inside, magnets (`magnet_arc` of the pole pitch) on
+  the rotor back-iron. Defaults: 12 slots, 10 poles, double-layer tooth coils (kw1 0.933). Rotor by
+  rotate-and-remesh: `rotate_groups` [1, 10], `torque_groups` [1].
+
+Both use a star-of-slots winding (`layers` 1 or 2, optional `coil_span`; the result has the slot
+table and kw1), put phase A's axis and the d-axis at 0 degrees (`theta0_deg` 0, `drive` in the
+result is ready for the experiments' drive/dq dicts) and draw the full machine only. Each returns an
+`estimate` with its own `tolerance`. Measured with the defaults (FEMM 5 build 20261101): mean torque
+vs 3/2 p (psi_d i_q - psi_q i_d) within 1.3 %, Lq/Ld 2.5 (ipm v), 2.0 (ipm flat), 1.09 (spm_outer),
+psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (induction, SRM, transformer, sectors of
+these templates) is drawn with `femm-geometry`.
 
 Actuators: `femm_build_benchmark("ccore", params={"gap": 0.5, "turns": 100, "iron": "M-19 14 mil"})`
 or `"coilgun"` (axisymmetric).

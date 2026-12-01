@@ -21,6 +21,8 @@ from .units import MU0
 
 
 def _check(name: str, ok: bool | None, value: Any, expected: Any, tolerance: Any, message: str, **detail: Any) -> dict:
+    # a numpy bool (from comparing numpy values) is not JSON: the MCP layer would send it as the string "True"
+    ok = None if ok is None else bool(ok)
     out = {"name": name, "ok": ok, "value": value, "expected": expected, "tolerance": tolerance, "message": message}
     if detail:
         out["detail"] = detail

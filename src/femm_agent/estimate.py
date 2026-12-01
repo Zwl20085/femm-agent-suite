@@ -166,6 +166,21 @@ def spm_flux_linkage_fundamental(bg: float, radius: float, stack_length: float, 
     return winding_factor * turns_per_phase * phi1
 
 
+def ipm_gap_b(br: float, mu_r: float, magnet_width: float, magnet_thickness: float, pole_arc: float, gap: float,
+              carter: float = 1.0, leakage_flux: float = 0.0) -> float:
+    """Interior-PM air-gap flux density over the pole arc, from a one-pole magnetic circuit per metre
+    of stack with ideal (infinitely permeable) iron and saturated bridges:
+
+    flux       B_m w_m = B_g A_g + Phi_leak     (A_g = pole arc length at the gap, all in m)
+    Ampere     H_m l_m + k_c g B_g / mu0 = 0,   B_m = Br + mu0 mu_r H_m
+    ->         B_g = (Br w_m - Phi_leak) / (A_g + mu_r k_c g w_m / l_m)  (T).
+
+    ``magnet_width`` w_m is the magnet width per pole (both magnets of a V pole), ``magnet_thickness``
+    l_m the thickness along the magnetisation, ``leakage_flux`` Phi_leak (Wb per metre) the flux
+    short-circuited through the saturated bridges and ribs (B_sat x their total width)."""
+    return (br * magnet_width - leakage_flux) / (pole_arc + mu_r * carter * gap * magnet_width / magnet_thickness)
+
+
 def demag_margin(bm: float, br: float) -> float:
     """Fraction of remanence still present at the operating point (B_m / Br). < 0.2 is a demag risk
     for ferrites and hot NdFeB; negative means the magnet is driven past zero flux."""

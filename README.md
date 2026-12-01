@@ -12,7 +12,7 @@ flow and current flow, and show you the physics checks that prove each number.**
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![FEMM](https://img.shields.io/badge/FEMM-5.0-0b6e99)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
-![Tools](https://img.shields.io/badge/MCP%20tools-91-6f42c1)
+![Tools](https://img.shields.io/badge/MCP%20tools-94-6f42c1)
 ![Skills](https://img.shields.io/badge/Claude%20skills-11-ff7b00)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -82,7 +82,7 @@ An agent still cannot just "call FEMM". It needs:
   the four material libraries, and a record of FEMM 5 behaviour verified live.
 
 This suite is meant as the golden-standard library a future finite element workflow can build on:
-an [MCP](https://modelcontextprotocol.io) server with 91 tools, a pure-Python engineering layer
+an [MCP](https://modelcontextprotocol.io) server with 94 tools, a pure-Python engineering layer
 (health rules, estimates, experiments, file parser), and eleven
 [Claude skills](https://docs.claude.com/en/docs/claude-code/skills) that teach the agent how a
 FEMM user works and when not to trust a number.
@@ -152,7 +152,7 @@ The console script `femm-mcp` is the same server.
 
 ## Tool groups
 
-91 tools in 12 groups. One line per tool: [`.claude/skills/femm/references/tool-map.md`](.claude/skills/femm/references/tool-map.md).
+94 tools in 12 groups. One line per tool: [`.claude/skills/femm/references/tool-map.md`](.claude/skills/femm/references/tool-map.md).
 
 | Group | Tools | Headline tools |
 |---|---:|---|
@@ -165,7 +165,7 @@ The console script `femm-mcp` is the same server.
 | post-processing | 10 | `femm_point_values`, `femm_block_integral`, `femm_circuit_results`, `femm_field_stats`, `femm_gap_results`, `femm_make_plot` |
 | scripting | 6 | `femm_call`, `femm_eval`, `femm_run_script`, `femm_run_lua`, `femm_export_pyfemm_script` |
 | docs | 6 | `femm_guide`, `femm_api_search`, `femm_api_get`, `femm_manual_section`, `femm_facts` |
-| experiments | 9 | `femm_experiment_cogging`, `femm_experiment_torque_vs_angle`, `femm_experiment_back_emf`, `femm_experiment_inductance`, `femm_experiment_ac_sweep`, `femm_build_benchmark` |
+| experiments | 12 | `femm_experiment_cogging`, `femm_experiment_torque_vs_angle`, `femm_experiment_back_emf`, `femm_experiment_inductance`, `femm_experiment_ac_sweep`, `femm_build_benchmark`, `femm_template_build` |
 | health | 3 | `femm_estimate`, `femm_check_rule`, `femm_units_convert` |
 | report | 5 | `femm_health_check`, `femm_report`, `femm_compare_results`, `femm_plot_field`, `femm_file_summary` |
 
@@ -207,7 +207,7 @@ proving a 12-slot / 4-pole motor, the validation table, the skills and the insta
 MCP client (Claude Code, ...)
    |  stdio
    v
-femm_agent.server  ---- 12 tool groups, 91 tools, envelope {ok, result | error{message, hint}}
+femm_agent.server  ---- 12 tool groups, 94 tools, envelope {ok, result | error{message, hint}}
    |-- sessions.py      named FEMM engines: port, pid, physics, open document, solved flag, work dir
    |     `-- ipc.py     FemmLink: TCP 127.0.0.1, one MicroPython line per request, reply parsing,
    |                    timeouts, journal of every line sent (no pyFEMM import needed)
