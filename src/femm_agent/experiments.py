@@ -77,6 +77,8 @@ def force_vs_position(link, groups: Sequence[int], dx: float = 0.0, dy: float = 
             fy.append(f_y)
             wco.append(w)
             rows.append([s, f_x, f_y, f_x * ux + f_y * uy, w] + fl)
+            run.step({"position": s, "Fx_N": f_x, "Fy_N": f_y, "F_along_motion_N": f_x * ux + f_y * uy,
+                      "coenergy_J": w, **{f"psi_{c}_Wb": v for c, v in zip(circuits, fl)}}, steps)
             ops.close_post()
     finally:
         bx, by = -dx * moved - (ox if offset else 0.0), -dy * moved - (oy if offset else 0.0)
@@ -135,9 +137,15 @@ def _torque_scale(run: Run) -> int:
 
 def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int], center: Sequence[float],
                     method: str, gap_boundary: str | None, torque_groups: Sequence[int] | None,
-                    circuits: Sequence[str], drive: dict | None, record_coenergy: bool = True) -> list[dict]:
+                    circuits: Sequence[str], drive: dict | None, record_coenergy: bool = True,
+                    step_values: Callable[[dict], dict] | None = None,
+                    after_solve: Callable[[dict], None] | None = None) -> list[dict]:
     """Shared loop: set rotor angle, (optionally) set dq currents for that angle, solve, read
-    torque(s), flux linkages and coenergy. Restores the rotor angle afterwards."""
+    torque(s), flux linkages and coenergy. Restores the rotor angle afterwards.
+
+    ``step_values(rec)`` maps a step record to the progress-event values (column names of the
+    calling experiment; default: angle, torque, coenergy, flux linkages). ``after_solve(rec)`` runs
+    while the step's solution is still loaded (e.g. to read bulk arrays); it may add keys to rec."""
     ops = run.ops
     cx, cy = (float(center[0]), float(center[1])) if center else (0.0, 0.0)
     gap0 = 0.0
@@ -194,7 +202,10 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
             if record_coenergy:
                 rec["coenergy"] = as_float(ops.block_integral(BI_COENERGY))
             rec["flux"] = {c: as_float(ops.circuit(c)["flux"]) for c in circuits}
+            if after_solve is not None:
+                after_solve(rec)
             out.append(rec)
+            run.step(step_values(rec) if step_values else _rotation_values(rec), len(angles))
             ops.close_post()
     finally:
         if method == "rotate" and current_angle:
@@ -202,6 +213,18 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
         elif method == "age":
             ops.set_gap_angle(gap_boundary, gap0)
     return out
+
+
+def _rotation_values(rec: dict, torque_col: str = "torque_Nm") -> dict:
+    """Progress values of one rotation step, named like the torque_vs_angle columns."""
+    v: dict[str, Any] = {"angle_deg": rec["angle"], torque_col: rec["torque"]}
+    if rec.get("torque_gap") is not None and torque_col == "torque_Nm":
+        v["torque_gap_Nm"] = rec["torque_gap"]
+    if "coenergy" in rec:
+        v["coenergy_J"] = rec["coenergy"]
+    v.update({f"psi_{c}_Wb": x for c, x in rec.get("flux", {}).items()})
+    v.update({f"i_{c}_A": x for c, x in rec.get("currents", {}).items()})
+    return v
 
 
 def dq_currents(drive: dict, rotor_angle_deg: float) -> dict[str, float]:
@@ -317,7 +340,9 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
     angs = _angles(None, 0.0, period * periods, steps, True)
     _zero_currents(run, run.circuit_names())
     try:
-        recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, None)
+        recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, None,
+                               step_values=lambda r: {"angle_deg": r["angle"], "cogging_torque_Nm": r["torque"],
+                                                      "coenergy_J": r["coenergy"]})
     finally:
         _restore_currents(run)
     tq = [r["torque"] for r in recs]
@@ -376,7 +401,10 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
     _zero_currents(run, run.circuit_names())
     try:
         recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, None, circuits, None,
-                               record_coenergy=False)
+                               record_coenergy=False,
+                               step_values=lambda r: {"angle_deg_mech": r["angle"],
+                                                      "angle_deg_elec": pole_pairs * r["angle"],
+                                                      **{f"psi_{c}_Wb": r["flux"][c] for c in circuits}})
     finally:
         _restore_currents(run)
     omega_m = rpm * 2 * math.pi / 60
@@ -456,6 +484,8 @@ def bh_check(link, *, out_dir=None, restore_path=None, min_fraction: float = 0.2
     bulk = ops.bulk()
     rows, checks = magnet_operating_points(ans, bulk["B"], bulk["area"], min_fraction)
     run.checks.extend(checks)
+    run.step({"magnets": len(rows),
+              "worst_Bm_min_T": min((r[5] for r in rows if r[5] is not None), default=None)}, 1)
     cols = ["label_index", "material", "x", "y", "Bm_mean_T", "Bm_min_T", "Hm_mean_A_per_m", "Pc", "Br_T",
             "Bm_over_Br", "note"]
     ok_rows = [r for r in rows if r[4] is not None]

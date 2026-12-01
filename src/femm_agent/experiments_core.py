@@ -1,16 +1,19 @@
 """Shared scaffolding of the experiments (pure Python over ``link.call``): block-integral codes,
 value helpers, :class:`Ops` (thin FEMM operations), :class:`Run` (snapshot, pre-flight, outputs),
-the input-error type and current helpers. Imported by :mod:`femm_agent.experiments` and
-:mod:`femm_agent.experiments_sweeps`; it imports neither, so either can be imported first."""
+the input-error type, current helpers and the progress hook (:func:`progress`). Imported by
+:mod:`femm_agent.experiments` and :mod:`femm_agent.experiments_sweeps`; it imports neither, so either
+can be imported first."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import csv
 import json
 import math
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from . import femfile, health, preflight
 
@@ -33,6 +36,36 @@ class ExperimentInputError(ValueError):
     def __init__(self, message: str, hint: str | None = None):
         super().__init__(message)
         self.hint = hint
+
+
+# ============================================================================= progress hook
+
+_PROGRESS: contextvars.ContextVar[Callable[[dict], Any] | None] = contextvars.ContextVar("femm_progress",
+                                                                                       default=None)
+
+
+@contextlib.contextmanager
+def progress(callback: Callable[[dict], Any] | None) -> Iterator[None]:
+    """Report the progress of every experiment run inside the block to ``callback(event)``.
+
+    After each measured step::
+
+        {"experiment": "cogging", "step": 3, "total": 31, "solves": 3, "elapsed_s": 1.27,
+         "values": {"angle_deg": 2.0, "cogging_torque_Nm": 0.012, ...}}
+
+    ``values`` is the row just measured, keyed by the experiment's column names (derived columns
+    that need the whole sweep, such as virtual work or EMF, are absent). When the experiment has
+    written its outputs, a final ``{"experiment": "cogging", "done": true}``. Events are small and
+    JSON-serialisable (complex numbers as {"re", "im"}, NaN as null). The hook is a context
+    variable: it follows the thread (or asyncio task) that runs the experiment and does not leak
+    into others. A callback that raises does not stop the experiment: the exception is swallowed
+    and one warning is added to the result's ``warnings``. ``callback=None`` turns reporting off
+    inside the block."""
+    token = _PROGRESS.set(callback)
+    try:
+        yield
+    finally:
+        _PROGRESS.reset(token)
 
 
 # ============================================================================= value helpers
@@ -204,6 +237,30 @@ class Run:
         self.sector_n: int | None = None        # 1/N rotational sector (set by warn_sector)
         self.sector_angle: float | None = None  # sector angle in deg, also when it does not divide 360
         self.torque_from_gap = False            # torque read with mo_gapintegral (full machine on a sector)
+        self.progress_total: int | None = None  # steps the experiment expects (for progress events)
+        self._steps = 0
+        self._progress_failed = False
+
+    # progress events (see progress())
+    def step(self, values: dict, total: int | None = None) -> None:
+        """One measured step: send a progress event to the active callback, if any."""
+        self._steps += 1
+        if total is not None:
+            self.progress_total = total
+        self._emit({"experiment": self.name, "step": self._steps, "total": self.progress_total,
+                    "solves": self.ops.solves, "elapsed_s": round(time.time() - self.t0, 3),
+                    "values": {str(k): _jsonable(v) for k, v in values.items()}})
+
+    def _emit(self, event: dict) -> None:
+        cb = _PROGRESS.get()
+        if cb is None:
+            return
+        try:
+            cb(event)
+        except Exception as e:  # a broken observer must never sink the experiment
+            if not self._progress_failed:
+                self._progress_failed = True
+                self.warnings.append(f"progress callback raised {type(e).__name__}: {e} (further errors ignored)")
 
     # pre-flight (before the first solve)
     def require_groups(self, groups: Sequence[int] | None, what: str = "groups", need_labels: bool = False) -> None:
@@ -322,6 +379,7 @@ class Run:
         json_path = self.dir / f"{self.name}.json"
         out["files"]["json"] = str(json_path)
         json_path.write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+        self._emit({"experiment": self.name, "done": True})
         return out
 
 

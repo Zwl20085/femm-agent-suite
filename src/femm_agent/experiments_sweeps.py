@@ -86,6 +86,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 pd, pq = estimate.park(fl[names[0]], fl[names[1]], fl[names[2]], th)
                 res[key] = {"id": a, "iq": b, "psi_d": pd, "psi_q": pq, **extra}
                 rows.append([key, a, b, pd, pq, extra.get("torque")])
+                run.step(dict(zip(["case", "id_A", "iq_A", "psi_d_Wb", "psi_q_Wb", "torque_Nm"], rows[-1])), len(cases))
             psi_pm = res["zero"]["psi_d"]
             ld = (res["d"]["psi_d"] - psi_pm) / i_d if i_d else None
             lq = (res["q"]["psi_q"] - res["zero"]["psi_q"]) / i_q if i_q else None
@@ -109,7 +110,9 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
             circuits = list(circuits) if circuits is not None else run.default_circuits()
             if not circuits:
                 raise ExperimentInputError("no circuits in the model")
+            total = 1 + len(circuits) * len(currents)
             base, _ = solve_and_read({})
+            run.step({"circuit": None, "current_A": 0.0, **{f"psi_{c}_Wb": base[c] for c in circuits}}, total)
             lin = run.linear_no_pm()
             curves = {}
             for ck in circuits:
@@ -117,6 +120,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 for i in currents:
                     fl, extra = solve_and_read({ck: i}, want_energy=True)
                     psis.append(fl[ck])
+                    run.step({"circuit": ck, "current_A": i, "psi_Wb": fl[ck],
+                              "L_secant_H": (fl[ck] - base[ck]) / i}, total)
                     run.checks.append(_named(health.energy_consistency(extra["energy"], [fl[ck]], [i], linear=lin),
                                              f"energy_vs_flux_linkage[{ck}@{i:g}A]"))
                 curve = l_of_i(currents, psis, base[ck])
@@ -143,7 +148,9 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 raise ExperimentInputError("no circuits in the model",
                                          "Add one with femm_add_circuit(name=...), then femm_set_block_prop(x=, y=, "
                                          "material=, circuit=<name>, turns=<N>) on each coil label.")
+            total = 1 + len(circuits)
             base, _ = solve_and_read({})
+            run.step({"excited_circuit": None, "current_A": 0.0, **{f"psi_{c}_Wb": base[c] for c in circuits}}, total)
             lin = run.linear_no_pm()
             M = []
             for ck in circuits:
@@ -151,6 +158,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 col = [(fl[cj] - base[cj]) / current for cj in circuits]
                 M.append(col)
                 rows.append([ck, current] + col)
+                run.step(dict(zip(["excited_circuit", "current_A"] + [f"psi_{c}_per_A" for c in circuits], rows[-1])),
+                         total)
                 run.checks.append(_named(health.energy_consistency(extra["energy"], [fl[ck]], [current], linear=lin),
                                          f"energy_vs_flux_linkage[{ck}]"))
             Lmat = [[M[k][j] for k in range(len(circuits))] for j in range(len(circuits))]  # L[j][k]
@@ -272,6 +281,11 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
                 est_r.append(ze.real)
             rows.append(row)
             fs.append(float(f))
+            vals: dict[str, Any] = {"frequency_Hz": float(f)}
+            for c in circuits:
+                vals[f"R_{c}_ohm"], vals[f"L_{c}_H"] = R[c][-1], Lh[c][-1]
+            vals.update({"P_in_W": pin, "P_loss_total_W": ptot})
+            run.step(vals, len(frequencies))
             if f > 0:
                 run.checks.append(_named(health.power_balance(pin, ptot), f"ac_power_balance[{f:g} Hz]"))
             ops.close_post()
@@ -401,6 +415,7 @@ def parametric(link, cases: Sequence[dict], outputs: Sequence[dict], *, template
         except Exception as e:
             errors.append({"case": cname, "error": f"{type(e).__name__}: {e}"})
             rows.append([cname] + [params.get(k) for k in pkeys] + [None] * len(outputs))
+        run.step(dict(zip(["case"] + pkeys + names, rows[-1])), len(cases))
     try:
         ops.call("mi_close")
     except Exception:
