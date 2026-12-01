@@ -7,10 +7,12 @@ induction (defaults: 36 slots / 28 semi-closed bars, 4 poles, 4 A, 50 Hz):
   (a) per slip T omega_sync s = bar loss within 5 % (WST torque vs block-integral losses);
   (b) |T(0)| < 1 % of the peak, T > 0 on 0 < s <= 1, one maximum;
   (c) three-phase flux-linkage balance within 3 % (one rotor position up to s = 0.1; averaged over one
-      bar pitch at s = 0.2 / 0.5 / 1, where a frozen rotor position unbalances the slot leakage);
+      bar pitch at s = 0.2 / 0.5 / 1, where a frozen rotor position unbalances the slot leakage); the
+      default one-position sweep reports the larger spreads as informational, no FAIL;
   (d) femm_health_check (diagnostics) not FAIL; the bar currents add to zero.
 inductor_ei: W = W' = 1/2 L I^2 (linear) within 0.1 %; L vs the estimate within its tolerance; L(I)
   falls with current for M-19.
+inductor_ei and solenoid defaults: femm_health_check not FAIL (W' < W in low-field steel is informational).
 transformer (shell and core): open-circuit psi2/psi1 = N2/N1 within 1 %; M12 = M21 within 0.5 %
   (linear core); short-circuit leakage vs the window formula within its tolerance; health not FAIL.
 solenoid: WST force vs virtual work within 5 % RMS over the stroke; force rises as the gap closes;
@@ -115,16 +117,24 @@ def _spread(row):
 
 def test_induction_c_three_phase_flux_balance(link, im):
     res = _res("induction")
+    chk = {c["name"]: c for c in im["sweep"]["health"]}
     for row in _rows(im["sweep"]):
         res[f"c_spread_one_position @s={row['slip']:g}"] = _spread(row)
         if row["slip"] <= 0.1:
             assert _spread(row) <= 0.03
+        c = chk[f"three_phase_flux_balance[s={row['slip']:g}]"]
+        assert c["ok"] is (True if _spread(row) <= 0.03 else None)     # one position: informational, never FAIL
+    # the default sweep (one rotor position) shows no FAIL
+    res["c_default_sweep_verdict"] = im["sweep"]["health_summary"]["verdict"]
+    assert im["sweep"]["health_summary"]["failed"] == 0, im["sweep"]["health_summary"]["failing"]
     meta = im["meta"]
     avg = ei.torque_vs_slip(link, [0.2, 0.5, 1.0], **meta["slip_test"], rotor_angles=meta["rotor_angles_one_pitch"],
                             out_dir=im["dir"] / "exp", restore_path=im["path"])
     for row in _rows(avg):
         res[f"c_spread_4_positions @s={row['slip']:g}"] = _spread(row)
         assert _spread(row) <= 0.03
+    achk = {c["name"]: c for c in avg["health"]}
+    assert all(achk[f"three_phase_flux_balance[s={s:g}]"]["ok"] is True for s in (0.2, 0.5, 1.0))   # hard check
 
 
 def test_induction_d_health_and_bar_currents(link, im):
@@ -245,6 +255,23 @@ def test_solenoid_force_stroke(link, tmp_path_factory):
     assert rms <= 0.05
     assert all(b > a > 0 for a, b in zip(f, f[1:]))
     assert abs(f[0] / est["force_N"] - 1) <= est["tolerance"]["force_N"]
+
+
+@pytest.mark.parametrize("name", ["inductor_ei", "solenoid"])
+def test_default_build_health_not_fail(link, tmp_path_factory, name):
+    """The default inductor_ei and solenoid work their M-19 / 1010 steel below the maximum-permeability
+    point (W' < W): energy_equals_coenergy must be informational, never a FAIL."""
+    meta, path, _ = _build(link, tmp_path_factory, name, f"hc_{name}")
+    hc = _health(link, path)
+    e = next(c for c in hc["checks"] if c["name"] == "energy_equals_coenergy")
+    w, wc = hc["facts"]["energy_J"], hc["facts"]["coenergy_J"]
+    res = _res(f"{name}_default_health")
+    res.update({"verdict": hc["summary"]["verdict"], "failing": ",".join(hc["summary"]["failing"]),
+                "W_J": w, "Wco_J": wc, "Wco/W": wc / w, "energy_rule_ok": str(e["ok"])})
+    assert hc["summary"]["verdict"] != "FAIL", hc["summary"]["failing"]
+    assert e["ok"] is not False
+    if wc < 0.999 * w:
+        assert e["ok"] is None and "initial-permeability" in e["message"]
 
 
 def test_template_build_and_torque_vs_slip_tools_live(tools):

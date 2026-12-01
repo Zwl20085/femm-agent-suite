@@ -625,22 +625,32 @@ use `method="age"`.
   (18.5 % spread) on 36 slots / 28 bars at one position, 15-20 % at four positions across one bar
   pitch, 0.7 % when the four are averaged (`rotor_angles`). Up to s = 0.1 the spread is <= 2.1 % at
   one position. A bar count divisible by 3p (36 / 30 bars, p = 2) makes the frozen model symmetric
-  for the three phases (spread <= 0.05 % at every slip).
-- **Slot-harmonic rotor losses at high slip.** The frozen-rotor model gives every stator space
-  harmonic the fundamental's slip, so harmonic rotor currents add bar loss that the fundamental
-  torque-per-loss rate does not convert. WST torque x w_sync x s vs bar loss, 36 slots / 28
-  semi-closed bars: -0.6 % at s = 0.05, -1.1 % at 0.2, -3.5 % at 0.5, -4.4 % at 1 (0.15 mm gap mesh);
-  -5.4 % at s = 1 with 0.1 mm, -5.1 % averaged over four positions, -4.3 % with a linear steel; closed
-  bars -1.9 % at s = 1; 36 / 30 semi-closed bars -9.1 % at s = 0.5 and -11.7 % at s = 1. The torque
-  from the stator flux linkages, sum 1/2 Re(j omega psi conj I) / w_sync, equals the bar-loss torque
-  to 0.1 % at every slip (it is an energy balance of the same solution).
+  for the three phases (spread <= 0.05 % at every slip). `torque_vs_slip` therefore reports
+  `three_phase_flux_balance` above 3 % at a single position as informational (`ok: null`, with the
+  spread and the hint to pass `rotor_angles_one_pitch`); it is a hard check only when `rotor_angles`
+  averages two or more positions.
+- **Air-gap power balance drifts with slip (cause not verified).** WST torque x w_sync x s vs bar
+  loss, 36 slots / 28 semi-closed bars: -0.6 % at s = 0.05, -1.1 % at 0.2, -3.5 % at 0.5, -4.4 % at 1
+  (0.15 mm gap mesh); -5.4 % at s = 1 with 0.1 mm, -5.1 % averaged over four positions, -4.3 % with a
+  linear steel; closed bars -1.9 % at s = 1; 36 / 30 semi-closed bars -9.1 % at s = 0.5 and -11.7 %
+  at s = 1. The torque from the stator flux linkages, sum 1/2 Re(j omega psi conj I) / w_sync,
+  equals the bar-loss torque to 0.1 % at every slip (it is an energy balance of the same solution),
+  so the gap is between the stress-tensor torque and the losses. Likely explanation (a hypothesis,
+  not isolated by a measurement): the frozen-rotor model gives every stator space harmonic the
+  fundamental's slip, so slot-harmonic rotor currents add bar loss that the fundamental's
+  torque-per-loss rate does not convert. Consistent with it: the gap grows with slip, changes with
+  the bar shape and bar count (which change the slot harmonics), and hardly with gap mesh, rotor
+  position or saturation. Not done: a harmonic decomposition of the gap field or bar currents. The
+  default (28 semi-closed bars) stays inside the 5 % tolerance at every slip.
 - **Low-field steel has W' < W.** With M-19 or 1010 steel below roughly 1 T the coenergy (block
   integral 17) is below the energy (2): transformer template, M-19, open circuit: W'/W = 0.54 / 0.68
   / 1.27 / 1.84 at 0.05 / 0.1 / 0.2 / 0.3 A primary; inductor (1 mm centre gap): 0.984 at 1 A, 0.995
-  at 5 A, 1.022 at 8 A. That is the initial-permeability rise of the B-H curve, not an error, but
-  `femm_health_check`'s `energy_equals_coenergy` rule reports FAIL for W' < 0.999 W in a nonlinear
-  problem (seen on the inductor at 1 A, the transformer at 0.1 A and the solenoid at its defaults).
-  The transformer default (0.2 A, about 1 T) is above the crossing.
+  at 5 A, 1.022 at 8 A. That is the initial-permeability rise of the B-H curve, not an error. Until
+  0.3.0 `femm_health_check`'s `energy_equals_coenergy` rule reported FAIL for W' < 0.999 W in a
+  nonlinear problem (seen on the inductor at 1 A, the transformer at 0.1 A and the solenoid at its
+  defaults); it now reports W' < W in a nonlinear model as informational (`ok: null`, verdict CHECK)
+  and keeps the strict W = W' (2 %) for linear models. The transformer default (0.2 A, about 1 T) is
+  above the crossing.
 - **Secant mutual inductances of a nonlinear core are not reciprocal at equal current.**
   `femm_experiment_inductance(["primary", "secondary"], current=0.1)` on the M-19 shell transformer
   (100 / 50 turns) gave M12 / M21 = 0.69: exciting the primary with 0.1 A puts twice the ampere-turns
@@ -666,6 +676,7 @@ use `method="age"`.
   | | leakage 2W / I1^2 (= flux route to 1e-6) / window formula | 0.12021 / 0.11729 mH = 1.025; 0.11605 / 0.11804 mH = 0.983 | 10 % / 15 % |
   | | femm_health_check (open circuit) | CHECK / CHECK | not FAIL |
   | transformer, linear:2000 | M12 / M21 - 1; coupling k | 7e-14 / -3e-13; 0.9996 / 0.9994 | 0.5 % |
+  | inductor_ei / solenoid defaults (M-19 / 1010) | W' / W; femm_health_check | 0.9839 / 0.9798; CHECK / CHECK (energy_equals_coenergy informational) | not FAIL |
   | solenoid (2 mm gap, 400 At) | WST force / estimate | 2.4610 / 2.3079 N = 1.066 | 25 % |
   | | WST vs virtual work over 2.0 -> 0.4 mm, 0.2 mm steps | 3.64 % RMS of the peak (28.99 N); end point 28.99 vs 26.06 N | 5 % RMS |
   | | force along the stroke | 2.46, 2.92, 3.50, 4.34, 5.55, 7.40, 10.48, 16.31, 28.99 N | rising |

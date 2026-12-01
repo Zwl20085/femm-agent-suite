@@ -281,7 +281,9 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         loss, 5 %), three_phase_flux_balance (3 %), torque_zero_at_synchronous (slip 0 is solved at 1e-6 x
         frequency), torque_slip_single_maximum. `rotor_angles` (mech deg, e.g. the template's
         rotor_angles_one_pitch) averages every slip over rotor positions (rotate-and-remesh about `center`):
-        a single frozen position unbalances the phases at high slip. Example:
+        a single frozen position unbalances the phases at high slip (slot leakage; 18 % at s = 1 on the
+        default), so without `rotor_angles` the flux balance is informational (ok null + hint) and it is a
+        hard check only when averaged. Example:
         femm_experiment_torque_vs_slip(poles=4, frequency=50, current=4). Frequency and currents restored."""
         return run_tool(ctx, session, lambda s: _run(
             s, experiments_induction.torque_vs_slip, slips=slips, frequency=frequency, current=current, poles=poles,

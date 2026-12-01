@@ -52,8 +52,12 @@ the 0.2.x suite (build 20261101); numbers in `docs/femm5-facts.md`, "Machine tem
 - `experiments_induction.torque_vs_slip` and the MCP tool `femm_experiment_torque_vs_slip`
   (experiments group, 95 tools): per slip WST torque, bar and rotor loss, torque from the bar loss
   and from the stator flux linkages, psi per phase, V/A and power factor at the supply frequency;
-  checks for the air-gap power balance (5 %), phase balance (3 %), T(0) and a single maximum;
-  optional averaging over rotor positions (`rotor_angles`).
+  checks for the air-gap power balance (5 %), phase balance (3 %; informational at one frozen rotor
+  position, where slot leakage unbalances the phases at high slip, a hard check when averaged), T(0)
+  and a single maximum; optional averaging over rotor positions (`rotor_angles`).
+- Fix: `energy_equals_coenergy` reported FAIL for W' < W in a nonlinear model, which is normal for
+  steel below its maximum-permeability point (default inductor_ei and solenoid: W'/W = 0.984 /
+  0.980). It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
 - Tests: `tests/test_templates2.py` (validation, builders through a recording link, the pure rules,
   the experiment on an analytic fake, the tool on the fake engine), `tests/live/test_live_templates2.py`.
 

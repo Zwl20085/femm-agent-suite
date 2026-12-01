@@ -135,8 +135,9 @@ with `femm-geometry`.
   inductance and psi at s -> 0 (15 %); breakdown slip and torque are upper-bound orientation values
   (rotor leakage, deep bars and saturation are not in them). A frozen rotor position unbalances the
   phase flux linkages at high slip (slot leakage): pass `rotor_angles=result["rotor_angles_one_pitch"]`.
-  Bar counts divisible by 3p make the frozen model phase-symmetric but changed the slot-harmonic
-  losses (36/30: torque vs bar-loss routes 9-12 % apart at s >= 0.5); 36/28 stays within 5 %.
+  Bar counts divisible by 3p make the frozen model phase-symmetric but put the torque and bar-loss
+  routes 9-12 % apart at s >= 0.5 (36/30; likely slot-harmonic rotor losses, not verified); 36/28
+  stays within 5 %.
 - `inductor_ei` (inductor): planar gapped EI core, coil around the centre leg filling both windows;
   `gap_location` "center" (centre leg only) or "all" (I-bar lifted over all legs); `core` library
   steel or "linear:<mu_r>". Estimate: gap permeance with Roters fringing plus window leakage
@@ -154,7 +155,8 @@ with `femm-geometry`.
   pull with the working and the radial sleeve gap in series (25 %); measured 1.07 x at 2 mm.
 
 With M-19 (or 1010 steel) at low flux density the coenergy is below the energy (initial-permeability
-region), and `femm_health_check`'s `energy_equals_coenergy` reports FAIL there; the field is fine.
+region); `femm_health_check`'s `energy_equals_coenergy` then reports it as informational (`ok: null`,
+verdict CHECK), not FAIL; the field is fine.
 
 Actuators: `femm_build_benchmark("ccore", params={"gap": 0.5, "turns": 100, "iron": "M-19 14 mil"})`
 or `"coilgun"` (axisymmetric).

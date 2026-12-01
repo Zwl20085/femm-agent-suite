@@ -193,6 +193,11 @@ def test_single_maximum_and_flux_balance_rules():
     assert ei.flux_balance([1, cmath.rect(1.01, 2), cmath.rect(0.99, 4)])["ok"] is True
     bad = ei.flux_balance([1, 1, 0.9])
     assert bad["ok"] is False and "rotor_angles" in bad["message"]
+    # one frozen rotor position: informational, with the measured spread and the rotor_angles hint
+    one = ei.flux_balance([1, 1, 0.9], averaged=False)
+    assert one["ok"] is None and one["value"] == pytest.approx(0.1 / (2.9 / 3))
+    assert "rotor_angles_one_pitch" in one["message"] and "rotor_angles" in one["detail"]["hint"]
+    assert ei.flux_balance([1, 1, 0.99], averaged=False)["ok"] is True
 
 
 @pytest.mark.parametrize("slips,fragment", [([], "empty"), ([0.1, -0.1], ">= 0"), ([0.1, 0.1], "distinct"),
@@ -283,10 +288,16 @@ def test_torque_vs_slip_averages_rotor_positions(tmp_path):
     avg = ei.torque_vs_slip(fake, [0.5], frequency=50, current=4.0, poles=4, rotor_groups=[1], bar_groups=[1],
                             rotor_angles=[0, pitch / 4, pitch / 2, 3 * pitch / 4], out_dir=tmp_path)
     name = "three_phase_flux_balance[s=0.5]"
-    assert {c["name"]: c for c in single["health"]}[name]["ok"] is False             # 10 % ripple at angle 0
+    one = {c["name"]: c for c in single["health"]}[name]
+    assert one["ok"] is None and one["value"] > 0.03                                # 10 % ripple at angle 0: informational
+    assert single["health_summary"]["failed"] == 0 and "rotor_angles" in one["detail"]["hint"]
     assert {c["name"]: c for c in avg["health"]}[name]["ok"] is True                 # averages out over one pitch
     assert fake.angle == pytest.approx(0) and avg["summary"]["rotor_angles_deg"][1] == pytest.approx(pitch / 4)
     assert avg["timing"]["solves"] == 5
+    # averaging that does not average (two positions one bar pitch apart) is a hard check and fails
+    same = ei.torque_vs_slip(FakeInduction(pos_ripple=0.1), [0.5], frequency=50, current=4.0, poles=4,
+                             rotor_groups=[1], bar_groups=[1], rotor_angles=[0, pitch], out_dir=tmp_path)
+    assert {c["name"]: c for c in same["health"]}[name]["ok"] is False
 
 
 def test_torque_vs_slip_needs_a_current_and_three_circuits(tmp_path):

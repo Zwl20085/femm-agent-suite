@@ -104,19 +104,37 @@ def single_maximum(slips: Sequence[float], torques: Sequence[float], rel_tol: fl
     return health._check(name, ok, pts[k][0], None, rel_tol, msg, peak_torque_Nm=peak)
 
 
-def flux_balance(psis: Sequence[complex], tolerance: float = 0.03, name: str = "three_phase_flux_balance") -> dict:
+FROZEN_POSITION_HINT = ("pass rotor_angles over one bar pitch (the induction template's rotor_angles_one_pitch, "
+                        "e.g. [0, 3.214, 6.429, 9.643] deg for 28 bars) to average the rotor positions; the balance "
+                        "is a hard check only then")
+
+
+def flux_balance(psis: Sequence[complex], tolerance: float = 0.03, name: str = "three_phase_flux_balance",
+                 averaged: bool = True) -> dict:
     """Health rule (pure): the stator flux-linkage magnitudes of a balanced current set agree:
-    (max - min) / mean <= tolerance."""
+    (max - min) / mean <= tolerance.
+
+    ``averaged=False`` (one frozen rotor position): a spread above the tolerance is reported as
+    informational (``ok = None``) with the value and :data:`FROZEN_POSITION_HINT`, not as a FAIL. At
+    high slip the stator flux is mostly slot leakage, which depends on where the bars sit under each
+    phase's slots (measured 4.9 / 12.6 / 18.5 % at s = 0.2 / 0.5 / 1 on 36 slots / 28 bars at one
+    position, 0.3-0.7 % averaged over four positions, docs/femm5-facts.md)."""
     mags = [abs(complex(p)) for p in psis]
     mean = sum(mags) / len(mags) if mags else 0.0
     if mean == 0:
         return health.not_applicable(name, "no flux linkage")
     spread = (max(mags) - min(mags)) / mean
     ok = spread <= tolerance
-    return health._check(name, ok, spread, 0.0, tolerance,
-                         f"|psi| = {', '.join(f'{m:.6g}' for m in mags)} Wb, spread {spread:.2%} of the mean"
-                         + ("" if ok else "; unbalanced winding or circuits, or (at high slip) a frozen rotor "
-                                          "position: average over rotor_angles across one bar pitch"))
+    head = f"|psi| = {', '.join(f'{m:.6g}' for m in mags)} Wb, spread {spread:.2%} of the mean"
+    if ok:
+        return health._check(name, True, spread, 0.0, tolerance, head)
+    if not averaged:
+        return health._check(name, None, spread, 0.0, tolerance,
+                             f"informational (one frozen rotor position): {head}, above {tolerance:.0%}. At high slip "
+                             "the stator flux is mostly slot leakage and depends on the rotor position; "
+                             + FROZEN_POSITION_HINT, hint=FROZEN_POSITION_HINT)
+    return health._check(name, False, spread, 0.0, tolerance,
+                         f"{head}; unbalanced winding or circuits, or too few rotor_angles across one bar pitch")
 
 
 def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: float = 50.0,
@@ -144,9 +162,18 @@ def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: flo
     torque_from_flux_linkage_Nm, bar_loss_W, rotor_loss_W (block integral 6 on rotor_groups),
     psi_A/B/C_Wb (peak magnitudes), psi_per_A_H (|psi_A| / I), V_per_A_ohm (|Z| at the supply
     frequency), power_factor, R_phase_ohm. Checks per slip: airgap_power_balance (T omega_sync s vs
-    P_bar, 5 %), three_phase_flux_balance (3 %); over the curve: torque_zero_at_synchronous (|T(0)| <=
-    1 % of the peak, when 0 is in slips), torque_slip_single_maximum. Rotor position, frequency and
-    currents are restored at the end."""
+    P_bar, 5 %), three_phase_flux_balance (3 %; a hard check only with two or more ``rotor_angles``,
+    informational with ``ok = None`` at a single frozen position, where slot leakage unbalances the
+    phases at high slip); over the curve: torque_zero_at_synchronous (|T(0)| <= 1 % of the peak, when
+    0 is in slips), torque_slip_single_maximum. Rotor position, frequency and currents are restored at
+    the end.
+
+    The air-gap power balance drifts negative with slip on the 36 / 28 default (+0.6 % at s = 0.05,
+    -4.4 % at s = 1, inside the 5 % tolerance). A likely explanation, not verified: the frozen-rotor
+    model solves every stator space harmonic at the fundamental's slip, so slot-harmonic rotor
+    currents add bar loss without the matching fundamental torque. Supporting measurements
+    (docs/femm5-facts.md): the gap grows with slip, depends on the bar shape (closed bars -1.9 % at
+    s = 1) and bar count (30 bars -11.7 %), and hardly on gap mesh, rotor position or saturation."""
     vals = _check_slips(slips)
     angles = _check_angles(rotor_angles)
     if not (isinstance(frequency, (int, float)) and math.isfinite(frequency) and frequency > 0):
@@ -229,7 +256,8 @@ def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: flo
         rows.append([s, fs, torque, t_loss, p_ag_flux / w_sync, p_bar, p_rot] + [abs(psi[c]) for c in circuits]
                     + [abs(psi[c0]) / current, abs(z), pf, r_ph])
         tag_s = f"s={s:g}"
-        run.checks.append(_named(flux_balance([psi[c] for c in circuits]), f"three_phase_flux_balance[{tag_s}]"))
+        run.checks.append(_named(flux_balance([psi[c] for c in circuits], averaged=n > 1),
+                                 f"three_phase_flux_balance[{tag_s}]"))
         if s > 0:
             run.checks.append(health.force_consistency(torque * w_sync * s, p_bar, "T omega_sync s", "bar loss", 0.05,
                                                        name=f"airgap_power_balance[{tag_s}]"))

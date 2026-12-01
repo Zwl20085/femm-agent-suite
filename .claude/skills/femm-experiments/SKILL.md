@@ -119,11 +119,13 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   FEMM's 0 Hz is magnetostatic), so torque and losses are time averages. Three routes to the air-gap
   power: WST torque x w_sync, bar loss / s, and 1/2 Re(j w psi conj I) over the phases; the last two
   agree to 0.1 %, the WST torque within 5 % (36/28 defaults). The gap between them grows at high
-  slip because slot-harmonic rotor currents are solved at the fundamental's slip: 4.4 % at s = 1
-  with 28 semi-closed bars, 1.9 % with closed bars, 9-12 % with 30 bars. At high slip the stator
-  flux is mostly slot leakage and depends on the frozen rotor position (phase spread 18 % at s = 1);
-  average with `rotor_angles` over one bar pitch (template result `rotor_angles_one_pitch`, 4 x the
-  solves) to get balanced phases (0.7 %). The gap mesh decides T(0): 0.15 mm (3 layers in 0.5 mm)
+  slip: 4.4 % at s = 1 with 28 semi-closed bars, 1.9 % with closed bars, 9-12 % with 30 bars; the
+  likely (not verified) cause is that slot-harmonic rotor currents are solved at the fundamental's
+  slip. At high slip the stator flux is mostly slot leakage and depends on the frozen rotor
+  position (phase spread 18 % at s = 1); without `rotor_angles` the `three_phase_flux_balance`
+  check is then informational (`ok: null`, CHECK) with the hint below. Average with `rotor_angles`
+  over one bar pitch (template result `rotor_angles_one_pitch`, 4 x the solves) to get balanced
+  phases (0.7 %); the check is a hard one then. The gap mesh decides T(0): 0.15 mm (3 layers in 0.5 mm)
   gives 0.35 % of the peak. About 9 s per solve on the 60k-element default; ten slips take 1.5 min.
   Stator V/A and power factor leave out end-winding leakage and end rings.
 
