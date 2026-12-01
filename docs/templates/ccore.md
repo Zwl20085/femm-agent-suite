@@ -27,7 +27,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `turns` | 1 | 200 | >= 1 | turns of each coil side (circuit 'coil', +turns above and -turns below the base, in series) |
+| `turns` | 1 | 200 | >= 1, <= 1000000 | turns of each coil side (circuit 'coil', +turns above and -turns below the base, in series) |
 
 **Excitation**
 
