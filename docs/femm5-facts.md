@@ -576,21 +576,23 @@ use `method="age"`.
 - **Measured with the defaults** (24-slot / 4-pole IPM with V and flat magnets, 12-slot / 10-pole
   outer-rotor SPM, double-layer tooth coils; N42 linear, M-19 14 mil):
 
-  | Quantity | ipm v | ipm flat | spm_outer |
-  |---|---|---|---|
-  | elements, health verdict | 22418, CHECK | 21616, CHECK | 18790, CHECK |
-  | mean torque, id 0 / iq 10 A: FEM vs dq formula (N m) | 3.53545 / 3.53508 (+0.011 %) | 2.20646 / 2.20639 (+0.003 %) | 5.39330 / 5.32306 (+1.32 %; re-meshing moves the 4th digit between runs) |
-  | mean torque, id -10 / iq 10 A (N m) | 4.44736 / 4.44734 (+0.0004 %) | 2.97903 / 2.97924 (-0.007 %) | not run |
-  | open-circuit psi fundamental, phase A (Wb); balance | 0.117369; 0.02 % | 0.0704972; 0.02 % | 0.0710927; 0.01 % |
-  | cogging period (deg), peak to peak (N m) | 15, 0.695 | 15, 0.266 | 6, 0.721 |
-  | Ld / Lq at id = +5, iq = 5 A (mH) | 2.131 / 5.352 | 2.654 / 5.392 | 0.9373 / 1.0194 |
-  | Lq / Ld at id = +5 / -5 A | 2.51 / 2.48 | 2.03 / 2.24 | 1.088 / 0.999 |
-  | psi_pm FEM / estimate | 0.951 (tolerance 25 %) | 0.979 (25 %) | 0.969 (20 %) |
-  | gap B1 FEM / estimate | 0.941 (25 %) | 0.969 (25 %) | 0.978 (15 %) |
+  | Quantity | ipm v | ipm flat | spm_outer (air-gap element, default) | spm_outer rotate-and-remesh (comparison) |
+  |---|---|---|---|---|
+  | elements, health verdict | 22418, CHECK | 21616, CHECK | 23740, CHECK | 18790, CHECK |
+  | mean torque, id 0 / iq 10 A: FEM vs dq formula (N m) | 3.53545 / 3.53508 (+0.011 %) | 2.20646 / 2.20639 (+0.003 %) | 5.32365 / 5.32360 (+0.001 %) | 5.39330 / 5.32306 (+1.32 %; re-meshing moves the 4th digit between runs) |
+  | mean torque, id -10 / iq 10 A (N m) | 4.44736 / 4.44734 (+0.0004 %) | 2.97903 / 2.97924 (-0.007 %) | not run | not run |
+  | open-circuit psi fundamental, phase A (Wb); balance | 0.117369; 0.02 % | 0.0704972; 0.02 % | 0.071111; 0.04 % | 0.0710927; 0.01 % |
+  | cogging period (deg), peak to peak (N m) | 15, 0.695 | 15, 0.266 | 6, 0.576 (41 steps over two periods; 0.554 with 31 over one) | 6, 0.721 (re-meshing noise, see below) |
+  | Ld / Lq at id = +5, iq = 5 A (mH) | 2.131 / 5.352 | 2.654 / 5.392 | 0.9374 / 1.0145 | 0.9373 / 1.0194 |
+  | Lq / Ld at id = +5 / -5 A | 2.51 / 2.48 | 2.03 / 2.24 | 1.082 / 0.995 | 1.088 / 0.999 |
+  | psi_pm FEM / estimate | 0.951 (tolerance 25 %) | 0.979 (25 %) | 0.969 (20 %) | 0.969 (20 %) |
+  | gap B1 FEM / estimate | 0.941 (25 %) | 0.969 (25 %) | 0.979 (15 %) | 0.978 (15 %) |
 
-  The spm_outer column is the rotate-and-remesh drawing (now `rotor_method='rotate'`); with the
-  default air-gap element the mean torque is 5.32365 N m (+0.001 % vs dq) and the cogging peak to
-  peak 0.554 N m (section "Air-gap element with the rotor outside"). The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
+  The spm_outer headline is the default drawing (air-gap element, rotor outside, gap_side='outer');
+  the last column is the rotate-and-remesh drawing (
+otor_method='rotate'), whose cogging at the
+  default 0.35 mm gap mesh is re-meshing noise (section "Air-gap element with the rotor outside").
+  The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
   operating point: 1.00 at -5 A, 1.054 at 1 A. A first draft with deep parallel slots in the inner
   stator (tooth roots 4.7 mm under a 1.1 T gap) saturated (1.7 % of the steel above 1.8 T) and gave
   Lq / Ld = 1.85 and psi_pm 0.79 of the estimate; the shipped defaults (shallower slots, larger
@@ -662,7 +664,11 @@ use `method="age"`.
 - **Secant mutual inductances of a nonlinear core are not reciprocal at equal current.**
   `femm_experiment_inductance(["primary", "secondary"], current=0.1)` on the M-19 shell transformer
   (100 / 50 turns) gave M12 / M21 = 0.69: exciting the primary with 0.1 A puts twice the ampere-turns
-  on the core. With a linear core M12 = M21 to 1e-13.
+  on the core. With a linear core M12 = M21 to 1e-13. M12 / M21 at one test current of 0.05 / 0.1 /
+  0.2 / 0.4 / 1 A: 0.54 / 0.69 / 1.28 / 1.68 / 1.85 (shell), 0.57 / 0.71 / 1.38 / 1.77 / 1.87 (core);
+  M12(0.1 A) = M21(0.05 A) = 0.18367 H exactly, i.e. reciprocal at equal ampere-turns. Since 0.3.0
+  the `mutual_reciprocity` check is informational (`ok: null`) for a nonlinear or PM model and a
+  hard 3 % check for a linear one.
 
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 
@@ -738,6 +744,19 @@ rotor); `tests/live/test_live_spm_outer_age.py` repeats them.
   rotate-and-remesh, one 30 deg period): 9 steps `cogging_vs_virtual_work` 32.7 % RMS (FAIL, p-p
   0.3390 N m), 13 steps 10.1 % (PASS, 0.3766 N m), 31 steps 3.7 % (PASS, 0.3825 N m). The Studio's
   minimum is 13; `experiments.cogging` warns below 13 samples per period.
+- **Virtual-work check on the air-gap-element route.** `cogging_vs_virtual_work` (RMS(T - dW'/dtheta)
+  / p-p, 15 %) now also runs with `method='age'`; one cogging period, open circuit:
+
+  | model (AGE) | 13 steps | 31 steps |
+  |---|---|---|
+  | spm benchmark, full | 19.1 % FAIL (p-p 0.3702 N m) | 6.5 % PASS (0.3835) |
+  | spm benchmark, 1/4 sector | 19.1 % FAIL (0.3700) | 6.5 % PASS (0.3834) |
+  | ipm v | 7.9 % PASS (0.6634) | 2.5 % PASS (0.7029) |
+  | ipm flat | 3.8 % PASS (0.2509) | 1.3 % PASS (0.2653) |
+  | spm_outer | 9.8 % PASS (0.5426) | 7.5 % PASS (0.5543) |
+
+  On the SPM benchmark 13 steps (2.5 deg) are too coarse for the AGE route even though they pass
+  with rotate-and-remesh (10.1 %); why the two routes differ at 13 steps was not investigated.
 
 ## Open questions (unverified)
 

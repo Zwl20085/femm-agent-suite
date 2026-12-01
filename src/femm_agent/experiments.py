@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from . import estimate, femfile, health, plotting
+from . import estimate, femfile, health, plotting, preflight
 from .experiments_core import (  # noqa: F401  (re-exported: the public names of this module since 0.1)
     BI_AREA, BI_COENERGY, BI_CURRENT, BI_ENERGY, BI_FX, BI_FY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE,
     BI_VOLUME, POINT_FIELDS, _CPLX_RE, _SETUP_RE, ExperimentInputError, Ops, Run, _angles, _csv_cell, _flat,
@@ -114,9 +114,14 @@ def _age_names(run: Run) -> list:
 
 def _preflight_rotation(run: Run, rotate_groups: Sequence[int], method: str, torque_groups: Sequence[int] | None,
                         circuits: Sequence[str] | None, center: Sequence[float], drive: dict | None = None,
-                        slots: int | None = None, poles: int | None = None) -> None:
+                        slots: int | None = None, poles: int | None = None, gap_boundary: str | None = None,
+                        gap_side: str = "inner") -> None:
     """Groups / circuits exist and the drive dict is complete, before the first solve; method='rotate'
-    on a rotational sector is refused here, before any geometry moves (the solve fails part-way)."""
+    on a rotational sector is refused here, before any geometry moves (the solve fails part-way).
+    With method='age', a ``gap_side`` opposite to the side the rotate_groups' block labels sit on is
+    refused (it would silently report the stator's torque)."""
+    if method == "age":
+        preflight.require_gap_side(run.model, gap_boundary, rotate_groups, check_gap_side(gap_side), center)
     if method == "rotate":
         run.refuse_rotate_on_sector(center)
         run.require_groups(rotate_groups, "rotate_groups")
@@ -266,7 +271,8 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
     dW'/dtheta (fixed currents only)."""
     run = Run(link, "torque_vs_angle", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive)
+    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive, gap_boundary=gap_boundary,
+                        gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     angs = _angles(angles, start, stop, steps, True)
     recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive,
@@ -345,11 +351,13 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
 
     Resolution: with fewer than :data:`COGGING_MIN_STEPS_PER_PERIOD` samples per cogging period
     (12 intervals) the virtual-work cross-check dW'/dtheta is too coarse (measured on the SPM
-    benchmark: 9 steps FAIL, 13 and 31 PASS); the result then carries a warning (not an error)."""
+    benchmark, rotate-and-remesh: 9 steps FAIL, 13 and 31 PASS; air-gap element: 13 FAIL, 31 PASS); below 13
+    the result carries a warning (not an error)."""
     poles = 2 * estimate.resolve_pole_pairs(poles, pole_pairs, "cogging")
     run = Run(link, "cogging", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles)
+    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles,
+                        gap_boundary=gap_boundary, gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     period = estimate.cogging_period_deg(slots, poles)
     angs = _angles(None, 0.0, period * periods, steps, True)
@@ -358,7 +366,8 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
         run.warnings.append(
             f"cogging: {len(angs)} steps over {periods:g} period(s) = {per_period:.3g} samples per cogging period; "
             f"below {COGGING_MIN_STEPS_PER_PERIOD} the virtual-work cross-check (dW'/dtheta from coenergy differences) "
-            "is too coarse and fails (SPM benchmark: 9 steps FAIL, 13 and 31 PASS); use steps >= "
+            "is too coarse and fails (SPM benchmark: 9 steps FAIL, 13 and 31 PASS by rotate-and-remesh; 13 FAIL, "
+            "31 PASS by the air-gap element); use steps >= "
             f"{math.ceil((COGGING_MIN_STEPS_PER_PERIOD - 1) * periods) + 1}")
     _zero_currents(run, run.circuit_names())
     try:
@@ -414,7 +423,8 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
     pole_pairs = estimate.resolve_pole_pairs(poles, pole_pairs, "back_emf")
     run = Run(link, "back_emf", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs)
+    _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs,
+                        gap_boundary=gap_boundary, gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.default_circuits()
     if not circuits:
         raise ExperimentInputError("the model has no circuits",

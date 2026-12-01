@@ -25,7 +25,8 @@ STEP_LIMIT = 361          # solves per experiment the page may request
 COGGING_MIN_STEPS = 13    # experiments.COGGING_MIN_STEPS_PER_PERIOD
 COGGING_STEPS_HINT = ("at least 13: with fewer samples per cogging period the check of the torque against "
                       "virtual work (dW'/dtheta from coenergy differences) is too coarse and fails "
-                      "(measured: 9 steps FAIL, 13 and 31 PASS)")
+                      "(measured on the SPM benchmark: 9 steps FAIL, 13 and 31 PASS by rotate-and-remesh; "
+                      "the air-gap-element route there needs more: 13 FAIL, 31 PASS)")
 
 
 class OptionError(ValueError):

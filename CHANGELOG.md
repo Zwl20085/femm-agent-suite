@@ -67,8 +67,17 @@ Experiments
   event per slip and rotor position) reports each measured step with the row just measured, then a
   done event; a context variable, so it follows the thread that runs the experiment; a raising
   callback never stops the experiment.
+- An air-gap-element run whose `gap_side` is opposite to the side the `rotate_groups`' block labels
+  sit on is refused before solving (`preflight.require_gap_side`; hint `gap_side='outer'` or the
+  rotor's groups); when the side cannot be told (no labels in the groups, labels on both sides) it
+  runs as before.
+- `cogging_vs_virtual_work` (15 %) also runs on the air-gap-element route: 31 steps 1.3-7.5 % RMS
+  on spm, ipm and spm_outer; the SPM fails at 13 steps (19.1 %).
 - `cogging` warns (not an error) below 13 samples per cogging period: the virtual-work check is too
-  coarse there (SPM: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
+  coarse there (SPM, rotate-and-remesh: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
+- `mutual_reciprocity` of the inductance matrix is informational for a nonlinear or PM model (secant
+  mutuals at one test current per winding are not the same ampere-turns; M12(0.1 A) = M21(0.05 A)
+  on the M-19 transformer) and stays a hard 3 % check for linear models.
 
 Animation
 
@@ -91,6 +100,8 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
 - "Parameters used" next to the results (changed-from-default values highlighted, experiment
   options listed) and "Load these parameters into the form".
 - Cogging steps are at least 13, with the reason in the field hint.
+- A job reopened from the queue draws its curve from the chart spec stored with the job, not from
+  the template currently in the form.
 
 Fixes
 

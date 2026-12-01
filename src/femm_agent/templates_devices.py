@@ -375,7 +375,7 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
                                         "(femm_experiment_inductance(**inductance_test)); with a library steel the "
                                         "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "
                                         "docs/femm5-facts.md): one current in either winding is not the same "
-                                        "ampere-turns"},
+                                        "ampere-turns, so mutual_reciprocity is informational there"},
             "estimate": est}
 
 

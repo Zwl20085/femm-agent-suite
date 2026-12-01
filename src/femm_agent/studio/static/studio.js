@@ -658,7 +658,10 @@
       setProgress(ev.index / ev.count, "");
       renderStages();
       logLine(`[${ev.t.toFixed(1)} s] ${ev.label}`);
-      const offer = S.preview && S.preview.offers.find((o) => o.id === ev.stage);
+      // the job carries its own chart spec, so a job reopened from the queue draws its curve whatever
+      // template is in the form now; the preview's offers are only a fallback for older events
+      const offer = ev.chart ? { id: ev.stage, title: ev.chart.title || ev.stage, chart: ev.chart }
+        : S.preview && S.preview.offers.find((o) => o.id === ev.stage);
       if (offer) startChart(offer);
     } else if (ev.type === "progress") {
       if (ev.step && ev.total && S.curStage) {

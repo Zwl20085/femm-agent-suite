@@ -196,12 +196,16 @@ def public_meta(meta: dict) -> dict:
 # ============================================================================= jobs
 
 class Job:
-    def __init__(self, studio: "Studio", template: str, params: dict, chosen: list[tuple[str, dict]], meta_hint: dict):
+    def __init__(self, studio: "Studio", template: str, params: dict, chosen: list[tuple[str, dict]], meta_hint: dict,
+                 charts: dict[str, dict] | None = None):
         self.id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         self.template = template
         self.params = params
         self.chosen = chosen
         self.meta_hint = meta_hint
+        # each chosen experiment's chart spec (x / y columns, labels, title), so the page draws a job's curve
+        # from the job itself, whatever template is in the form when the job is (re)opened
+        self.charts = charts or {}
         self.state = "queued"
         self.created = time.time()
         self.started: float | None = None
@@ -229,7 +233,7 @@ class Job:
     def info(self) -> dict:
         return {"id": self.id, "template": self.template, "state": self.state, "stage": self.stage,
                 "experiments": [o for o, _ in self.chosen], "created": self.created, "started": self.started,
-                "finished": self.finished, "error": self.error,
+                "finished": self.finished, "error": self.error, "charts": self.charts,
                 "elapsed_s": round((self.finished or time.time()) - (self.started or self.created), 2)}
 
 
@@ -358,7 +362,8 @@ class Studio:
                 chosen.append((oid, offers.clean_options(avail[oid], item.get("options"))))
             except offers.OptionError as e:
                 raise StudioError(str(e), e.hint, field=f"{oid}.{e.field}" if e.field else oid) from None
-        job = Job(self, template, full, chosen, pv["meta"])
+        charts = {oid: {**avail[oid]["chart"], "title": avail[oid]["title"]} for oid, _ in chosen}
+        job = Job(self, template, full, chosen, pv["meta"], charts)
         job.dir.mkdir(parents=True, exist_ok=True)
         with self.qcond:
             self.jobs[job.id] = job
@@ -457,7 +462,7 @@ class Studio:
                 raise Cancelled()
             job.stage = name
             job.emit({"type": "stage", "stage": name, "label": label, "index": stages.index(name), "count": len(stages),
-                      "stages": stages})
+                      "stages": stages, "chart": job.charts.get(name)})
 
         try:
             stage("build", f"building {job.template}")

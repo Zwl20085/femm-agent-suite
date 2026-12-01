@@ -67,14 +67,19 @@ time; the queue shows them, each can be cancelled (a running job's engine is sto
 
 Option limits carry their reason. Cogging needs at least 13 steps: with fewer samples per cogging
 period the check of the torque against virtual work (dW'/dtheta from coenergy differences) is too
-coarse and fails (measured on the SPM benchmark: 9 steps 32.7 % RMS, FAIL; 13 steps 10.1 %; 31
-steps 3.7 %, tolerance 15 %); the field hint says so, and `experiments.cogging` adds a warning
-(not an error) below 13 samples per period when called directly.
+coarse and fails (measured on the SPM benchmark by rotate-and-remesh: 9 steps 32.7 % RMS, FAIL; 13
+steps 10.1 %; 31 steps 3.7 %, tolerance 15 %); the field hint says so, and `experiments.cogging`
+adds a warning (not an error) below 13 samples per period when called directly. 13 is a floor, not
+always enough: by the air-gap element the same SPM gives 19.1 % (FAIL) at 13 steps and 6.5 % at 31.
 
-The transformer's inductance matrix with a library steel reports `mutual_reciprocity` FAIL: one
-test current in either winding is not the same ampere-turns, and the secant mutuals of a
-nonlinear core then differ (M12 / M21 = 1.28 at 0.2 A, default shell core). With a linear core
-(`core = "linear:2000"`) they agree to 1e-13.
+The transformer's inductance matrix with a library steel reports `mutual_reciprocity` as
+informational (CHECK), not FAIL: one test current in either winding is not the same ampere-turns,
+and the secant mutuals of a nonlinear core then differ (M12 / M21 = 1.28 at 0.2 A, default shell
+core; reciprocal at equal ampere-turns). With a linear core (`core = "linear:2000"`) they agree to
+1e-13 and the check is a hard one.
+
+A job reopened from the queue draws its live curve from the chart spec stored with the job (stage
+events and `GET /api/jobs/<id>` carry `chart` / `charts`), whatever template is in the form.
 
 **Parameters used.** Above the headline numbers, "Parameters used" lists every parameter the job
 ran with in schema order, highlights the ones changed from the template default (with the default

@@ -155,7 +155,8 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         ages = [b.get("BdryName") for b in run.model.boundaries() if int(b.get("BdryType", 0) or 0) in (6, 7)]
         if len(ages) == 1:
             gap_boundary = ages[0]
-    _preflight_rotation(run, rotate_groups, method, torque_groups, None, center)
+    _preflight_rotation(run, rotate_groups, method, torque_groups, None, center, gap_boundary=gap_boundary,
+                        gap_side=gap_side)
     cx, cy = (float(center[0]), float(center[1]))
     edges = model_edges(run.model)
     r_split = gap_split_radius(run.model, gap_boundary, (cx, cy)) if method == "age" and gap_boundary else None

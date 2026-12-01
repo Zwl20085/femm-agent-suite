@@ -45,7 +45,8 @@ class OuterRotorFake(FakeFemm):
 
 def test_outer_side_steps_the_outer_angle_and_negates_the_gap_torque(tmp_path):
     fake = OuterRotorFake("spm_age.fem")
-    r = ex.cogging(fake, [1], slots=12, poles=4, steps=13, method="age", gap_boundary="AGE", gap_side="outer",
+    # in the fixture group 2 (stator iron) lies outside the element: it plays the outer rotor here
+    r = ex.cogging(fake, [2], slots=12, poles=4, steps=13, method="age", gap_boundary="AGE", gap_side="outer",
                    out_dir=tmp_path)
     assert set(fake.props) == {11}                                         # only the outer angle moved
     assert fake.outer == pytest.approx(0) and fake.inner == 0              # restored
@@ -58,7 +59,7 @@ def test_outer_side_steps_the_outer_angle_and_negates_the_gap_torque(tmp_path):
     assert set(fake2.props) == {10}
     assert [row[1] for row in r2["rows"]] == pytest.approx([row[1] for row in r["rows"]], abs=1e-12)
     # torque vs angle and the dq inductance carry the sign through as well
-    t = ex.torque_vs_angle(OuterRotorFake("spm_age.fem"), [1], start=0, stop=10, steps=3, method="age",
+    t = ex.torque_vs_angle(OuterRotorFake("spm_age.fem"), [2], start=0, stop=10, steps=3, method="age",
                            gap_boundary="AGE", gap_side="outer", out_dir=tmp_path)
     assert t["rows"][1][1] == pytest.approx(0.01 * math.sin(math.radians(60)))
     fk = OuterRotorFake("spm_age.fem")
@@ -66,6 +67,48 @@ def test_outer_side_steps_the_outer_angle_and_negates_the_gap_torque(tmp_path):
     d = ex.inductance(fk, dq={"circuits": ["A", "B", "C"], "poles": 4, "id": 1, "iq": 1}, gap_boundary="AGE",
                       gap_side="outer", out_dir=tmp_path)
     assert d["summary"]["cases"]["zero"]["torque"] == pytest.approx(0.01 * math.sin(math.radians(60)))
+
+
+def test_wrong_gap_side_is_refused_before_solving(tmp_path):
+    from femm_agent import femfile, preflight
+    from test_experiments import FIX
+
+    m = femfile.parse_file(FIX / "spm_age.fem")
+    lo, hi = preflight.gap_radii(m, "AGE")
+    assert lo < hi
+    assert preflight.rotor_gap_side(m, "AGE", [1]) == "inner"          # rotor + magnets inside the element
+    assert preflight.rotor_gap_side(m, "AGE", [2]) == "outer"          # stator iron outside
+    assert preflight.rotor_gap_side(m, "AGE", [1, 2]) is None          # both sides: cannot tell
+    assert preflight.rotor_gap_side(m, "AGE", [77]) is None            # no labels: cannot tell
+    assert preflight.rotor_gap_side(m, "nope", [1]) is None
+    for groups, side in (([1], "outer"), ([2], "inner")):
+        fake = FakeFemm("spm_age.fem")
+        with pytest.raises(preflight.PreflightError, match="opposite sign") as e:
+            ex.cogging(fake, groups, slots=12, poles=4, steps=13, method="age", gap_boundary="AGE", gap_side=side,
+                       out_dir=tmp_path)
+        assert f"gap_side={'inner' if side == 'outer' else 'outer'!r}" in e.value.hint
+        assert not any(n == "mi_analyze" for n, _ in fake.calls)       # refused before any solve
+    with pytest.raises(preflight.PreflightError):
+        ex.torque_vs_angle(FakeFemm("spm_age.fem"), [1], stop=10, steps=3, method="age", gap_boundary="AGE",
+                           gap_side="outer", out_dir=tmp_path)
+    with pytest.raises(preflight.PreflightError):
+        ex.back_emf(FakeFemm("spm_age.fem"), [1], poles=4, steps=6, method="age", gap_boundary="AGE",
+                    gap_side="outer", out_dir=tmp_path)
+    # cannot tell -> no refusal
+    ex.cogging(FakeFemm("spm_age.fem"), [77], slots=12, poles=4, steps=13, method="age", gap_boundary="AGE",
+               gap_side="outer", out_dir=tmp_path)
+
+
+def test_mutual_reciprocity_is_informational_for_nonlinear_models():
+    from femm_agent.experiments_sweeps import mutual_reciprocity
+
+    lin = mutual_reciprocity([[0.15, 0.075], [0.075, 0.038]], linear=True)
+    assert lin["ok"] is True
+    bad = mutual_reciprocity([[0.416, 0.267], [0.208, 0.133]], linear=True)     # linear and not reciprocal: FAIL
+    assert bad["ok"] is False
+    nl = mutual_reciprocity([[0.416, 0.267], [0.208, 0.133]], linear=False)     # M-19 shell at 0.2 A, M12/M21 1.28
+    assert nl["ok"] is None and "equal ampere-turns" in nl["message"] and nl["value"] > 0.03
+    assert mutual_reciprocity([[1.0, 0.5], [0.5, 1.0]], linear=False)["ok"] is True
 
 
 def test_gap_side_is_validated(tmp_path):

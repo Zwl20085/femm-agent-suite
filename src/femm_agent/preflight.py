@@ -247,6 +247,66 @@ def full_machine(experiment: str, summary: dict, n: int, torque_from_gap: bool,
     return out
 
 
+def gap_radii(model: Any, boundary: str, center: Sequence[float] = (0.0, 0.0)) -> tuple[float, float] | None:
+    """(inner, outer) radius about ``center`` of the arcs carrying the air-gap boundary ``boundary``
+    (from their end nodes), or None when no arc carries it."""
+    names = [b.get("BdryName") for b in model.boundaries()]
+    pts = model.points()
+    cx, cy = float(center[0]), float(center[1])
+    radii = set()
+    for r in model.geometry.get("NumArcSegments", []):
+        try:
+            bi = int(r[4])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if not (0 < bi <= len(names) and names[bi - 1] == boundary):
+            continue
+        for k in (0, 1):
+            try:
+                x, y = pts[int(r[k])][:2]
+            except (IndexError, TypeError, ValueError):
+                continue
+            radii.add(round(math.hypot(float(x) - cx, float(y) - cy), 9))
+    if not radii:
+        return None
+    return min(radii), max(radii)
+
+
+def rotor_gap_side(model: Any, boundary: str, rotor_groups: Iterable[int],
+                   center: Sequence[float] = (0.0, 0.0)) -> str | None:
+    """Which side of the air-gap element ``boundary`` the block labels of ``rotor_groups`` sit on:
+    'inner', 'outer', or None when it cannot be told (no such arcs, no labels in the groups, or
+    labels on both sides)."""
+    rr = gap_radii(model, boundary, center)
+    groups = {int(g) for g in rotor_groups or []}
+    if rr is None or not groups:
+        return None
+    split = 0.5 * (rr[0] + rr[1])
+    cx, cy = float(center[0]), float(center[1])
+    sides = {("inner" if math.hypot(lab["x"] - cx, lab["y"] - cy) < split else "outer")
+             for lab in model.block_labels() if lab.get("group") in groups}
+    return sides.pop() if len(sides) == 1 else None
+
+
+def require_gap_side(model: Any, boundary: str | None, rotor_groups: Iterable[int] | None, gap_side: str,
+                     center: Sequence[float] = (0.0, 0.0)) -> None:
+    """Refuse an air-gap-element run whose ``gap_side`` is the opposite of the side the rotor groups'
+    block labels are on: it would turn the stator side and report the stator's torque (opposite sign)
+    without any error. Silent when the side cannot be told (see :func:`rotor_gap_side`)."""
+    if not boundary:
+        return
+    side = rotor_gap_side(model, boundary, rotor_groups or [], center)
+    if side is None or side == gap_side:
+        return
+    groups = sorted({int(g) for g in rotor_groups or []})
+    raise PreflightError(
+        f"gap_side={gap_side!r} but the block labels of rotate_groups {groups} are on the {side} side of the "
+        f"air-gap element {boundary!r}: the run would turn the stator side and report the stator's torque "
+        "(opposite sign)",
+        f"Pass gap_side={side!r} (templates return it as air_gap_rotor_side), or pass rotate_groups=<the rotor's "
+        "group numbers> if these groups are not the rotor.")
+
+
 def refuse_rotate_on_sector(model: Any, center: Sequence[float] = (0.0, 0.0)) -> None:
     """Raise PreflightError when the model is a rotational sector (any angle): rotate-and-remesh turns
     the rotor's periodic cut lines off the stator's. Measured on FEMM 5 build 20261101 (1/2 and 1/4

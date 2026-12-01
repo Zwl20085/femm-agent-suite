@@ -169,10 +169,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
             summary = {"circuits": circuits, "L_matrix_H": Lmat, "self_H": {c: Lmat[i][i] for i, c in enumerate(circuits)},
                        "linear_no_pm": lin}
             if len(circuits) > 1:
-                asym = max(abs(Lmat[i][j] - Lmat[j][i]) / max(abs(Lmat[i][i]), abs(Lmat[j][j]), 1e-30)
-                           for i in range(len(circuits)) for j in range(len(circuits)))
-                run.checks.append({"name": "mutual_reciprocity", "ok": asym < 0.03, "value": asym, "expected": 0.0,
-                                   "tolerance": 0.03, "message": f"max |L_jk - L_kj| / L_self = {asym:.2%}"})
+                run.checks.append(mutual_reciprocity(Lmat, lin))
             cols = ["excited_circuit", "current_A"] + [f"psi_{c}_per_A" for c in circuits]
     finally:
         _restore_currents(run)
@@ -181,6 +178,28 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                        "torque_groups": torque_groups, "gap_boundary": gap_boundary, "gap_side": gap_side,
                        "center": list(center)},
                       cols, rows, summary, plots)
+
+
+def mutual_reciprocity(L: Sequence[Sequence[float]], linear: bool = True, tolerance: float = 0.03) -> dict:
+    """Health rule (pure): L_jk = L_kj for an inductance matrix from flux-linkage differences.
+
+    Hard check for a linear model without magnets. In a nonlinear (or PM) model the matrix holds
+    secant mutuals at one test current per circuit; with unequal turns that is not the same
+    ampere-turns in each winding, so the core works at different points and L_jk != L_kj is
+    expected: informational (``ok = None``). Measured on the M-19 shell transformer (100 / 50 turns):
+    M12 / M21 = 0.69 at 0.1 A, while M12(0.1 A) = M21(0.05 A), i.e. reciprocity holds at equal
+    ampere-turns (docs/femm5-facts.md)."""
+    n = len(L)
+    asym = max(abs(L[i][j] - L[j][i]) / max(abs(L[i][i]), abs(L[j][j]), 1e-30) for i in range(n) for j in range(n))
+    msg = f"max |L_jk - L_kj| / L_self = {asym:.2%}"
+    if linear or asym < tolerance:
+        return health._check("mutual_reciprocity", asym < tolerance, asym, 0.0, tolerance, msg)
+    return health._check("mutual_reciprocity", None, asym, 0.0, tolerance,
+                         f"informational (nonlinear or PM model): {msg}. Secant mutuals at one test current per "
+                         "winding are not reciprocal when the windings have different turns (not the same ampere-"
+                         "turns, so the core sits at different operating points); reciprocity holds at equal "
+                         "ampere-turns (measured on the M-19 transformer: M12(0.1 A) = M21(0.05 A)). Use a linear "
+                         "core for a reciprocal matrix, or excite the windings with equal ampere-turns")
 
 
 def _check_currents(currents: Sequence[float]) -> list[float]:
