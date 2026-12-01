@@ -148,9 +148,9 @@ def test_live_studio_job_new_templates(studio, name):
         assert {h["label"] for h in res["headline"]} >= {"peak torque", "slip at peak torque"}
         assert any(e["key"] == "psi_phase_peak_Wb_at_s0" for e in res["estimates"])
     if name == "transformer":
-        # known: secant mutuals of the M-19 core are not reciprocal at one test current (docs/femm5-facts.md)
-        assert failing["inductance"] in ([], ["mutual_reciprocity"])
-    else:
-        assert all(vd != "FAIL" for vd in verdicts.values()), failing
+        # secant mutuals of the M-19 core are not reciprocal at one test current: informational, not FAIL
+        rec = {c["name"]: c for c in res["experiments"]["inductance"]["health"]}["mutual_reciprocity"]
+        assert rec["ok"] is None and "equal ampere-turns" in rec["message"]
+    assert all(vd != "FAIL" for vd in verdicts.values()), failing
     print(f"{name}: job {elapsed:.1f} s, health {res['verdict']}, experiments {verdicts}, failing {failing}, "
           f"headline {[(h['label'], round(h['value'], 5)) for h in res['headline']]}")

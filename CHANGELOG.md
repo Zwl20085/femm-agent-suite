@@ -6,7 +6,7 @@ The template library and FEMM Studio: a parameter schema per model that document
 and agents share; six new parametric models (two PM machines, an induction motor, an inductor, a
 transformer, a solenoid), a winding designer, an induction-motor torque-slip experiment, live
 progress for every experiment, a rotor-rotation animation, and a local web GUI. Measured live on
-FEMM 5 build 20261101; numbers in `docs/femm5-facts.md` ("Machine templates", "Induction, inductor,
+FEMM 5 build 06Oct2026; numbers in `docs/femm5-facts.md` ("Machine templates", "Induction, inductor,
 transformer and solenoid templates", "Air-gap element with the rotor outside"). 96 MCP tools.
 
 Templates
@@ -62,13 +62,31 @@ Experiments
   `mo_gapintegral`, which is the torque on the inner side (both measured). spm_outer by air-gap
   element vs rotate-and-remesh at a 0.2 mm gap mesh: cogging peak to peak +0.05 %; mean torque at
   iq = 10 A vs the dq formula +0.001 % (rotate-and-remesh: +1.35 %); the default-mesh cogging is no
-  longer re-meshing noise (0.554 vs 0.786 N m p-p, virtual-work check PASS instead of FAIL).
+  longer re-meshing noise (0.554 vs 0.786 N m p-p; RMS against dW'/dtheta 4-7.5 % instead of 21.6 %).
 - Progress hook `experiments_core.progress(callback)`: every experiment (and torque_vs_slip, one
   event per slip and rotor position) reports each measured step with the row just measured, then a
   done event; a context variable, so it follows the thread that runs the experiment; a raising
   callback never stops the experiment.
+- An air-gap-element run whose `gap_side` is opposite to the side the `rotate_groups`' block labels
+  sit on is refused before solving (`preflight.require_gap_side`; hint `gap_side='outer'` or the
+  rotor's groups); when the side cannot be told (no labels in the groups, labels on both sides) it
+  runs as before.
 - `cogging` warns (not an error) below 13 samples per cogging period: the virtual-work check is too
-  coarse there (SPM: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
+  coarse there (SPM, rotate-and-remesh: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
+- `torque_vs_angle`: `summary.mean_torque_Nm` is now the trapezoidal mean over the swept angle (the
+  one-period mean for a sweep over whole periods with the end point included), and
+  `mean_torque_vs_dq` compares the same mean of the FEM and dq torques. It used to average all
+  rows, counting the repeated end point twice, so the reported number moves slightly: SPM
+  benchmark, iq = 10 A, 0-30 deg, 13 points: 1.4154 -> 1.4249 N m (dq 1.4279; the README's
+  1.415); SPM by the air-gap element, 4 points: 1.3961 -> 1.4230 N m; ipm v, 13 points: 3.5547 ->
+  3.5355 N m.
+- `femm_health_check` / `diagnostics.run` take `not_applicable={rule_name: reason}`: the rule is
+  still computed and listed, with `ok: null` and the reason (unknown names are an input error).
+  Templates return it as `health_not_applicable`; round_wire's A = 0 circle is its return
+  conductor, so its `outer_boundary_far_enough` (10.4 %, FAIL before) is not applicable there.
+- `mutual_reciprocity` of the inductance matrix is informational for a nonlinear or PM model (secant
+  mutuals at one test current per winding are not the same ampere-turns; M12(0.1 A) = M21(0.05 A)
+  on the M-19 transformer) and stays a hard 3 % check for linear models.
 
 Animation
 
@@ -91,6 +109,12 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
 - "Parameters used" next to the results (changed-from-default values highlighted, experiment
   options listed) and "Load these parameters into the form".
 - Cogging steps are at least 13, with the reason in the field hint.
+- Analytic estimates are graded PASS / CHECK / FAIL only against a tolerance the template states
+  for that estimate; otherwise FEM, estimate and their ratio are shown as informational ("no
+  tolerance stated"). The solenoid states 12 % for its gap flux density (force goes as B^2, force
+  tolerance 25 %).
+- A job reopened from the queue draws its curve from the chart spec stored with the job, not from
+  the template currently in the form.
 
 Fixes
 
@@ -99,6 +123,8 @@ Fixes
   It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
 - `femm_health_check` sent numpy booleans to MCP clients as the string `"True"` / `"False"`; check
   results now carry Python booleans.
+- Build label: docs and messages said "build 20261101 (1144)", which has no source; they now use
+  what the executable reports (`femm_headless.exe --version`: v5.0 06Oct2026), the same install.
 - Checked, not a bug: the ipm air-gap annulus has its `<No Mesh>` label (FEMM stores it as a
   `[NumHoles]` row, which block-label listings do not show); without it the solve fails.
 
@@ -119,7 +145,7 @@ Build and tests
 
 ## 0.2.1 (2026-11-09)
 
-Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 20261101 (1144).
+Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 06Oct2026.
 
 - `femm_build_benchmark("spm", params={"sector": N})` (`benchmarks_sector.py`): 1/N of the SPM
   benchmark with one periodic / antiperiodic boundary per region on each cut line and an
@@ -181,7 +207,7 @@ Review fixes (same release):
 
 Theme: an agent must not get a wrong or unchecked number out of the server silently. Every
 behaviour change has an offline test against the fake engines in `tests/`; the live suite
-(`pytest -m live`, 28 tests) passes on FEMM 5.0 build 20261101 (1144).
+(`pytest -m live`, 28 tests) passes on FEMM 5.0 build 06Oct2026.
 
 Breaking:
 - Tool `femm_experiment_backemf` renamed `femm_experiment_back_emf` (no alias). The module function
@@ -249,7 +275,7 @@ Packaging and meta tools:
 - One-time, opt-in GitHub star offer (was Unreleased): on first use `femm_status` / `femm_selftest`
   carry `first_run_note` and `first_run_action`; `femm_star_repo` ("star" via `gh` with a browser
   fallback, "open", "dismiss") records the answer in `state.json` under `FEMM_AGENT_HOME`.
-Verified live on FEMM 5.0 build 20261101 (1144) and recorded in `docs/femm5-facts.md` /
+Verified live on FEMM 5.0 build 06Oct2026 and recorded in `docs/femm5-facts.md` /
 `tests/live/test_live_v020.py`:
 - WST torque (block integral 22) is about the origin, counter-clockwise positive.
 - Planar conductor results (electrostatic charge, heat flux, current-flow current) are totals over
@@ -291,7 +317,7 @@ Plumbing:
 
 ## 0.1.0 (2026-10-17)
 
-First release, built against FEMM 5.0 build 06oct2026.
+First release, built against FEMM 5.0 build 06Oct2026.
 
 - TCP link to `femm_headless` / `femm_gui` speaking FEMM 5's newline protocol directly
   (no pyFEMM import needed), multi-instance sessions on separate ports.

@@ -375,7 +375,7 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
                                         "(femm_experiment_inductance(**inductance_test)); with a library steel the "
                                         "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "
                                         "docs/femm5-facts.md): one current in either winding is not the same "
-                                        "ampere-turns"},
+                                        "ampere-turns, so mutual_reciprocity is informational there"},
             "estimate": est}
 
 
@@ -491,8 +491,9 @@ def build_solenoid(link, path: str, *, gap: float = 2.0, plunger_r: float = 6.0,
             "probe_gap_point": [plunger_r / 2, (z_t + z_s) / 2],
             "z_mm": {"plunger_bottom": z_b, "plunger_top": z_t, "stop_face": z_s, "frame_top": frame_h},
             "estimate": {"gap_B_T": b, "flux_Wb": phi, "force_N": f, "gap_reluctance": r_g, "sleeve_reluctance": r_s,
-                         "tolerance": {"force_N": 0.25},
+                         "tolerance": {"force_N": 0.25, "gap_B_T": 0.12},
                          "notes": ("magnetic circuit with ideal iron: working gap + radial sleeve gap in series, "
                                    "Maxwell pull B^2 A / (2 mu0) on the plunger face; fringing at the working gap, "
-                                   "leakage to the plunger side and the iron MMF ignored: 25 % while g << r_p and the "
-                                   "steel is unsaturated")}}
+                                   "leakage to the plunger side and the iron MMF ignored: 25 % on the force while g << "
+                                   "r_p and the steel is unsaturated; gap_B_T 12 %, because the force goes as B^2 "
+                                   "(1.12^2 = 1.25)")}}

@@ -291,6 +291,10 @@ def test_job_lifecycle_and_sse(studio):
     assert types[0] == "queued" and types[-1] == "done"
     stages = [e["stage"] for e in events if e["type"] == "stage"]
     assert stages == ["build", "solve", "health", "field", "cogging"]
+    # the job carries its own chart spec (a job reopened under another template still draws its curve)
+    st = {e["stage"]: e for e in events if e["type"] == "stage"}
+    assert st["cogging"]["chart"]["x"] == "angle_deg" and st["cogging"]["chart"]["y"] == "cogging_torque_Nm"
+    assert st["cogging"]["chart"]["title"] == "Cogging torque" and st["build"]["chart"] is None
     prog = [e for e in events if e["type"] == "progress"]
     assert [e["step"] for e in prog if not e.get("done")] == list(range(1, 14))
     assert all(e["offer"] == "cogging" for e in prog)
@@ -303,6 +307,7 @@ def test_job_lifecycle_and_sse(studio):
     assert all(c["verdict"] in ("PASS", "CHECK", "FAIL") for c in res["health"]["checks"])
     cog = res["experiments"]["cogging"]
     assert cog["verdict"] == cog["health_summary"]["verdict"] and len(cog["rows"]) == 13
+    assert view["job"]["charts"]["cogging"]["xlabel"].startswith("rotor angle")
     assert res["headline"] and all(h["verdict"] == cog["verdict"] for h in res["headline"])
     used = {u["name"]: u for u in res["params_used"]}
     assert used["rotor_method"]["value"] == "age" and used["rotor_method"]["changed"]

@@ -28,7 +28,26 @@ Experiments add their own named checks built from these (for example
 `half_wave_antisymmetry`, `mutual_reciprocity`, `torque_fem_vs_dq`, `mean_torque_vs_dq`,
 `ac_power_balance[<f> Hz]`, `R_vs_analytic[<f> Hz]`, `parametric_errors`).
 
-## Measured margins (build 06oct2026)
+- `mutual_reciprocity` (inductance matrix): L_jk = L_kj within 3 %, a hard check for linear models
+  without magnets. In a nonlinear (or PM) model it is informational (`ok: null`): the matrix holds
+  secant mutuals at one test current per winding, which is not the same ampere-turns when the turns
+  differ, so the core works at different points (M-19 transformer, 100 / 50 turns: M12 / M21 = 0.69
+  at 0.1 A; M12(0.1 A) = M21(0.05 A), reciprocal at equal ampere-turns).
+- `cogging_vs_virtual_work`: RMS(T - dW'/dtheta) / peak to peak <= 15 %, rotate-and-remesh only
+  (not run on the air-gap-element route, see femm_facts "Virtual-work check on the air-gap-element
+  route"); needs >= 13 samples per cogging period.
+
+## Rules that do not apply by design
+
+`femm_health_check(not_applicable={rule_name: reason})` (and `diagnostics.run(not_applicable=...)`)
+still computes the rule and lists it, but with `ok: null` and the reason in front of the computed
+message, so it stays visible and never counts as a FAIL. Rule names are the ones the health check
+reports (a `[...]` family such as `pm_operating_point` is named without the bracket); an unknown
+name or an empty reason is an input error. Templates return the dict as `health_not_applicable`
+(round_wire: `outer_boundary_far_enough`, because its A = 0 circle is the return conductor: 10.4 %
+of max B at the boundary, FAIL without it) and the Studio passes it on.
+
+## Measured margins (build 06Oct2026)
 
 - C-core: W = W' = 1/2 L I^2 to all printed digits (0.0149452 J at 2 A); left/right gap flux 0.3 %;
   WST vs virtual work 1.6 % RMS.

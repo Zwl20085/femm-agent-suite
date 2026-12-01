@@ -1,6 +1,6 @@
 """Live: a 1/N sector of the SPM benchmark against the full machine (pytest -m live).
 
-Measured on FEMM 5.0 build 20261101 (1144), 12-slot 4-pole SPM, air-gap element route: flux
+Measured on FEMM 5.0 build 06Oct2026, 12-slot 4-pole SPM, air-gap element route: flux
 linkage, EMF, resistance, copper loss (x N, within 0.05 %) and inductance (x N, within 0.12 %) of the
 sector, and the air-gap element torque as is (within 0.05 %), agree with the
 full machine (docs/femm5-facts.md, "Sector models"). The tolerance here is 0.5 %.

@@ -39,7 +39,7 @@ class ExperimentInputError(ValueError):
 
 
 # ============================================================================= air-gap element sides
-# Measured on FEMM 5 build 20261101 (spm_outer, docs/femm5-facts.md): mi_modifyboundprop propnum 10 turns
+# Measured on FEMM 5 build 06Oct2026 (spm_outer, docs/femm5-facts.md): mi_modifyboundprop propnum 10 turns
 # the inner side, 11 the outer side, both counter-clockwise positive; mo_gapintegral(bdry, 0) is the torque
 # on the inner side (counter-clockwise positive), so a rotor on the outer side gets minus that.
 GAP_SIDES = ("inner", "outer")

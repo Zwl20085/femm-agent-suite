@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from . import estimate, femfile, health, plotting
+from . import estimate, femfile, health, plotting, preflight
 from .experiments_core import (  # noqa: F401  (re-exported: the public names of this module since 0.1)
     BI_AREA, BI_COENERGY, BI_CURRENT, BI_ENERGY, BI_FX, BI_FY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE,
     BI_VOLUME, POINT_FIELDS, _CPLX_RE, _SETUP_RE, ExperimentInputError, Ops, Run, _angles, _csv_cell, _flat,
@@ -114,9 +114,14 @@ def _age_names(run: Run) -> list:
 
 def _preflight_rotation(run: Run, rotate_groups: Sequence[int], method: str, torque_groups: Sequence[int] | None,
                         circuits: Sequence[str] | None, center: Sequence[float], drive: dict | None = None,
-                        slots: int | None = None, poles: int | None = None) -> None:
+                        slots: int | None = None, poles: int | None = None, gap_boundary: str | None = None,
+                        gap_side: str = "inner") -> None:
     """Groups / circuits exist and the drive dict is complete, before the first solve; method='rotate'
-    on a rotational sector is refused here, before any geometry moves (the solve fails part-way)."""
+    on a rotational sector is refused here, before any geometry moves (the solve fails part-way).
+    With method='age', a ``gap_side`` opposite to the side the rotate_groups' block labels sit on is
+    refused (it would silently report the stator's torque)."""
+    if method == "age":
+        preflight.require_gap_side(run.model, gap_boundary, rotate_groups, check_gap_side(gap_side), center)
     if method == "rotate":
         run.refuse_rotate_on_sector(center)
         run.require_groups(rotate_groups, "rotate_groups")
@@ -232,6 +237,16 @@ def _rotation_values(rec: dict, torque_col: str = "torque_Nm") -> dict:
     return v
 
 
+def sweep_mean(angles: Sequence[float], values: Sequence[float]) -> float:
+    """Mean of ``values`` over the swept angle by the trapezoidal rule (``angles`` sorted or not, in the
+    order swept). For a sweep over whole periods with the end point included it equals the
+    one-period mean (the repeated end point gets half weight at each end). One sample: that value."""
+    if len(values) == 1 or len(angles) != len(values) or angles[-1] == angles[0]:
+        return sum(values) / len(values)
+    area = sum(0.5 * (values[k] + values[k + 1]) * (angles[k + 1] - angles[k]) for k in range(len(values) - 1))
+    return area / (angles[-1] - angles[0])
+
+
 def dq_currents(drive: dict, rotor_angle_deg: float) -> dict[str, float]:
     """Phase currents for a dq operating point at a rotor angle.
 
@@ -263,10 +278,16 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
     from ``mo_gapintegral(gap_boundary, 0)`` (negated for an outer rotor: it is the inner side's
     torque); the mesh never changes. ``drive`` (see :func:`dq_currents`) makes the stator currents
     follow the rotor; without it currents are left as set. Health: torque vs virtual work
-    dW'/dtheta (fixed currents only)."""
+    dW'/dtheta (fixed currents only).
+
+    ``summary.mean_torque_Nm`` is the trapezoidal mean over the swept angle (:func:`sweep_mean`):
+    for a sweep over whole periods with the end point included it is the one-period mean, and the
+    ``mean_torque_vs_dq`` check compares the same mean of the FEM and dq torques. (Before 0.3.0 the
+    summary averaged all rows, counting the repeated end point twice.)"""
     run = Run(link, "torque_vs_angle", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive)
+    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive, gap_boundary=gap_boundary,
+                        gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     angs = _angles(angles, start, stop, steps, True)
     recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive,
@@ -304,18 +325,16 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
             th = math.radians(p * r["angle"] + float(drive.get("theta0_deg", 0.0)))
             pd, pq = estimate.park(*(r["flux"][c] * run.flux_scale for c in names), th)
             t_dq.append(estimate.dq_torque(p, pd, pq, float(drive.get("id", 0.0)), float(drive.get("iq", 0.0))))
-        pts = tq[:-1] if len(tq) > 2 else tq
-        dts = t_dq[:-1] if len(t_dq) > 2 else t_dq
         if run.sector_mismatch():
             run.checks.append(health.not_applicable("mean_torque_vs_dq", run.sector_mismatch()))
         else:
-            run.checks.append(health.force_consistency(sum(pts) / len(pts), sum(dts) / len(dts), "mean FEM torque",
+            run.checks.append(health.force_consistency(sweep_mean(angs, tq), sweep_mean(angs, t_dq), "mean FEM torque",
                                                        "mean 3/2 p (psi_d i_q - psi_q i_d)", 0.08,
                                                        name="mean_torque_vs_dq"))
         for row, v in zip(rows, t_dq):
             row.append(v)
         cols.append("torque_dq_Nm")
-    summary = {"mean_torque_Nm": sum(tq) / len(tq), "max_torque_Nm": max(tq), "min_torque_Nm": min(tq),
+    summary = {"mean_torque_Nm": sweep_mean(angs, tq), "max_torque_Nm": max(tq), "min_torque_Nm": min(tq),
                "peak_to_peak_Nm": max(tq) - min(tq), "angle_at_max_deg": angs[tq.index(max(tq))], "method": method}
     series = {"torque": tq}
     if not drive:
@@ -345,11 +364,13 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
 
     Resolution: with fewer than :data:`COGGING_MIN_STEPS_PER_PERIOD` samples per cogging period
     (12 intervals) the virtual-work cross-check dW'/dtheta is too coarse (measured on the SPM
-    benchmark: 9 steps FAIL, 13 and 31 PASS); the result then carries a warning (not an error)."""
+    benchmark, rotate-and-remesh: 9 steps FAIL, 13 and 31 PASS; air-gap element: 13 FAIL, 31 PASS); below 13
+    the result carries a warning (not an error)."""
     poles = 2 * estimate.resolve_pole_pairs(poles, pole_pairs, "cogging")
     run = Run(link, "cogging", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles)
+    _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles,
+                        gap_boundary=gap_boundary, gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     period = estimate.cogging_period_deg(slots, poles)
     angs = _angles(None, 0.0, period * periods, steps, True)
@@ -358,7 +379,8 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
         run.warnings.append(
             f"cogging: {len(angs)} steps over {periods:g} period(s) = {per_period:.3g} samples per cogging period; "
             f"below {COGGING_MIN_STEPS_PER_PERIOD} the virtual-work cross-check (dW'/dtheta from coenergy differences) "
-            "is too coarse and fails (SPM benchmark: 9 steps FAIL, 13 and 31 PASS); use steps >= "
+            "is too coarse and fails (SPM benchmark: 9 steps FAIL, 13 and 31 PASS by rotate-and-remesh; 13 FAIL, "
+            "31 PASS by the air-gap element); use steps >= "
             f"{math.ceil((COGGING_MIN_STEPS_PER_PERIOD - 1) * periods) + 1}")
     _zero_currents(run, run.circuit_names())
     try:
@@ -414,7 +436,8 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
     pole_pairs = estimate.resolve_pole_pairs(poles, pole_pairs, "back_emf")
     run = Run(link, "back_emf", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
-    _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs)
+    _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs,
+                        gap_boundary=gap_boundary, gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.default_circuits()
     if not circuits:
         raise ExperimentInputError("the model has no circuits",

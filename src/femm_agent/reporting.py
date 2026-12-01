@@ -237,7 +237,11 @@ def doubts(*, experiments: Iterable[dict] = (), checks: Iterable[dict] = (), mod
         out.append("no analytic estimate attached (compare a key number with femm_estimate(name, args, fem_value=..., "
                    "session=...))")
     for r in ests:
-        if r.get("verdict") != "PASS":
+        if r.get("verdict") == "INFO":
+            d = r.get("diff_pct")
+            out.append(f"estimate {r.get('name')}: no tolerance stated, not graded (FEM differs by "
+                       f"{d if d is not None else float('nan'):.3g} %)")
+        elif r.get("verdict") != "PASS":
             out.append(f"estimate {r.get('name')}: verdict {r.get('verdict')} (FEM differs by "
                        f"{r.get('diff_pct', float('nan')):.3g} %, tolerance {r.get('tolerance_pct')} %)")
     d = _depth_doubt(model_summary)

@@ -3,6 +3,12 @@
 Status: preliminary analysis, written while building `data/commands.json`. Date of the underlying
 checks: build `FEMM headless engine v5.0 06Oct2026`.
 
+Build label: every measurement in this file was made on the install that reports itself as
+`FEMM headless engine v5.0 06Oct2026` (`femm_headless.exe --version`; the executables carry the
+link time 2026-10-07 00:54 UTC and no other build number). Notes for 0.2.0 to 0.3.0 called it
+"build 20261101 (1144)"; that label has no source in the install or in the repository (it first
+appears in the 0.2.0 commit without one), so 0.3.0 replaced it with 06Oct2026.
+
 Evidence tags used below:
 
 - **[manual]** stated in the FEMM 5.0 User's Manual (October 1, 2026), cited by heading.
@@ -241,7 +247,7 @@ specifications (`docs/*-file-formats.pdf`, text versions of each `*-fmt` note) d
 
 ## 9. Unverified or open items
 
-- *Settled (build 20261101):* `ei_/hi_/ci_getprobleminfo` return three values `[type (0 planar),
+- *Settled (build 06Oct2026):* `ei_/hi_/ci_getprobleminfo` return three values `[type (0 planar),
   depth (problem units), length unit (m)]` - no frequency, not even for current flow
   (`ci_probdef(..., frequency=0, ..., depth=37)` gave `[0, 37, 0.001]`); `mi_getprobleminfo` returns
   four, `[type, frequency, depth, unit]` (`[0, 0, 37, 0.001]`). `data/commands.json` corrected.
@@ -250,7 +256,7 @@ specifications (`docs/*-file-formats.pdf`, text versions of each `*-fmt` note) d
 - `propnum` index maps of the `*_modify*prop` commands: the manual tables are column-misaligned in the
   plain-text conversion; the maps in `commands.json` follow the argument order of the matching `add` command
   (only `mi_modifycircprop` index 1 and `mi_modifymaterial` index 4 were exercised live).
-- *Settled (build 20261101):* `mo_makeplot(0, 10, file, 0)` headless returns 10 (the number of
+- *Settled (build 06Oct2026):* `mo_makeplot(0, 10, file, 0)` headless returns 10 (the number of
   points) and writes an 11-line CSV (header + 10 rows). Not documented in the manual.
 - Typos in the manual's plain-text tables: `co_getpointvalues` calls `ox, oy` "permittivity"; the
   `*_makeplot` and `co_blockintegral` tables are shifted by one row in the extracted text (the order used in
@@ -258,7 +264,7 @@ specifications (`docs/*-file-formats.pdf`, text versions of each `*-fmt` note) d
 - Headless behaviour of GUI-only view commands (`xo_zoom`, `xo_showdensityplot`, `main_*`): registered, but
   their effect without a window was not tested.
 - 3-5x speed-up claim is unverified (see section 5). The material renames are verified on build
-  20261101 for the cases the self-test exercises: `mi_getmaterial("M-19 Steel")` fails with
+  06Oct2026 for the cases the self-test exercises: `mi_getmaterial("M-19 Steel")` fails with
   `Couldn't load "M-19 Steel" from the materials library`, `M-19 14 mil` loads.
 
 ## Verified by the core-server build
@@ -342,7 +348,7 @@ and the `xo_makeplot` return value.
 
 ## Verified by the engineering build
 
-Observed live on FEMM 5 build 06oct2026 (Windows, `femm_headlessw.exe`) while building the
+Observed live on FEMM 5 build 06Oct2026 (Windows, `femm_headlessw.exe`) while building the
 experiments, health rules and file parser. Numbers come from `tests/test_experiments.py`,
 `tests/test_health.py` (`-m live`) and `examples/`.
 
@@ -421,8 +427,10 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
 - SPM (N42 linear, mu_r 1.05, Hc 994529 A/m -> Br 1.312 T): gap B 0.862 T vs 0.843 T
   (Br lm / (lm + mu_r kc g)); PM flux-linkage fundamental 47.6 mWb vs 51.0 mWb (flat-gap
   estimate); Ld 0.427 mH, Lq 0.421 mH; mutual inductances reciprocal to 0.4 %. Mean torque at
-  iq = 10 A was 1.415 N*m against 1.428 N*m from 3/2 p (psi_d iq - psi_q id) with the FEM flux
-  linkages (0.9 %). At a single rotor position the dq formula is off by 12 % because the EMF has
+  iq = 10 A over 0-30 deg (13 points) is 1.425 N*m against 1.428 N*m from 3/2 p (psi_d iq - psi_q
+  id) with the FEM flux linkages (0.2 %). Until 0.3.0 the summary averaged all 13 rows, counting
+  the repeated end point twice, and read 1.415 N*m (0.9 %); it is now the trapezoidal mean over
+  the swept angle (re-measured 0.3.0: 1.415440 by the old rule, 1.424892 by the new one). At a single rotor position the dq formula is off by 12 % because the EMF has
   27 % THD. Magnet operating point B_m/Br 0.70, Pc 2.5.
 - Library materials used: `N42` is linear (no B-H points); `M-19 14 mil` is nonlinear with
   sigma 1.923 MS/m; `Copper` is 58 MS/m.
@@ -440,7 +448,7 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
   `femm-qt is already connected to another client`. Tests and examples pick their own free port
   (`ipc.pick_free_port(49xxx)`) so that they can run next to other sessions.
 
-## Settled in 0.2.0 (verified live on FEMM 5.0 build 20261101, 1144)
+## Settled in 0.2.0 (verified live on FEMM 5.0 build 06Oct2026)
 
 Measured with the suite on Windows, headless; scripts in the 0.2.0 engineering notes.
 
@@ -481,13 +489,13 @@ Measured with the suite on Windows, headless; scripts in the 0.2.0 engineering n
   benchmark leaves circuit `X` with no block labels in the saved file (0 turns); a circuit added
   with `mi_addcircprop` has none either until labels are assigned. Such a circuit reads psi = 0, so
   the experiments refuse it (pre-flight) and `energy_vs_flux_linkage` fails 0 = 0 with a current.
-- **Command drift on build 20261101.** Every pre-processor (`mi_/ei_/hi_/ci_`) and magnetics
+- **Command drift on build 06Oct2026.** Every pre-processor (`mi_/ei_/hi_/ci_`) and magnetics
   post-processor (`mo_`) command the engine defines is in `data/commands.json`; the catalog
   entries the engine lacks are all the pyFEMM-only helpers already flagged `pyfemm_only`
   (`mi_setcurrent`, `mi_addbhpoints`, `*_snapgridon/off`, `*_hidenames`, `mo_getb` ...). The
   pyFEMM binding shipped with this build matches the catalog (`tests/test_catalog_vs_pyfemm.py`).
 
-## Sector models (verified live on FEMM 5.0 build 20261101, 1144; 0.2.1)
+## Sector models (verified live on FEMM 5.0 build 06Oct2026; 0.2.1)
 
 `femm_build_benchmark("spm", params={"sector": N})` draws 1/N of the 12-slot 4-pole SPM benchmark
 with the same dimensions, winding and rotor orientation: one periodic (2 poles per sector) or
@@ -512,7 +520,7 @@ use `method="age"`.
   | back-EMF fundamental at 1000 rpm (V peak) | 9.97737 | 4.98883 x 2 = 9.97766 | +0.003 % | 2.49451 x 4 = 9.97804 | +0.007 % |
   | line-line EMF fundamental (V) | 17.2795 | 8.64036 x 2 = 17.2807 | +0.007 % | 4.32059 x 4 = 17.2823 | +0.017 % |
   | cogging peak to peak, `mo_gapintegral` (N m) | 0.383545 | 0.383385 x 1 | -0.042 % | 0.383439 x 1 | -0.027 % |
-  | mean torque, id = 0, iq = 10 A, 0-30 deg (N m) | 1.41208 | 1.41229 x 1 | +0.015 % | 1.41258 x 1 | +0.035 % |
+  | mean torque, id = 0, iq = 10 A, 0-30 deg, 4 points (N m; trapezoidal sweep mean since 0.3.0) | 1.42301 | 1.42317 x 1 | +0.011 % | 1.42352 x 1 | +0.036 % |
   | self inductance at 5 A (H) | 3.73903e-4 | 1.87090e-4 x 2 = 3.74180e-4 | +0.074 % | 9.35794e-5 x 4 = 3.74318e-4 | +0.111 % |
   | DC resistance of A, V / I (ohm) | 0.0229885 | 0.0114943 x 2 = 0.0229885 | 0.000 % | 0.0057471 x 4 = 0.0229885 | 0.000 % |
   | AC resistance of A at 50 Hz, Re V / I (ohm) | 0.0245646 | 0.0122827 x 2 = 0.0245653 | +0.003 % | 0.0061416 x 4 = 0.0245665 | +0.008 % |
@@ -545,7 +553,7 @@ use `method="age"`.
   linkage / coenergy (`mean_torque_vs_dq`, `torque_vs_virtual_work`, `torque_fem_vs_dq`,
   `psi_pm_vs_analytic`) are not applicable.
 
-## Machine templates (0.3.0; measured on the FEMM 5 install of the 0.2.x live suite, build 20261101)
+## Machine templates (0.3.0; measured on the FEMM 5 install of the 0.2.x live suite, build 06Oct2026)
 
 `femm_template_build("ipm" | "spm_outer")` with default parameters; numbers from
 `tests/live/test_live_templates.py` (windows, headless).
@@ -576,21 +584,23 @@ use `method="age"`.
 - **Measured with the defaults** (24-slot / 4-pole IPM with V and flat magnets, 12-slot / 10-pole
   outer-rotor SPM, double-layer tooth coils; N42 linear, M-19 14 mil):
 
-  | Quantity | ipm v | ipm flat | spm_outer |
-  |---|---|---|---|
-  | elements, health verdict | 22418, CHECK | 21616, CHECK | 18790, CHECK |
-  | mean torque, id 0 / iq 10 A: FEM vs dq formula (N m) | 3.53545 / 3.53508 (+0.011 %) | 2.20646 / 2.20639 (+0.003 %) | 5.39330 / 5.32306 (+1.32 %; re-meshing moves the 4th digit between runs) |
-  | mean torque, id -10 / iq 10 A (N m) | 4.44736 / 4.44734 (+0.0004 %) | 2.97903 / 2.97924 (-0.007 %) | not run |
-  | open-circuit psi fundamental, phase A (Wb); balance | 0.117369; 0.02 % | 0.0704972; 0.02 % | 0.0710927; 0.01 % |
-  | cogging period (deg), peak to peak (N m) | 15, 0.695 | 15, 0.266 | 6, 0.721 |
-  | Ld / Lq at id = +5, iq = 5 A (mH) | 2.131 / 5.352 | 2.654 / 5.392 | 0.9373 / 1.0194 |
-  | Lq / Ld at id = +5 / -5 A | 2.51 / 2.48 | 2.03 / 2.24 | 1.088 / 0.999 |
-  | psi_pm FEM / estimate | 0.951 (tolerance 25 %) | 0.979 (25 %) | 0.969 (20 %) |
-  | gap B1 FEM / estimate | 0.941 (25 %) | 0.969 (25 %) | 0.978 (15 %) |
+  | Quantity | ipm v | ipm flat | spm_outer (air-gap element, default) | spm_outer rotate-and-remesh (comparison) |
+  |---|---|---|---|---|
+  | elements, health verdict | 22418, CHECK | 21616, CHECK | 23740, CHECK | 18790, CHECK |
+  | mean torque, id 0 / iq 10 A: FEM vs dq formula (N m) | 3.53545 / 3.53508 (+0.011 %) | 2.20646 / 2.20639 (+0.003 %) | 5.32365 / 5.32360 (+0.001 %) | 5.39330 / 5.32306 (+1.32 %; re-meshing moves the 4th digit between runs) |
+  | mean torque, id -10 / iq 10 A (N m) | 4.44736 / 4.44734 (+0.0004 %) | 2.97903 / 2.97924 (-0.007 %) | not run | not run |
+  | open-circuit psi fundamental, phase A (Wb); balance | 0.117369; 0.02 % | 0.0704972; 0.02 % | 0.071111; 0.04 % | 0.0710927; 0.01 % |
+  | cogging period (deg), peak to peak (N m) | 15, 0.695 | 15, 0.266 | 6, 0.576 (41 steps over two periods; 0.554 with 31 over one) | 6, 0.721 (re-meshing noise, see below) |
+  | Ld / Lq at id = +5, iq = 5 A (mH) | 2.131 / 5.352 | 2.654 / 5.392 | 0.9374 / 1.0145 | 0.9373 / 1.0194 |
+  | Lq / Ld at id = +5 / -5 A | 2.51 / 2.48 | 2.03 / 2.24 | 1.082 / 0.995 | 1.088 / 0.999 |
+  | psi_pm FEM / estimate | 0.951 (tolerance 25 %) | 0.979 (25 %) | 0.969 (20 %) | 0.969 (20 %) |
+  | gap B1 FEM / estimate | 0.941 (25 %) | 0.969 (25 %) | 0.979 (15 %) | 0.978 (15 %) |
 
-  The spm_outer column is the rotate-and-remesh drawing (now `rotor_method='rotate'`); with the
-  default air-gap element the mean torque is 5.32365 N m (+0.001 % vs dq) and the cogging peak to
-  peak 0.554 N m (section "Air-gap element with the rotor outside"). The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
+  The spm_outer headline is the default drawing (air-gap element, rotor outside, gap_side='outer');
+  the last column is the rotate-and-remesh drawing (
+otor_method='rotate'), whose cogging at the
+  default 0.35 mm gap mesh is re-meshing noise (section "Air-gap element with the rotor outside").
+  The spm_outer Lq / Ld of 1.09 at +5 A (magnetising) is the steel's nonlinearity around the PM
   operating point: 1.00 at -5 A, 1.054 at 1 A. A first draft with deep parallel slots in the inner
   stator (tooth roots 4.7 mm under a 1.1 T gap) saturated (1.7 % of the steel above 1.8 T) and gave
   Lq / Ld = 1.85 and psi_pm 0.79 of the estimate; the shipped defaults (shallower slots, larger
@@ -600,7 +610,7 @@ use `method="age"`.
   bool from comparing numpy values) reached the MCP client as `"True"` (a failing check would have
   read `"False"`, truthy in most clients); `health._check` now converts `ok` to a Python bool.
 
-## Induction, inductor, transformer and solenoid templates (0.3.0; same install, build 20261101)
+## Induction, inductor, transformer and solenoid templates (0.3.0; same install, build 06Oct2026)
 
 `femm_template_build("induction" | "inductor_ei" | "transformer" | "solenoid")`; numbers from
 `tests/live/test_live_templates2.py` and the development probes behind it (Windows, headless).
@@ -662,7 +672,11 @@ use `method="age"`.
 - **Secant mutual inductances of a nonlinear core are not reciprocal at equal current.**
   `femm_experiment_inductance(["primary", "secondary"], current=0.1)` on the M-19 shell transformer
   (100 / 50 turns) gave M12 / M21 = 0.69: exciting the primary with 0.1 A puts twice the ampere-turns
-  on the core. With a linear core M12 = M21 to 1e-13.
+  on the core. With a linear core M12 = M21 to 1e-13. M12 / M21 at one test current of 0.05 / 0.1 /
+  0.2 / 0.4 / 1 A: 0.54 / 0.69 / 1.28 / 1.68 / 1.85 (shell), 0.57 / 0.71 / 1.38 / 1.77 / 1.87 (core);
+  M12(0.1 A) = M21(0.05 A) = 0.18367 H exactly, i.e. reciprocal at equal ampere-turns. Since 0.3.0
+  the `mutual_reciprocity` check is informational (`ok: null`) for a nonlinear or PM model and a
+  hard 3 % check for a linear one.
 
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 
@@ -689,7 +703,7 @@ use `method="age"`.
   | | WST vs virtual work over 2.0 -> 0.4 mm, 0.2 mm steps | 3.64 % RMS of the peak (28.99 N); end point 28.99 vs 26.06 N | 5 % RMS |
   | | force along the stroke | 2.46, 2.92, 3.50, 4.34, 5.55, 7.40, 10.48, 16.31, 28.99 N | rising |
 
-## Air-gap element with the rotor outside; the `<No Mesh>` annulus (0.3.0; same install, build 20261101)
+## Air-gap element with the rotor outside; the `<No Mesh>` annulus (0.3.0; same install, build 06Oct2026)
 
 Probes on the default spm_outer (12 slots / 10 poles, 1 mm gap) drawn with a periodic air-gap
 element 'AGE' between circles at 0.4 and 0.6 of the gap, the rotor (magnets, back iron, rotor-side
@@ -738,6 +752,22 @@ rotor); `tests/live/test_live_spm_outer_age.py` repeats them.
   rotate-and-remesh, one 30 deg period): 9 steps `cogging_vs_virtual_work` 32.7 % RMS (FAIL, p-p
   0.3390 N m), 13 steps 10.1 % (PASS, 0.3766 N m), 31 steps 3.7 % (PASS, 0.3825 N m). The Studio's
   minimum is 13; `experiments.cogging` warns below 13 samples per period.
+- **Virtual-work check on the air-gap-element route (measured, not enabled).** `cogging_vs_virtual_work`
+  (RMS(T - dW'/dtheta) / p-p, 15 %) runs on rotate-and-remesh only. Computed for `method='age'`
+  (one cogging period, open circuit):
+
+  | model (AGE) | 13 steps | 31 steps |
+  |---|---|---|
+  | spm benchmark, full | 19.1 % FAIL (p-p 0.3702 N m) | 6.5 % PASS (0.3835) |
+  | spm benchmark, 1/4 sector | 19.1 % FAIL (0.3700) | 6.5 % PASS (0.3834) |
+  | ipm v | 7.9 % PASS (0.6634) | 2.5 % PASS (0.7029) |
+  | ipm flat | 3.8 % PASS (0.2509) | 1.3 % PASS (0.2653) |
+  | spm_outer | 9.8 % PASS (0.5426) | 7.5 % PASS (0.5543) |
+
+  On the SPM benchmark 13 steps (2.5 deg) are too coarse for the AGE route even though they pass
+  with rotate-and-remesh (10.1 %); why the two routes differ at 13 steps was not investigated.
+  Enabling the check for the air-gap element would turn the 13-step SPM runs of the live suite
+  (tests/test_experiments.py, tests/live/test_live_sector.py) into FAILs, so it stays off.
 
 ## Open questions (unverified)
 

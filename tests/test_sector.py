@@ -1,5 +1,5 @@
 """Sector models (0.2.1): the SPM sector builder's geometry (read back with the .fem parser from
-fixtures written by FEMM 5 build 20261101), the sector/scale logic and the full_machine block.
+fixtures written by FEMM 5 build 06Oct2026), the sector/scale logic and the full_machine block.
 Offline; the live comparison against the full machine is tests/live/test_live_sector.py."""
 import math
 

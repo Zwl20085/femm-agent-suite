@@ -9,7 +9,7 @@ materials -> geometry -> one block label per closed region -> boundaries / condu
 edges -> `femm_geometry_summary` -> `femm_solve` -> read -> compare.
 
 Edges with no boundary and no conductor are zero-normal-flux (natural) edges: verified on FEMM 5
-build 20261101 for heat flow and electrostatics (a slab with T or V fixed on two opposite edges and
+build 06Oct2026 for heat flow and electrostatics (a slab with T or V fixed on two opposite edges and
 nothing on the other two gives an exactly linear profile, 0.75 / 0.50 / 0.25 at the quarter points,
 at the free edges too). Planar conductor results (charge, heat flux, current) are totals over the
 depth, not per metre (verified on the same build, below).
@@ -45,7 +45,7 @@ femm_circuit_results("plate2")
 - C = Q / (V1 - V2), with V1 - V2 = 100 here. The key `capacitance_F_if_other_conductor_at_0V`
   equals Q / V1 and is only C when the other conductor is at 0 V, as above; with both conductors
   at nonzero voltages divide by the difference yourself.
-- Charge in a planar model is the total over the depth in C (verified on build 20261101: a coax
+- Charge in a planar model is the total over the depth in C (verified on build 06Oct2026: a coax
   with depth 100 mm gave 2.4221e-12 C against 2 pi eps0 / ln(b/a) x 0.1 m = 2.4161e-12 C). The
   per-metre value is `charge_C` / depth in metres.
 - Energy cross-check: `femm_block_integral(group=[0], codes=[0])` (stored energy) = 1/2 C V^2;
@@ -81,7 +81,7 @@ femm_point_values(20, 5)                                 # T at the convecting f
   T_s = T_inf + q''/h.
 - A conductor result (`femm_add_conductor(..., fixed="temperature")` then `femm_circuit_results`)
   gives `heat_flux_W`, the total in W over the depth of a planar model (verified on build
-  20261101: coax, k = 1 W/(m K), 1 K, depth 0.1 m: 0.27355 W against 2 pi k dT / ln(b/a) x 0.1 =
+  06Oct2026: coax, k = 1 W/(m K), 1 K, depth 0.1 m: 0.27355 W against 2 pi k dT / ln(b/a) x 0.1 =
   0.27288 W). Compare it with q'' x height x depth.
 - Transient heat (`prev_solution`, `time_step`) is not covered here and was not exercised live.
 
@@ -115,7 +115,7 @@ femm_point_values(50, 5)                                 # V and current density
 
 - R = V / I. Take I from `femm_circuit_results("in")["current_A"]`, and cross-check it with the
   current density: I = J1 x width x depth (SI: 0.010 m x 0.002 m). `current_A` is the total over
-  the depth of a planar model (verified on build 20261101: a 20 x 10 mm slab, sigma 1 S/m, 1 V,
+  the depth of a planar model (verified on build 06Oct2026: a 20 x 10 mm slab, sigma 1 S/m, 1 V,
   depth 100 mm gave 0.0500 A = sigma V / L x height x depth).
 - Current flow with frequency > 0 adds displacement current (`eps_x`, loss tangents); keep
   `frequency=0` for a resistance.

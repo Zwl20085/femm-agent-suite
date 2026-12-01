@@ -35,7 +35,7 @@ Markdown report to `examples/<name>/out/report/report.md`.
 ```
 
 A planar U-core with an I-armature (two 1 mm gaps), 200 turns, 2 A, 20 mm deep, open boundary from
-`mi_makeABC`. What the script does and what it found on FEMM 5 (build 06oct2026):
+`mi_makeABC`. What the script does and what it found on FEMM 5 (build 06Oct2026):
 
 | step | result | analytic reference |
 |---|---|---|
@@ -64,7 +64,7 @@ once with FEMM 5's periodic air-gap element (`BdryFormat 6`, stepped with
 | PM flux linkage, fundamental | 47.6 mWb | flat-gap estimate 51.0 mWb |
 | back-EMF at 1000 rpm | 9.97 V peak, THD 27 % (full-pitch winding, full-arc magnets) | |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq |
-| mean torque at iq = 10 A | 1.415 N*m | 3/2 p psi_d iq from the FEM flux linkages = 1.428 N*m |
+| mean torque at iq = 10 A | 1.425 N*m | 3/2 p psi_d iq from the FEM flux linkages = 1.428 N*m |
 | magnet operating point | B_m / Br = 0.70, Pc about 2.5 | load line: B_m = Br Pc / (Pc + mu_r) |
 
 ![SPM open-circuit flux density](../docs/images/spm_field_B.png)

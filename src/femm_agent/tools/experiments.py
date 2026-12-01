@@ -127,7 +127,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         gap = g0 + position (g0 = gap in the saved model; a two-gap armature has total gap 2 (g0 + position)).
         Moving parts need air around them and their own group (femm_set_group); a group with no objects is
         refused before any solve, listing the groups present. Axisymmetric: x = r, y = z. Afterwards the geometry
-        is moved back and the model re-solved at the saved position (verified on FEMM 5 build 20261101: B and
+        is moved back and the model re-solved at the saved position (verified on FEMM 5 build 06Oct2026: B and
         force identical to the pre-experiment solve); result `left_solved` is true, or false with `next:
         femm_solve(...)` if that last solve failed. The session is left unchecked.
         Example: femm_experiment_force_vs_position(groups=[1], dy=0.25, steps=9). Returns rows
@@ -197,7 +197,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         Example: femm_experiment_back_emf(rotate_groups=[1, 10], poles=4, rpm=1500).
         `psi_estimate` (Wb, peak) adds an analytic comparison (femm_estimate spm_flux_linkage_fundamental).
         On a 1/N sector model (periodic boundaries) rows and summary are as drawn and `full_machine`
-        gives the full-machine values (flux linkage and EMF x N, within 0.05 %, measured on build 20261101).
+        gives the full-machine values (flux linkage and EMF x N, within 0.05 %, measured on build 06Oct2026).
         method='rotate' is refused on a sector (use method='age' with gap_boundary). `gap_side` as in
         femm_experiment_torque_vs_angle ('outer' for an outer rotor on an air-gap element).
         (Renamed from femm_experiment_backemf in 0.2.0.)"""
