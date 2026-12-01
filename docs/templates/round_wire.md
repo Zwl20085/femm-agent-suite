@@ -72,10 +72,10 @@ Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headle
 |---|---|
 | mesh elements | 10750 |
 | \|B\| max in the model | 3.97e-05 T |
-| femm_health_check | FAIL: 4 rules pass, 1 fail (outer_boundary_far_enough) |
+| femm_health_check | CHECK: 4 rules pass, 0 fail; outer_boundary_far_enough not applicable |
 | AC resistance at 50 Hz / Bessel | 0.0002199 / 0.0002199 ohm (+0.02 %) |
 
-**Limits of this model.** The health check reports `outer_boundary_far_enough` FAIL on this model: the A = 0 circle at 10 x the wire radius is the return conductor by design, not a truncated open boundary, so that rule does not describe this model. The other rules pass.
+**Limits of this model.** The A = 0 circle at 10 x the wire radius is the return conductor by design, not a truncated open boundary, so `outer_boundary_far_enough` does not describe this model. The template says so in its metadata (`health_not_applicable`); the health check, the Studio and the gallery pass it on, and the rule is listed as not applicable with that reason (10.4 % of max B at the boundary, a FAIL without it).
 
 ## Use it
 

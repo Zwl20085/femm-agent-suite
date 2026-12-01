@@ -28,7 +28,7 @@
   "health_inconclusive": {},
   "health_verdict": "PASS",
   "parameters_changed": {},
-  "seconds": 1.5,
+  "seconds": 1.2,
   "template": "ccore"
  },
  "coilgun": {
@@ -52,7 +52,7 @@
   "health_inconclusive": {},
   "health_verdict": "PASS",
   "parameters_changed": {},
-  "seconds": 1.1,
+  "seconds": 0.9,
   "template": "coilgun"
  },
  "induction": {
@@ -73,7 +73,7 @@
   "health_inconclusive": {},
   "health_verdict": "PASS",
   "parameters_changed": {},
-  "seconds": 141.8,
+  "seconds": 125.8,
   "template": "induction",
   "torque_vs_slip": {
    "current_A_peak": 4.0,
@@ -149,7 +149,7 @@
   },
   "health_verdict": "CHECK",
   "parameters_changed": {},
-  "seconds": 4.4,
+  "seconds": 3.6,
   "template": "inductor_ei"
  },
  "ipm_flat": {
@@ -192,7 +192,7 @@
   "parameters_changed": {
    "layout": "flat"
   },
-  "seconds": 89.0,
+  "seconds": 65.2,
   "template": "ipm"
  },
  "ipm_v": {
@@ -235,7 +235,7 @@
   "parameters_changed": {
    "layout": "v"
   },
-  "seconds": 80.1,
+  "seconds": 68.8,
   "template": "ipm"
  },
  "round_wire": {
@@ -247,15 +247,15 @@
    "round_wire_geometry.png": 13255
   },
   "health_checks": {
-   "failed": 1,
-   "inconclusive": 0,
+   "failed": 0,
+   "inconclusive": 1,
    "passed": 4
   },
-  "health_failing": [
-   "outer_boundary_far_enough"
-  ],
-  "health_inconclusive": {},
-  "health_verdict": "FAIL",
+  "health_failing": [],
+  "health_inconclusive": {
+   "outer_boundary_far_enough": "not applicable"
+  },
+  "health_verdict": "CHECK",
   "parameters_changed": {},
   "round_wire": {
    "R_bessel_ohm": 0.0002199,
@@ -264,7 +264,7 @@
    "R_ohm": 0.0002199,
    "frequency_Hz": 50.0
   },
-  "seconds": 1.9,
+  "seconds": 1.6,
   "template": "round_wire"
  },
  "solenoid": {
@@ -328,7 +328,7 @@
   },
   "health_verdict": "CHECK",
   "parameters_changed": {},
-  "seconds": 4.1,
+  "seconds": 3.4,
   "template": "solenoid"
  },
  "spm": {
@@ -370,7 +370,7 @@
   },
   "health_verdict": "CHECK",
   "parameters_changed": {},
-  "seconds": 22.1,
+  "seconds": 20.4,
   "template": "spm"
  },
  "spm_outer": {
@@ -378,7 +378,7 @@
   "B_p99_T": 1.64,
   "animation": {
    "b_max_T": 1.725,
-   "colors": 48,
+   "colors": 72,
    "electrical_period_deg": 72.0,
    "frames": 24,
    "method": "age",
@@ -395,9 +395,9 @@
   "elements": 23740,
   "files": {
    "spm_outer_cogging.png": 10126,
-   "spm_outer_field.png": 90667,
+   "spm_outer_field.png": 75654,
    "spm_outer_geometry.png": 30958,
-   "spm_outer_rotation.gif": 1161038
+   "spm_outer_rotation.gif": 1139306
   },
   "health_checks": {
    "failed": 0,
@@ -411,7 +411,7 @@
   },
   "health_verdict": "CHECK",
   "parameters_changed": {},
-  "seconds": 65.8,
+  "seconds": 51.8,
   "template": "spm_outer"
  },
  "transformer": {
@@ -434,7 +434,7 @@
   },
   "health_verdict": "CHECK",
   "parameters_changed": {},
-  "seconds": 3.6,
+  "seconds": 3.0,
   "template": "transformer",
   "transformer": {
    "leakage_H": 0.0001202,

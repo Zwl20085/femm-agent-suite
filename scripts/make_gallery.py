@@ -548,7 +548,8 @@ def rotation_gif(link, meta: dict, model_path: str, out: Path, work: Path, frame
     frames = got["frames"]
     b_max = max(float(__import__("numpy").percentile(f["B"], 99.5)) for f in frames)
     tmp = work / "anim_tmp.gif"
-    animation.render_animation(frames, tmp, b_max=b_max, levels=16, fps=6, png_dir=work / "anim_png",
+    levels = max(6, round(64 / int(meta["poles"])))           # 16 at 4 poles, 6 at 10 (see field_figure's caller)
+    animation.render_animation(frames, tmp, b_max=b_max, levels=levels, fps=6, png_dir=work / "anim_png",
                                title=title, size_in=5.6, dpi=84, zoom=zoom)
     from PIL import Image
 
@@ -658,7 +659,7 @@ def run_case(link, key: str, name: str, params: dict, title: str, out: Path, wor
     ops = Ops(link)
     ops.solve()
     head: dict = {"template": name, "parameters_changed": params}
-    hc = diagnostics.run(link, model)
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
     head["health_verdict"] = hc["summary"]["verdict"]
     head["health_failing"] = hc["summary"].get("failing", [])
     # ok = None: "not applicable" (e.g. the linear-energy identities with magnets) or informational
@@ -670,7 +671,10 @@ def run_case(link, key: str, name: str, params: dict, title: str, out: Path, wor
     ftitle = "|B| and flux lines" + (" (Re A at t = 0)" if (p.get("frequency") or 0) > 0 and name != "induction" else "")
     if name == "induction":
         ftitle = f"|B| (peak) and flux lines, slip {p['slip']:g}, rotor frame"
-    fld = field_figure(link, model, out / f"{key}_field.png", ftitle, zoom, axisym=axisym)
+    # flux lines: the levels span the whole model, so a machine gets that many loops per pole and with many
+    # poles the lines merge into a dark band (spm_outer, 10 poles); keep about 72 / poles (18 at 4, 7 at 10)
+    nlev = max(6, round(72 / int(meta["poles"]))) if meta.get("poles") else 18
+    fld = field_figure(link, model, out / f"{key}_field.png", ftitle, zoom, axisym=axisym, levels=nlev)
     files[f"{key}_field.png"] = fld.pop("size")
     head.update({k: v if isinstance(v, int) else sig(v) for k, v in fld.items()})
     est = meta.get("estimate") or {}

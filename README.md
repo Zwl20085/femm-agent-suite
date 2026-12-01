@@ -103,7 +103,7 @@ default and range is listed on the template's page.
 <tr valign="top">
 <td><b><a href="docs/templates/spm.md">spm</a></b>: inner-rotor surface PM, 12 slots / 4 poles.<br>
 <code>slots</code>, <code>poles</code>, <code>rotor_r</code>, <code>magnet_t</code>, <code>gap</code>, <code>sector</code> (1/N model).<br>
-Cogging 0.3824 N m (rotate and re-mesh) vs 0.3835 N m (air-gap element); mean torque at iq = 10 A within 0.9 % of the dq formula.</td>
+Cogging 0.3824 N m (rotate and re-mesh) vs 0.3835 N m (air-gap element); mean torque at iq = 10 A within 0.2 % of the dq formula.</td>
 <td><b><a href="docs/templates/ipm.md">ipm</a></b>: interior PM, flat or V magnets, 24 slots / 4 poles.<br>
 <code>layout</code>, <code>v_angle</code>, <code>magnet_w</code>, <code>magnet_t</code>, <code>bridge</code>, <code>rib</code>.<br>
 Mean torque at id = 0, iq = 10 A: 3.53545 N m vs 3.53508 N m from 3/2 p (psi_d iq - psi_q id), +0.011 %; Lq/Ld 2.51.</td>
@@ -231,7 +231,7 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
 | C-core energy | W = W' = 1/2 L I^2 = 0.0149452 J | identity for a linear model | 0.00 % |
 | C-core force at 1 mm | -9.74 N; WST vs virtual work 1.6 % RMS over 1-3 mm | 2 B^2 A / 2 mu0 = -9.21 N | 6 % (fringing, leakage) |
 | SPM cogging, peak to peak | 0.3824 N·m (rotate + re-mesh) | 0.3835 N·m (air-gap element) | 0.3 % |
-| SPM mean torque, iq = 10 A | 1.415 N·m | 3/2 p psi_d iq from FEM flux linkage = 1.428 N·m | 0.9 % |
+| SPM mean torque, iq = 10 A, 0-30 deg | 1.425 N·m | 3/2 p psi_d iq from FEM flux linkage = 1.428 N·m | 0.2 % |
 | SPM back-EMF fundamental, 1000 rpm | 9.973 V (rotate) | 9.977 V (air-gap element) | 0.04 % |
 | SPM 1/2 and 1/4 sectors | flux linkage, EMF, torque | full machine | within 0.05 % (inductance 0.12 %) |
 | IPM (V) mean torque, id = 0, iq = 10 A | 3.53545 N·m | dq formula 3.53508 N·m | +0.011 % |
@@ -260,13 +260,16 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
   position unbalances the phases; average over a bar pitch for those slips.
 - **Library steels are nonlinear.** Below about 1 T M-19 and 1010 steel have W' < W; the health check
   reports that as informational (CHECK), not as a failure. Secant mutual inductances of a nonlinear
-  core are not reciprocal; use a linear core for inductance matrices.
-- The health rule `outer_boundary_far_enough` reports FAIL on `round_wire`, whose A = 0 circle is the
-  return conductor by design, not a truncated open boundary.
+  core are not reciprocal at one test current per winding (the reciprocity check is then
+  informational); use a linear core for inductance matrices.
+- A health rule can be inapplicable by design: `round_wire`'s A = 0 circle is the return conductor,
+  not a truncated open boundary, so the template declares `outer_boundary_far_enough` not
+  applicable (`health_not_applicable`) and the health check lists it with that reason instead of a
+  FAIL (`femm_health_check(not_applicable={rule: reason})` does the same for your own models).
 
 ## Install
 
-**Requirements:** [FEMM 5.0](https://www.femm.info/doku/doku.php?id=download5) (build 06oct2026 or
+**Requirements:** [FEMM 5.0](https://www.femm.info/doku/doku.php?id=download5) (build 06Oct2026 or
 newer), Python 3.10 or newer; for agents, Claude Code or any MCP client. FEMM itself is not bundled.
 
 **Windows**
@@ -289,7 +292,7 @@ FEMM_DIR=~/.local/opt/femm-qt/bin ./scripts/install.sh
 
 The package installs two console scripts: `femm-mcp` (the MCP server) and `femm-studio` (the web
 page). Restart Claude Code and ask: *run the FEMM self-test*. It solves an axisymmetric thick
-solenoid and compares the centre field with the closed form (0.7 % on build 06oct2026), and checks
+solenoid and compares the centre field with the closed form (0.7 % on build 06Oct2026), and checks
 materials, units, bulk getters and circuits.
 
 <details>

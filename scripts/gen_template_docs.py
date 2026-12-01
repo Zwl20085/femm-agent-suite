@@ -54,7 +54,7 @@ PAGES: dict[str, dict] = {
         "experiments": _ROT,
         "validation": [
             ("cogging peak to peak, rotate-and-remesh vs air-gap element", "0.3824 vs 0.3835 N m", "two routes agree, 0.3 %", _FACTS_ENG),
-            ("mean torque at i_q = 10 A", "1.415 N m", "3/2 p psi_d i_q from the FEM flux linkages = 1.428 N m (0.9 %)", _FACTS_ENG),
+            ("mean torque at i_q = 10 A, 0-30 deg", "1.425 N m", "3/2 p psi_d i_q from the FEM flux linkages = 1.428 N m (0.2 %)", _FACTS_ENG),
             ("back-EMF fundamental at 1000 rpm, rotate vs air-gap element", "9.973 vs 9.977 V", "0.04 %", _FACTS_ENG),
             ("PM flux linkage fundamental", "47.6 mWb", "flat-gap estimate 51.0 mWb", _FACTS_ENG),
             ("Ld / Lq", "0.427 / 0.421 mH", "SPM: Ld close to Lq; mutuals reciprocal to 0.4 %", _FACTS_ENG),
@@ -156,7 +156,9 @@ PAGES: dict[str, dict] = {
         ],
         "notes": ("With a library steel the secant mutual inductances are not reciprocal at equal test current "
                   "(M12 / M21 = 0.69 at 0.1 A on the M-19 shell core): one current in either winding is not the same "
-                  "ampere-turns. Use `core='linear:2000'` for the inductance matrix."),
+                  "ampere-turns (M12(0.1 A) = M21(0.05 A): reciprocal at equal ampere-turns). The inductance "
+                  "experiment therefore reports `mutual_reciprocity` as informational for a nonlinear core, a hard "
+                  "check only for a linear one. Use `core='linear:2000'` for a reciprocal matrix."),
         "prompt": "Build a core-type transformer with 200 / 20 turns, check the open-circuit turns ratio, then short "
                   "the secondary and give me the leakage inductance against the window formula.",
         "snippet_exp": 'ops = Ops(link)\n'
@@ -216,9 +218,11 @@ PAGES: dict[str, dict] = {
             ("L_dc", "0.509 uH", "0.5105 uH", _FACTS_ENG),
             ("1/2 Re(V conj I) vs block-integral total losses", "0.00 %", "identity", _FACTS_ENG),
         ],
-        "notes": ("The health check reports `outer_boundary_far_enough` FAIL on this model: the A = 0 circle at 10 x "
-                  "the wire radius is the return conductor by design, not a truncated open boundary, so that rule "
-                  "does not describe this model. The other rules pass."),
+        "notes": ("The A = 0 circle at 10 x the wire radius is the return conductor by design, not a truncated open "
+                  "boundary, so `outer_boundary_far_enough` does not describe this model. The template says so in its "
+                  "metadata (`health_not_applicable`); the health check, the Studio and the gallery pass it on, and the "
+                  "rule is listed as not applicable with that reason (10.4 % of max B at the boundary, a FAIL "
+                  "without it)."),
         "prompt": "Sweep the round_wire template from 1 Hz to 10 kHz and compare R(f) with the Bessel solution; does "
                   "the input power match the losses?",
         "snippet_exp": 'from femm_agent.experiments_core import Ops\n'

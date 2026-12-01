@@ -105,7 +105,7 @@ Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headle
 | open-circuit psi2 / psi1 / (N2 / N1) - 1 | -0.0156 % |
 | leakage inductance 2W / I1^2 / window formula | 0.1202 / 0.1173 mH = 1.025 |
 
-**Limits of this model.** With a library steel the secant mutual inductances are not reciprocal at equal test current (M12 / M21 = 0.69 at 0.1 A on the M-19 shell core): one current in either winding is not the same ampere-turns. Use `core='linear:2000'` for the inductance matrix.
+**Limits of this model.** With a library steel the secant mutual inductances are not reciprocal at equal test current (M12 / M21 = 0.69 at 0.1 A on the M-19 shell core): one current in either winding is not the same ampere-turns (M12(0.1 A) = M21(0.05 A): reciprocal at equal ampere-turns). The inductance experiment therefore reports `mutual_reciprocity` as informational for a nonlinear core, a hard check only for a linear one. Use `core='linear:2000'` for a reciprocal matrix.
 
 ## Use it
 
