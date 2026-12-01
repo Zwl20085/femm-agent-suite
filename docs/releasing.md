@@ -49,15 +49,15 @@ project; nothing else has to be configured.
 
 1. Merge the release into `main` (the PyPI page loads its images from
    `raw.githubusercontent.com/Zwl20085/femm-agent-suite/main/...`, so they must be on `main`).
-2. The version is in three places that `tests/test_versions.py` keeps equal: `pyproject.toml`,
-   `src/femm_agent/__init__.py` and `.claude-plugin/plugin.json`; the top `CHANGELOG.md` heading is
-   `## X.Y.Z (YYYY-MM-DD)`.
+2. The version is in `pyproject.toml`, `src/femm_agent/__init__.py`, `.claude-plugin/plugin.json`
+   (kept equal by `tests/test_versions.py`) and twice in `server.json` (`tests/test_packaging.py`);
+   the top `CHANGELOG.md` heading is `## X.Y.Z (YYYY-MM-DD)`.
 3. Optional dry run: Actions > release > Run workflow on `main`. Check
    <https://test.pypi.org/project/femm-studio/> and, in a fresh virtual environment,
    `pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ femm-studio`
    (the dependencies `mcp` and `numpy` come from the real index), then
    `python -m femm_agent --version` and `python -m femm_agent --doctor` (`femm-mcp` takes no flags:
-   it starts the stdio server).
+   it starts the stdio server, as does `femm-studio --mcp`).
 4. Create a GitHub release with a **new tag `vX.Y.Z`** on `main` (Releases > Draft a new release),
    paste the CHANGELOG section as notes, and **Publish release**. The workflow runs; approve the
    `pypi` deployment if you set a reviewer. A tag that does not match the pyproject version fails
@@ -82,26 +82,39 @@ GitHub URLs at build time (the `hatch-fancy-pypi-readme` substitutions in `pypro
 `femm_agent` package, `data/` (as `femm_agent/data`), the skills (`femm_agent/skills`) and
 `docs/femm5-facts.md`; the sdist is an allowlist without `video/`, the MP4 and the GIFs.
 
-## MCP registry (not done yet, unverified)
+## MCP registry (prepared, not yet run)
 
 The official registry (<https://registry.modelcontextprotocol.io>, in preview) lists servers whose
-package is on PyPI. Per its docs
+package is on PyPI; it stores metadata only. Per its docs
 (<https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/package-types.mdx>,
-<https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx>):
+<https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx>,
+<https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/server-json/generic-server-json.md>):
 
 - ownership of a PyPI package is proven by the string `mcp-name: <server name>` in the package
-  README; README.md line 1 already carries `<!-- mcp-name: io.github.Zwl20085/femm-agent-suite -->`
-  and it survives into the PyPI description;
+  README; README.md line 1 carries `<!-- mcp-name: io.github.Zwl20085/femm-agent-suite -->`, and it
+  survives into the PyPI description;
 - with GitHub login the server name must start with `io.github.Zwl20085/`;
-- a `server.json` (schema `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`)
-  names the package with `"registryType": "pypi"`, `"identifier": "femm-studio"`, its `version` and
-  `"transport": {"type": "stdio"}`, optionally `"runtimeHint": "uvx"` and `packageArguments`;
-- it is published with `mcp-publisher init`, `mcp-publisher login github`, `mcp-publisher publish`
-  after the PyPI upload.
+- a client starts a PyPI server as `uvx <identifier>` followed by the `packageArguments`.
 
-**Blocker:** a registry client starts a PyPI server as `uvx <identifier>` plus `packageArguments`,
-and the executable named after the distribution, `femm-studio`, is the web GUI, not the MCP server
-(`femm-mcp`). The documented schema shows no field to choose another entry point. So no
-`server.json` is shipped until `femm-studio` can start the MCP server (for example a
-`femm-studio --mcp` flag passed as a package argument); that is a code change outside this release
-step. None of the registry steps above has been run.
+`server.json` at the repository root describes the server: name
+`io.github.Zwl20085/femm-agent-suite`, package `femm-studio` from PyPI, `runtimeHint` `uvx`,
+transport stdio, package argument `--mcp`, optional `FEMM_DIR`. A client therefore runs
+`uvx femm-studio --mcp`, and `femm-studio --mcp` runs only the MCP stdio server (the same as
+`femm-mcp`: no web server, no browser, nothing on stdout before the handshake). `server.json`
+validates against the published schema
+(`https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`, draft-07), and
+`tests/test_packaging.py` keeps its name, versions and package argument consistent with the package.
+
+Steps, **after** the version is on PyPI (none of them has been run yet):
+
+1. Install the publisher CLI (`brew install mcp-publisher`, or a binary from the registry's GitHub
+   releases).
+2. In the repository root, check `server.json`: both `version` fields equal the PyPI version.
+3. `mcp-publisher login github` (device login in the browser, as `Zwl20085`).
+4. `mcp-publisher publish`.
+5. Verify:
+   `curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Zwl20085/femm-agent-suite"`.
+
+For every later release, bump both `version` fields in `server.json` with the others and publish
+again after the PyPI upload. The registry docs also describe publishing from GitHub Actions
+(`docs/modelcontextprotocol-io/github-actions` in the registry repository); that is not set up here.

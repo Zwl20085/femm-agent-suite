@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Zwl20085/femm-agent-suite",
+  "title": "FEMM Agent Suite",
+  "description": "Drive FEMM 5 2D finite element analysis: parametric models, experiments and physics checks",
+  "version": "0.3.0",
+  "websiteUrl": "https://github.com/Zwl20085/femm-agent-suite",
+  "repository": {
+    "url": "https://github.com/Zwl20085/femm-agent-suite",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "femm-studio",
+      "version": "0.3.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "--mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "FEMM_DIR",
+          "description": "FEMM 5 bin folder holding femm_headless (auto-detected from the default install locations when unset)",
+          "isRequired": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

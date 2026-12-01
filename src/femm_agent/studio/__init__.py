@@ -26,14 +26,26 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--work-dir", default=None,
                     help="folder for job outputs (default $FEMM_AGENT_WORK/studio or ~/femm-agent-work/studio)")
     ap.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    ap.add_argument("--mcp", action="store_true",
+                    help="run the MCP stdio server instead (the same as femm-mcp; for `uvx femm-studio --mcp`)")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "--mcp" in argv:
+        # MCP stdio server only: no web server, no browser, nothing on stdout before the handshake.
+        if argv != ["--mcp"]:
+            _parser().error("--mcp runs the MCP server and takes no other options")
+        from ..server import main as server_main
+
+        server_main()
+        return 0
+
     from .app import Studio
     from .server import make_server
 
-    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    args = _parser().parse_args(argv)
     work = Path(args.work_dir) if args.work_dir else Path(
         os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work")) / "studio"
     studio = Studio(work)

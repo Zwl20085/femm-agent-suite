@@ -104,7 +104,7 @@ packages = ["src/femm_agent"]
 [tool.hatch.build.targets.sdist]
 only-include = [
   "src", "data", "tests", "examples", "scripts", "docs",
-  "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE",
+  "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "server.json",
 ]
 exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__"]
 

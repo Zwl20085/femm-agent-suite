@@ -281,15 +281,15 @@ newer), Python 3.10 or newer; for agents, Claude Code or any MCP client. FEMM it
 ```bash
 pip install femm-studio                  # or "femm-studio[plots]" for matplotlib plots
 femm-studio                              # FEMM Studio, the local web page
-claude mcp add femm -- femm-mcp          # register the MCP server "femm" with Claude Code
+claude mcp add femm -- femm-mcp          # register the MCP server "femm" with Claude Code (= femm-studio --mcp)
 claude mcp add femm -e FEMM_DIR=/path/to/femm-qt/bin -- femm-mcp   # FEMM not in a default location
 ```
 
 If you installed into a virtual environment, give `claude mcp add` the full path of its `femm-mcp`
 (`.venv\Scripts\femm-mcp.exe`, `.venv/bin/femm-mcp`). With [uv](https://docs.astral.sh/uv/guides/tools/)
 nothing needs installing first: `uvx femm-studio` runs FEMM Studio, and
-`claude mcp add femm -- uvx --from femm-studio femm-mcp` registers the server (uvx runs the command
-named after the package unless `--from` names the package).
+`claude mcp add femm -- uvx femm-studio --mcp` registers the server (`femm-studio --mcp` runs the same
+MCP stdio server as `femm-mcp`; `uvx --from femm-studio femm-mcp` works too).
 
 **From a clone** (development, or the 11 skills installed into `~/.claude/skills`):
 

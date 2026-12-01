@@ -99,7 +99,11 @@ session sends is in `FemmLink.journal` (refused ones prefixed `#! `); `femm_jour
 
 - **Transport.** FEMM 5's bindings all speak one protocol: TCP to `127.0.0.1:48015` (default),
   one request line = one MicroPython expression evaluated inside FEMM, one reply line =
-  `error:<msg>` or tab-separated values; backslashes must be doubled. `femm_agent.ipc.FemmLink`
+  `error:<msg>` or tab-separated values. The engine evaluates the line as MicroPython source and
+  does no unescaping of its own; `FemmLink.raw` (like pyFEMM) doubles every backslash, so a typed
+  backslash arrives literally and no escape sequence can be expressed. `ipc.encode_str` therefore
+  turns `\` into `/` and refuses strings containing `"` or control characters (docs/femm5-facts.md,
+  "Request line escaping"). `femm_agent.ipc.FemmLink`
   implements it directly (no pyFEMM import needed). `femm_headlessw.exe --port N` (Windows,
   no console) / `femm_headless --port N` is spawned per session; several instances run on
   different ports. The engine exits when it receives `quit()`.
