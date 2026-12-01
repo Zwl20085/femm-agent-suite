@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Install femm-agent-suite for Claude Code on Windows: venv + package, MCP registration, skills.
+  Install FEMM Agent Suite from this clone for Claude Code on Windows: venv + editable package
+  (distribution femm-studio), MCP registration, skills. Without a clone: pip install femm-studio.
 .EXAMPLE
   .\scripts\install.ps1                          # user-wide MCP server "femm" + skills
   .\scripts\install.ps1 -FemmDir "D:\femm-qt\bin"
@@ -16,6 +17,9 @@ Push-Location $repo
 try {
   if (-not (Test-Path ".venv")) { python -m venv .venv }
   & .\.venv\Scripts\python.exe -m pip install --quiet --upgrade pip
+  # before 0.3.0 the distribution was called femm-agent-suite; drop it so one copy provides femm_agent
+  $old = & .\.venv\Scripts\python.exe -c "import importlib.metadata as m; print(any((d.metadata['Name'] or '').lower() == 'femm-agent-suite' for d in m.distributions()))"
+  if ($old -eq "True") { & .\.venv\Scripts\python.exe -m pip uninstall --quiet --yes femm-agent-suite }
   & .\.venv\Scripts\python.exe -m pip install --quiet -e ".[plots]"
   $py = (Resolve-Path ".venv\Scripts\python.exe").Path
 

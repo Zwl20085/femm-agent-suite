@@ -387,7 +387,7 @@ def snippet(template: str, params: dict, chosen: list[tuple[str, dict]], meta: d
             job_id: str) -> str:
     """Python that reproduces a Studio job with the package API (build, solve, health, experiments)."""
     plist = ",\n".join(f"        {k!r}: {_py(v)}" for k, v in params.items())
-    lines = [f'"""Reproduces FEMM Studio job {job_id} with the Python API (femm-agent-suite {version})."""',
+    lines = [f'"""Reproduces FEMM Studio job {job_id} with the Python API (femm-studio {version}, pip install femm-studio)."""',
              "from pathlib import Path", "",
              "from femm_agent import animation, diagnostics, experiments, experiments_induction, ipc, templates", "",
              'out = Path("femm-studio-run").resolve()     # any folder', "out.mkdir(exist_ok=True)",

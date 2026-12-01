@@ -10,6 +10,7 @@ call, from Python, from a local web page or by asking an AI agent, with a physic
 every number.**
 
 [![tests](https://github.com/Zwl20085/femm-agent-suite/actions/workflows/tests.yml/badge.svg)](https://github.com/Zwl20085/femm-agent-suite/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/femm-studio?label=PyPI%20femm-studio)](https://pypi.org/project/femm-studio/)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![FEMM](https://img.shields.io/badge/FEMM-5.0-0b6e99)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
@@ -42,8 +43,8 @@ update, run the solve and experiments, and read the results with a PASS / CHECK 
 number.
 
 ```powershell
-pip install -e .                      # in a clone, after installing FEMM 5
-python -m femm_agent --studio         # or: femm-studio   (opens http://127.0.0.1:8765)
+pip install femm-studio               # after installing FEMM 5
+femm-studio                           # or: python -m femm_agent --studio   (opens http://127.0.0.1:8765)
 ```
 
 <div align="center">
@@ -70,9 +71,12 @@ Full scripts: [`examples/`](examples/README.md) (one per template family) and a 
 skills let Claude Code, or any MCP client, build, solve, sweep and verify models.
 
 ```powershell
-git clone https://github.com/Zwl20085/femm-agent-suite; cd femm-agent-suite
-.\scripts\install.ps1        # venv, MCP server "femm", the 11 skills   (macOS / Linux: ./scripts/install.sh)
+pip install femm-studio
+claude mcp add femm -- femm-mcp      # MCP server "femm" for Claude Code (any MCP client: see Install)
 ```
+
+The skills ship in the package and any client reads them with `femm_guide`; to install them as Claude
+Code skills use the plugin or the clone installer ([Install](#install)).
 
 > *Build the ipm template with V magnets, compute Ld and Lq at id = -5 A, iq = 5 A, run the
 > torque-angle curve at 10 A and check the mean torque against the dq formula.*
@@ -272,21 +276,34 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
 **Requirements:** [FEMM 5.0](https://www.femm.info/doku/doku.php?id=download5) (build 06Oct2026 or
 newer), Python 3.10 or newer; for agents, Claude Code or any MCP client. FEMM itself is not bundled.
 
-**Windows**
+**From PyPI** (the distribution is `femm-studio`; you import `femm_agent`):
+
+```bash
+pip install femm-studio                  # or "femm-studio[plots]" for matplotlib plots
+femm-studio                              # FEMM Studio, the local web page
+claude mcp add femm -- femm-mcp          # register the MCP server "femm" with Claude Code (= femm-studio --mcp)
+claude mcp add femm -e FEMM_DIR=/path/to/femm-qt/bin -- femm-mcp   # FEMM not in a default location
+```
+
+If you installed into a virtual environment, give `claude mcp add` the full path of its `femm-mcp`
+(`.venv\Scripts\femm-mcp.exe`, `.venv/bin/femm-mcp`). With [uv](https://docs.astral.sh/uv/guides/tools/)
+nothing needs installing first: `uvx femm-studio` runs FEMM Studio, and
+`claude mcp add femm -- uvx femm-studio --mcp` registers the server (`femm-studio --mcp` runs the same
+MCP stdio server as `femm-mcp`; `uvx --from femm-studio femm-mcp` works too).
+
+**From a clone** (development, or the 11 skills installed into `~/.claude/skills`):
 
 ```powershell
 git clone https://github.com/Zwl20085/femm-agent-suite
 cd femm-agent-suite
-.\scripts\install.ps1                       # venv + package, MCP server "femm", the 11 skills
+.\scripts\install.ps1                       # venv + editable package, MCP server "femm", the 11 skills
 .\scripts\install.ps1 -FemmDir "D:\femm-qt\bin"   # if FEMM is not in a default location
 ```
-
-**macOS / Linux**
 
 ```bash
 git clone https://github.com/Zwl20085/femm-agent-suite
 cd femm-agent-suite
-./scripts/install.sh                        # same steps
+./scripts/install.sh                        # macOS / Linux: same steps
 FEMM_DIR=~/.local/opt/femm-qt/bin ./scripts/install.sh
 ```
 
@@ -306,7 +323,7 @@ materials, units, bulk getters and circuits.
 ```
 
 **Manual registration** with any Python 3.10+ that has the package installed
-(`pip install -e .` in the clone):
+(`pip install femm-studio`, or `pip install -e .` in a clone):
 
 ```bash
 claude mcp add femm -- <python> -m femm_agent
