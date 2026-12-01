@@ -62,6 +62,19 @@ def test_f4_round_wire_annulus(link):
     templates.validate("round_wire", {"boundary_radius": 5.05})
 
 
+@pytest.mark.parametrize("bar_type", ["semi-closed", "closed"])
+def test_f4_induction_bridge(link, bar_type, monkeypatch):
+    # found by the audit: bridge 0.02 mm validated and failed to mesh; 0.05 mm meshes; validation asks for 0.2 mm
+    from femm_agent import templates_induction
+
+    with monkeypatch.context() as m:
+        m.setattr(templates_induction, "MIN_FEATURE", 0.0)          # the builder re-checks; measure FEMM itself
+        assert _solve(link, "induction", {"bar_type": bar_type, "bridge": 0.02, "slip": 0.0}) is False
+        assert _solve(link, "induction", {"bar_type": bar_type, "bridge": 0.05, "slip": 0.0}) is True
+    with pytest.raises(templates.TemplateInputError):
+        templates.validate("induction", {"bar_type": bar_type, "bridge": 0.1})
+
+
 @pytest.mark.parametrize("name", ["inductor_ei", "transformer"])
 def test_f5_documented_inductance_call_works(tools, name):
     meta = tools.ok("femm_template_build", name=name)

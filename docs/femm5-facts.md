@@ -713,7 +713,14 @@ otor_method='rotate'), whose cogging at the
   The farthest drawn point or label from the boundary centre (`templates_devices.*_abc_extent`) is
   the threshold exactly: 0.99 x fails and 1.01 x solves for ccore, inductor_ei (centre and all
   gaps), transformer (shell and core) and solenoid; validation asks for 1.1 x. round_wire's air
-  annulus: 0.02 % of the wire radius fails to mesh, 0.1 % meshes (validation asks for 1 %).
+  annulus: 0.02 % of the wire radius fails to mesh, 0.1 % meshes (validation asks for 1 %). The
+  induction rotor bridge (closed and semi-closed bars): 0.02 mm fails to mesh, 0.05 mm meshes
+  (validation asks for 0.2 mm, the smallest web the templates draw).
+- **Valid but slow** (same audit, defaults otherwise): a 0.02 mm air gap gives 148k elements and a
+  6 s solve on spm, 100k / 209 s on induction (AC), 892k / 336 s on spm_outer, and the ipm solve
+  did not finish within 300 s; spm with `stator_or` 1000 mm meshes 1.18M elements (42 s); spm_outer
+  with 1000 poles 835k (47 s). These validate on purpose (no measured failure); the mesh sizes are
+  parameters.
 
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 

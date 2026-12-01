@@ -409,3 +409,16 @@ def test_f10c_idle_connections_are_closed(tmp_path, monkeypatch):
         srv.shutdown()
         srv.server_close()
         st.shutdown()
+
+
+# ----------------------------------------------------------------------------- finding 4: the live audit's mesh failures
+
+
+def test_f4_audit_thin_features_are_refused():
+    # each validated before the fix and failed to mesh ("a region has no material assigned"), measured live
+    for name, params in (("round_wire", {"boundary_radius": 5.001}), ("induction", {"bridge": 0.02}),
+                         ("induction", {"bridge": 0.02, "bar_type": "closed"})):
+        with pytest.raises(templates.TemplateInputError):
+            templates.validate(name, params)
+    templates.validate("round_wire", {"boundary_radius": 5.05})
+    templates.validate("induction", {"bridge": 0.2})
