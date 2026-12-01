@@ -816,9 +816,14 @@
     const et = $("#estimates tbody");
     et.textContent = "";
     for (const e of res.estimates || []) {
-      et.append(el("tr", { title: e.notes || "" }, el("td", {}, e.label, el("span", { class: "src", text: e.key })),
+      const info = e.verdict === "INFO";
+      const vcell = info ? el("span", { class: "badge NA", title: "no tolerance stated by the template: informational, not graded",
+        text: "INFO" }) : badge(e.verdict);
+      et.append(el("tr", { title: (info ? "No tolerance stated: informational. " : "") + (e.notes || "") },
+        el("td", {}, e.label, el("span", { class: "src", text: e.key + (info && typeof e.ratio === "number" ? ` · FEM / estimate ${fmt(e.ratio)}` : "") })),
         el("td", { class: "num", text: fmt(e.analytic) + " " + e.unit }), el("td", { class: "num", text: fmt(e.fem) }),
-        el("td", { class: "num", text: e.diff_pct.toFixed(1) + " %" }), el("td", { class: "num", text: e.tolerance_pct + " %" }), el("td", {}, badge(e.verdict))));
+        el("td", { class: "num", text: typeof e.diff_pct === "number" ? e.diff_pct.toFixed(1) + " %" : "n/a" }),
+        el("td", { class: "num", text: typeof e.tolerance_pct === "number" ? e.tolerance_pct + " %" : "none stated" }), el("td", {}, vcell)));
     }
     $("#estimates-block").hidden = !(res.estimates || []).length;
     const du = $("#doubts");

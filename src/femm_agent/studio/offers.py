@@ -374,7 +374,7 @@ def snippet(template: str, params: dict, chosen: list[tuple[str, dict]], meta: d
              "link = ipc.launch(port=ipc.pick_free_port())", "try:",
              f"    meta = templates.build(link, {template!r}, model, **{{", plist, "    })",
              '    link.call("mi_analyze", 1)', '    link.call("mi_loadsolution")',
-             "    health = diagnostics.run(link, model)",
+             "    health = diagnostics.run(link, model, not_applicable=meta.get('health_not_applicable'))",
              '    print("health", health["summary"]["verdict"])',
              '    experiments.field_snapshot(link, out / "field_B.png")']
     for oid, opts in chosen:
@@ -457,10 +457,10 @@ def _first_row(res: dict, column: str) -> float | None:
     return None
 
 
-# estimate key -> (offer, how to get the FEM value, default tolerance %, label, unit). Default tolerances are
-# estimate_meta's expected_fea_tolerance_pct of the formula behind the key (spm_flux_linkage_fundamental 20,
-# ccore_inductance 60, ccore_gap_b 2), the EMF inherits the flux linkage's, the C-core force the 15 % of its
-# validated live test; meta['estimate']['tolerance'][key] (a fraction) overrides them.
+# estimate key -> (offer, how to get the FEM value, unused, label, unit). Only meta['estimate']['tolerance'][key]
+# (a fraction stated by the template for that estimate) grades a row PASS / CHECK / FAIL; without it the row is
+# informational (verdict "INFO": FEM, estimate, ratio), since a tolerance borrowed from another formula would
+# grade the wrong thing.
 ESTIMATE_LINKS: dict[str, tuple[str, Callable[[dict, dict, str], float | None], float, str, str]] = {
     "psi_pm_peak_Wb": ("back_emf", lambda r, o, c: _dig((r.get("full_machine") or {}).get("summary") or {},
                                                           f"psi_fundamental_Wb.{c}")
@@ -492,8 +492,9 @@ def _row_at(res: dict, key_col: str, key: float, column: str) -> float | None:
 def estimate_rows(meta: dict, results: dict[str, dict], options: dict[str, dict],
                   probe: dict | None = None) -> list[dict[str, Any]]:
     """Analytic estimate vs FEM for every estimate in ``meta['estimate']`` that a run experiment (or
-    the gap probe of the solve stage) measures, with the tolerance (``meta.estimate.tolerance`` when
-    given, else the default) and the PASS / CHECK / FAIL verdict of estimate_meta.verdict."""
+    the gap probe of the solve stage) measures. With a tolerance stated in ``meta.estimate.tolerance``
+    the row gets the PASS / CHECK / FAIL verdict of estimate_meta.verdict; without one it is
+    informational (verdict "INFO", ``tolerance_pct`` None, FEM / estimate ``ratio``), never graded."""
     from .. import estimate_meta
 
     est = meta.get("estimate") or {}
@@ -510,15 +511,23 @@ def estimate_rows(meta: dict, results: dict[str, dict], options: dict[str, dict]
             pending.append((key, fem, tol, label, unit, oid))
     if probe and "gap_B_T" in est and probe.get("B_T") is not None:
         pending.append(("gap_B_T", probe["B_T"], 2.0, "gap flux density at the probe point", "T", "solve"))
-    for key, fem, tol, label, unit, oid in pending:
+    for key, fem, _tol, label, unit, oid in pending:
         ref = est.get(key)
         if not isinstance(ref, (int, float)) or fem is None:
             continue
-        tol_pct = 100.0 * float(tol_map[key]) if key in tol_map else tol
-        v = estimate_meta.verdict(fem, float(ref), tol_pct)
-        out.append({"key": key, "label": label, "unit": unit, "analytic": float(ref), "fem": float(fem),
-                    "diff_pct": v["diff_pct"], "tolerance_pct": tol_pct, "verdict": v["verdict"],
-                    "message": v.get("message"), "source": oid, "notes": est.get("notes")})
+        row = {"key": key, "label": label, "unit": unit, "analytic": float(ref), "fem": float(fem),
+               "ratio": float(fem) / float(ref) if ref else None, "source": oid, "notes": est.get("notes")}
+        if isinstance(tol_map.get(key), (int, float)):
+            tol_pct = 100.0 * float(tol_map[key])
+            v = estimate_meta.verdict(fem, float(ref), tol_pct)
+            row.update({"diff_pct": v["diff_pct"], "tolerance_pct": tol_pct, "verdict": v["verdict"],
+                        "message": v.get("message")})
+        else:
+            # a tolerance borrowed from another formula must not grade this one: informational only
+            diff = 100.0 * (float(fem) - float(ref)) / abs(float(ref)) if ref else None
+            row.update({"diff_pct": abs(diff) if diff is not None else None, "tolerance_pct": None,
+                        "verdict": "INFO", "message": "no tolerance stated by the template: informational, not graded"})
+        out.append(row)
     return out
 
 

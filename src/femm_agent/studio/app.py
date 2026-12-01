@@ -485,7 +485,7 @@ class Studio:
                     res["errors"]["probe"] = f"{type(e).__name__}: {e}"
             res["probe"] = probe
             stage("health", "health check")
-            hc = diagnostics.run(job.link, model)
+            hc = diagnostics.run(job.link, model, not_applicable=meta.get("health_not_applicable"))
             res["health"] = {"checks": [{**c, "verdict": _rule_verdict(c)} for c in hc["checks"]],
                              "summary": hc["summary"], "facts": hc["facts"]}
             job.emit({"type": "health", "verdict": hc["summary"]["verdict"], "summary": hc["summary"]})
@@ -552,7 +552,7 @@ class Studio:
         res["verdict"] = (res.get("health") or {}).get("summary", {}).get("verdict", "CHECK")
         res["verdicts"] = {"model": res["verdict"], **{k: v["verdict"] for k, v in exps.items()},
                            **({"estimates": health.verdict([{"ok": e["verdict"] == "PASS" or
-                                                             (None if e["verdict"] == "CHECK" else False)}
+                                                             (None if e["verdict"] in ("CHECK", "INFO") else False)}
                                                             for e in res["estimates"]])} if res["estimates"] else {})}
         res["snippet"] = offers.snippet(job.template, job.params, job.chosen, res.get("meta") or job.meta_hint,
                                         __version__, job.id)
