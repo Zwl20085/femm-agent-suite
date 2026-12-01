@@ -84,9 +84,10 @@ Experiments
   still computed and listed, with `ok: null` and the reason (unknown names are an input error).
   Templates return it as `health_not_applicable`; round_wire's A = 0 circle is its return
   conductor, so its `outer_boundary_far_enough` (10.4 %, FAIL before) is not applicable there.
-- `mutual_reciprocity` of the inductance matrix is informational for a nonlinear or PM model (secant
-  mutuals at one test current per winding are not the same ampere-turns; M12(0.1 A) = M21(0.05 A)
-  on the M-19 transformer) and stays a hard 3 % check for linear models.
+- `mutual_reciprocity` of the inductance matrix is informational for a model with nonlinear B-H
+  data (secant mutuals at one test current per winding are not the same ampere-turns;
+  M12(0.1 A) = M21(0.05 A) on the M-19 transformer) and stays a hard 3 % check for linear models,
+  with or without magnets.
 
 Animation
 
@@ -108,7 +109,7 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
   current (inductor), inductance matrix (transformer, inductor, actuators).
 - "Parameters used" next to the results (changed-from-default values highlighted, experiment
   options listed) and "Load these parameters into the form".
-- Cogging steps are at least 13, with the reason in the field hint.
+- Cogging steps are at least 13 per cogging period, with the reason in the field hint.
 - Analytic estimates are graded PASS / CHECK / FAIL only against a tolerance the template states
   for that estimate; otherwise FEM, estimate and their ratio are shown as informational ("no
   tolerance stated"). The solenoid states 12 % for its gap flux density (force goes as B^2, force
@@ -116,8 +117,52 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
 - A job reopened from the queue draws its curve from the chart spec stored with the job, not from
   the template currently in the form.
 
+Security
+
+- String arguments could leave their string literal and run as code inside FEMM. This flaw
+  predates 0.3.0 (it is in `ipc.encode_arg` since 0.1.0) and reached every string argument of every
+  tool; in 0.3.0 it also reached `femm_template_build` and the Studio's `/api/preview` and
+  `/api/jobs` (for a holder of the token). The engine evaluates a request line as MicroPython
+  source and the client doubles every backslash, so `encode_arg`'s `\"` arrived as `\\"` and the
+  quote closed the literal (`mi_getmaterial('x",str(1/0))#')` answered "divide by zero"; a material
+  name passed to a template wrote a file; measured, `docs/femm5-facts.md` "Request line escaping").
+  `ipc.encode_str` now refuses `"` and control characters with an input error (`ipc.ArgumentError`,
+  hint) instead of escaping them (no escape survives the doubling) and turns `\` into `/`; numbers
+  are sent through `int`/`float`'s own repr; NaN and infinities are refused. Template name
+  parameters (materials) are allow-listed in `templates.validate` (printable, no quotes or
+  backslashes, at most 100 characters), so the Studio refuses them before FEMM. The parametric
+  runner's `exec(open(...))` path is encoded the same way. `femm_eval`, `femm_run_script`,
+  `femm_run_lua` and `femm_call` still run code by design; the Studio has no path to them.
+- Studio: the browser is opened through a user-only launcher file, so the token is not on a
+  command line other local users can read; on Windows the port is bound with `SO_EXCLUSIVEADDRUSE`;
+  every connection has a 30 s socket timeout (idle connections no longer pin a thread).
+
 Fixes
 
+- Every count parameter of a template has a maximum (slots, poles, rotor bars, coil span, sector:
+  1000; turns: 1e6): `validate("ipm", {"slots": 3e6})` took 16 s and the Studio validates on every
+  keystroke. The machine checks run the geometry before the star-of-slots winding.
+- `abc_radius` is checked against what the builder draws for inductor_ei, transformer and solenoid
+  as well as ccore: `abc_radius = 5` validated and then failed at the solve with "a region has no
+  material assigned". The computed extent is the measured meshing threshold (0.99 x fails, 1.01 x
+  solves, all five layouts); validation asks for 1.1 x. A live audit of extreme-but-valid values
+  (72 parameter sets over the ten templates, 65 of them valid) found two more models that validated and failed to
+  mesh: round_wire now refuses an air annulus thinner than 1 % of the wire radius (0.02 % failed,
+  0.1 % meshed) and induction a rotor bridge thinner than 0.2 mm (0.02 mm failed, 0.05 mm meshed).
+- `experiments.sweep_mean` sorts the (angle, value) pairs and averages repeated angles:
+  `sweep_mean([0, 20, 10], [1, 2, 3])` returned 0.5 instead of 2.25.
+- `inductance_test` metadata (inductor_ei, transformer) holds exactly the keyword arguments of
+  `femm_experiment_inductance`; its note moved to `inductance_test_note` and the 2 T current to
+  `current_2T_centre_leg_A`, so the documented `femm_experiment_inductance(**inductance_test)` works.
+- `mutual_reciprocity` decides linearity from the B-H data alone: a PM model with linear iron gets
+  the hard 3 % check again (magnets add a constant flux the zero-current solve subtracts; measured
+  on the SPM with linear iron: asymmetry below 1e-6).
+- Studio: rotation animations are capped at 72 frames (the limit and the memory cost are in the
+  field hint; frames are stored as int32 / float32); the cogging minimum scales with the number of
+  periods (12 x periods + 1 steps); the preview cache's LRU update happens under a lock (a hit could
+  be evicted between lookup and `move_to_end`: HTTP 500); a cancel that arrives while the job's
+  engine is starting stops the job before the build; only the 20 most recent finished jobs stay in
+  memory (their folders stay on disk).
 - `energy_equals_coenergy` reported FAIL for W' < W in a nonlinear model, which is normal for steel
   below its maximum-permeability point (default inductor_ei and solenoid: W'/W = 0.984 / 0.980).
   It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
