@@ -122,7 +122,8 @@ try:
     meta = templates.build(link, "solenoid", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     r = experiments.force_vs_position(link, meta["motion"]["groups"], dy=0.2, steps=9,
                                      out_dir=out, restore_path=model)
     print("force at start", r["summary"]["force_at_start_N"], "N", r["health_summary"]["verdict"])

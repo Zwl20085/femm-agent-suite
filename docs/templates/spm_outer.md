@@ -142,7 +142,8 @@ try:
     meta = templates.build(link, "spm_outer", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     r = experiments.cogging(link, meta["rotate_groups"], slots=meta["slots"], poles=meta["poles"], steps=31,
                            method="age", gap_boundary=meta["air_gap_boundary"], gap_side="outer",
                            out_dir=out, restore_path=model)

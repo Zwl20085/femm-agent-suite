@@ -162,7 +162,8 @@ try:
     meta = templates.build(link, "ipm", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     r = experiments.torque_vs_angle(link, meta["rotate_groups"], start=0, stop=30, steps=13,
                                    drive={**meta["drive"], "id": 0.0, "iq": 10.0}, method="age",
                                    gap_boundary=meta["air_gap_boundary"], out_dir=out, restore_path=model)

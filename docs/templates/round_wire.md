@@ -94,7 +94,8 @@ try:
     meta = templates.build(link, "round_wire", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     from femm_agent.experiments_core import Ops
     c = Ops(link).circuit("wire")
     print("R at 50 Hz", (c["voltage"] / c["current"]).real, "ohm")

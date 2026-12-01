@@ -101,7 +101,8 @@ try:
     meta = templates.build(link, "coilgun", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     r = experiments.force_vs_position(link, [1], dy=0.1, steps=21, out_dir=out, restore_path=model)
     print(r["summary"], r["health_summary"]["verdict"])
 finally:

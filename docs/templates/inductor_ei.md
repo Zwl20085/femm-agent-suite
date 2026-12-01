@@ -120,7 +120,8 @@ try:
     meta = templates.build(link, "inductor_ei", model)     # defaults; pass name=value to change any parameter
     link.call("mi_analyze", 1)
     link.call("mi_loadsolution")
-    print("health", diagnostics.run(link, model)["summary"]["verdict"])
+    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))
+    print("health", hc["summary"]["verdict"])
     it = meta["inductance_test"]
     r = experiments.inductance(link, it["circuits"], currents=it["currents"], out_dir=out, restore_path=model)
     print(r["summary"]["L_secant_H"], r["health_summary"]["verdict"])

@@ -368,7 +368,8 @@ def snippet(name: str, page: dict, d: dict) -> str:
               "link = ipc.launch(port=ipc.pick_free_port())          # headless FEMM 5 engine", "try:",
               f'    meta = templates.build(link, "{name}", model)     # defaults; pass name=value to change any parameter',
               '    link.call("mi_analyze", 1)', '    link.call("mi_loadsolution")',
-              '    print("health", diagnostics.run(link, model)["summary"]["verdict"])']
+              '    hc = diagnostics.run(link, model, not_applicable=meta.get("health_not_applicable"))',
+              '    print("health", hc["summary"]["verdict"])']
     lines += ["    " + ln for ln in page["snippet_exp"].split("\n")]
     lines += ["finally:", "    link.close()                                       # the engine exits with it"]
     return "\n".join(lines)
