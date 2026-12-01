@@ -12,7 +12,7 @@ Bad input raises :class:`TemplateInputError` (a ``ValueError`` with ``tool_input
 
 Schema conventions: ``type`` is ``float``, ``int``, ``str``, ``choice`` or ``bool``; ``min`` / ``max``
 are inclusive unless ``exclusive_min`` is true; ``nullable`` parameters accept ``None`` (its meaning
-is in the description); ``unit`` is ``mm``, ``in``, ``deg``, ``A``, ``Hz``, ``1`` (dimensionless
+is in the description); ``unit`` is ``mm``, ``in``, ``deg``, ``A``, ``Hz``, ``MS/m``, ``1`` (dimensionless
 numbers and counts) or ``-`` (names, choices and flags). Lengths are in the template's problem
 ``units``.
 """
@@ -23,7 +23,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import benchmarks, estimate, templates_pm, winding
+from . import benchmarks, estimate, templates_devices, templates_induction, templates_pm, winding
 
 TYPES = ("float", "int", "str", "choice", "bool")
 GROUPS = ("geometry", "stator", "rotor", "magnets", "winding", "excitation", "materials", "domain", "mesh", "solver")
@@ -259,6 +259,42 @@ def _check_ipm(p: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _check_induction(p: dict) -> list[tuple[str, str]]:
+    out = _linear_or_library(p["steel"], "steel") + _winding_checks(p)
+    out += templates_induction.rotor_checks(rotor_or=p["rotor_or"], rotor_bars=p["rotor_bars"], bar_type=p["bar_type"],
+                                            bridge=p["bridge"], bar_w=p["bar_w"], bar_depth=p["bar_depth"],
+                                            bar_open=p["bar_open"])
+    out += templates_pm.stator_checks(p["slots"], p["rotor_or"] + p["gap"], p["slot_open"], p["tip_h"], p["slot_w"],
+                                      p["slot_depth"], p["stator_or"], False)
+    if p["rotor_bars"] == p["slots"]:
+        out.append((f"rotor_bars = slots = {p['slots']}: the rotor locks (cogging at standstill, cusps in the torque)",
+                    "Use a rotor bar count different from the slot count (e.g. 36 slots / 28 bars)."))
+    return out
+
+
+def _check_inductor_ei(p: dict) -> list[tuple[str, str]]:
+    out = _linear_or_library(p["core"], "core")
+    out += templates_devices.inductor_ei_checks(**{k: p[k] for k in (
+        "center_w", "outer_w", "window_w", "window_h", "yoke", "i_h", "gap", "gap_location", "coil_clearance")})
+    return out
+
+
+def _check_transformer(p: dict) -> list[tuple[str, str]]:
+    out = _linear_or_library(p["core"], "core")
+    out += templates_devices.transformer_checks(**{k: p[k] for k in (
+        "core_type", "leg_w", "outer_w", "window_w", "window_h", "leg_clearance", "primary_build", "duct",
+        "secondary_build", "winding_h")})
+    return out
+
+
+def _check_solenoid(p: dict) -> list[tuple[str, str]]:
+    out = _linear_or_library(p["steel"], "steel")
+    out += templates_devices.solenoid_checks(**{k: p[k] for k in (
+        "frame_or", "frame_h", "shell_t", "plate_t", "hole_r", "plunger_r", "plunger_len", "stop_len", "gap",
+        "coil_ri", "coil_clearance")})
+    return out
+
+
 def _check_spm_outer(p: dict) -> list[tuple[str, str]]:
     out = _material_ok(p["steel"], "steel") + _material_ok(p["magnet"], "magnet") + _winding_checks(p)
     out += templates_pm.spm_outer_checks(stator_ir=p["stator_ir"], stator_or=p["stator_or"], gap=p["gap"],
@@ -461,6 +497,169 @@ _register(Template(
     ),
     builder=templates_pm.build_spm_outer, check=_check_spm_outer, aliases=POLES_ALIAS,
     returns=_MACHINE_RETURNS + "; magnet_arc"))
+
+_register(Template(
+    name="induction", family="induction-machine", title="Three-phase squirrel-cage induction motor (inner rotor)",
+    description=("Planar three-phase squirrel-cage induction motor: the PM templates' parallel-slot stator with a "
+                 "star-of-slots winding, a cage rotor of closed or semi-closed bars. Time-harmonic at the slip "
+                 "frequency with the rotor at standstill (rotor frame); each bar is a solid conductor in no circuit, "
+                 "i.e. shorted by ideal end rings (end_ring_factor lumps an end-ring resistance into the bars), skew "
+                 "and end leakage neglected. Current-fed: balanced peak phasors in circuits A, B, C. "
+                 "femm_experiment_torque_vs_slip sweeps the slip."),
+    units="millimeters",
+    params=(
+        _slots(36), _poles(4),
+        Param("layers", "int", "1", 2, "winding layers: 1 (single) or 2 (double, coil sides side by side)", "winding",
+              min=1, max=2),
+        _WINDING[1],
+        Param("rotor_bars", "int", "1", 28, "number of rotor bars (must differ from slots)", "rotor", min=4),
+        Param("bar_type", "choice", "-", "semi-closed", "rotor slots: 'closed' (an iron bridge of thickness `bridge` "
+                                                         "over each bar) or 'semi-closed' (an air opening of width "
+                                                         "`bar_open` through it)", "rotor",
+              choices=("closed", "semi-closed")),
+        _len("rotor_or", 44.5, "rotor outer radius", "rotor"),
+        _len("gap", 0.5, "mechanical air gap", "rotor"),
+        _len("stator_or", 75.0, "stator outer radius", "stator"),
+        *_stator_common(2.0, 1.0, 4.0, 14.0),
+        _len("bar_w", 3.5, "rotor bar width (parallel-sided bars)", "rotor"),
+        _len("bar_depth", 9.0, "radial depth of a rotor bar", "rotor"),
+        _len("bridge", 0.5, "iron bridge (closed) or opening depth (semi-closed) between bar top and rotor surface",
+             "rotor"),
+        _len("bar_open", 1.0, "width of the bar opening at the rotor surface (semi-closed only)", "rotor"),
+        _len("depth", 80.0, "stack length (out of plane)", "geometry"),
+        Param("turns_per_slot", "int", "1", 30, "turns per slot (all coil sides; a double layer gets half per layer)",
+              "winding", min=1),
+        Param("bar_conductivity", "float", "MS/m", 34.45, "bar conductivity (34.45 = FEMM's 'Aluminum, 1100'; "
+                                                          "copper 58)", "materials", min=0.0, exclusive_min=True),
+        Param("end_ring_factor", "float", "1", 0.0, "referred end-ring resistance / bar resistance, lumped into the "
+                                                    "bars as conductivity / (1 + factor); 0 = ideal end rings",
+              "rotor", min=0.0),
+        Param("frequency", "float", "Hz", 50.0, "supply frequency", "excitation", min=0.0, exclusive_min=True),
+        Param("slip", "float", "1", 0.05, "slip s; the model is solved at the slip frequency s x frequency (0 builds a "
+                                          "magnetostatic problem)", "excitation", min=0.0),
+        Param("current", "float", "A", 4.0, "peak phase current (balanced phasors I, I/-120, I/+120 in A, B, C)",
+              "excitation", min=0.0),
+        Param("steel", "str", "-", "M-19 14 mil", "stator and rotor steel: a FEMM 5 library name or 'linear:<mu_r>'",
+              "materials"),
+        _mesh("mesh_gap", 0.15, "the air gap and the slot openings"), _mesh("mesh_bar", 1.0, "the rotor bars"),
+        _mesh("mesh_iron", 2.5, "rotor and stator iron"), _mesh("mesh_coil", 2.0, "the stator coils"),
+        SMARTMESH, PRECISION,
+    ),
+    builder=templates_induction.build_induction, check=_check_induction, aliases=POLES_ALIAS,
+    returns=("metadata: groups {rotor 1, stator 2, coils 3, bars 4}, circuits A/B/C, rotor_groups / torque_groups "
+             "[1, 4], bar_groups [4], slot_phases, winding (q, kw1), slip, slip_frequency_Hz, phase_currents_A, "
+             "slip_test (arguments for femm_experiment_torque_vs_slip), bar_pitch_deg, rotor_angles_one_pitch "
+             "(rotor_angles for position averaging), modelling (what is neglected), estimate "
+             "{magnetising_inductance_H, psi_phase_peak_Wb_at_s0, gap_B1_peak_T_at_s0, rotor_resistance_referred_ohm, "
+             "slip_at_max_torque_current_fed, torque_max_current_fed_upper_Nm, tolerance, notes}")))
+
+_LIN_LIB = "a FEMM 5 library name or 'linear:<mu_r>'"
+
+_register(Template(
+    name="inductor_ei", family="inductor", title="Gapped EI-core inductor (planar)",
+    description=("Planar EI-core inductor: E-core with legs up, I-bar on top, a coil around the centre leg filling "
+                 "both windows, an air gap in the centre leg only or in all three legs, closed by an mi_makeABC open "
+                 "boundary. Inductance from flux linkage against a 2D reluctance estimate with Roters fringing and "
+                 "window leakage; L(I) with a library steel shows saturation."),
+    units="millimeters",
+    params=(
+        _len("gap", 1.0, "air gap length (centre leg, or each leg with gap_location='all')", "geometry"),
+        Param("gap_location", "choice", "-", "center", "'center' (centre leg shortened, outer legs touch the I-bar) "
+                                                       "or 'all' (I-bar lifted by gap over all three legs)",
+              "geometry", choices=("center", "all")),
+        _len("center_w", 20.0, "centre leg width", "geometry"),
+        _len("outer_w", 10.0, "outer leg width", "geometry"),
+        _len("window_w", 10.0, "width of each winding window", "geometry"),
+        _len("window_h", 30.0, "height of the winding windows (E-core leg length above the back)", "geometry"),
+        _len("yoke", 10.0, "thickness of the E-core back", "geometry"),
+        _len("i_h", 10.0, "thickness of the I-bar", "geometry"),
+        _len("depth", 20.0, "stack depth (out of plane)", "geometry"),
+        _len("coil_clearance", 1.0, "clearance between the coil and the core on every side", "winding"),
+        Param("turns", "int", "1", 100, "coil turns (circuit 'coil': +turns in the left window, -turns in the right)",
+              "winding", min=1),
+        Param("current", "float", "A", 1.0, "DC current of circuit 'coil'", "excitation"),
+        Param("core", "str", "-", "M-19 14 mil", f"core material: {_LIN_LIB}", "materials"),
+        Param("abc_radius", "float", "mm", None, "radius of the mi_makeABC open boundary; null = 3 x the larger core "
+                                                  "dimension", "domain", min=0.0, exclusive_min=True, nullable=True),
+        _mesh("mesh_gap", 0.25, "along the gap faces (segment size)"), _mesh("mesh_core", 2.0, "the core"),
+        _mesh("mesh_coil", 1.5, "the coil"), PRECISION,
+    ),
+    builder=templates_devices.build_inductor_ei, check=_check_inductor_ei,
+    returns=("metadata: groups {i_bar 1, core 2, coil 3}, circuits ['coil'], probe_gap_point, J_A_per_mm2, estimate "
+             "{inductance_H (gap with fringing + window leakage), inductance_no_fringing_H, flux_linkage_Wb, "
+             "tolerance, notes}")))
+
+_register(Template(
+    name="transformer", family="transformer", title="Single-phase two-winding transformer (planar, shell or core type)",
+    description=("Planar single-phase transformer with concentric primary (inner) and secondary windings: shell type "
+                 "(windings on the centre leg, two windows) or core type (windings on one leg, one side in the window "
+                 "and one outside), closed by an mi_makeABC open boundary. Open-circuit turns ratio, mutual "
+                 "inductances and the leakage inductance against the classical window formula."),
+    units="millimeters",
+    params=(
+        Param("core_type", "choice", "-", "shell", "'shell' (centre-leg windings, two windows) or 'core' (windings on "
+                                                   "the left leg, one window)", "geometry", choices=("shell", "core")),
+        _len("leg_w", 20.0, "width of the wound leg (shell: centre leg; core: both legs)", "geometry"),
+        _len("outer_w", 10.0, "outer leg width (shell type only)", "geometry"),
+        _len("window_w", 15.0, "window width", "geometry"),
+        _len("window_h", 40.0, "window height", "geometry"),
+        _len("yoke", 10.0, "yoke thickness (top and bottom)", "geometry"),
+        _len("depth", 40.0, "stack depth (out of plane)", "geometry"),
+        _len("leg_clearance", 1.0, "clearance between the wound leg and the primary", "winding"),
+        _len("primary_build", 4.0, "radial build (width) of the primary winding", "winding"),
+        _len("duct", 2.0, "duct between primary and secondary", "winding"),
+        _len("secondary_build", 4.0, "radial build (width) of the secondary winding", "winding"),
+        _len("winding_h", 36.0, "height of both windings (centred in the window)", "winding"),
+        Param("turns_primary", "int", "1", 100, "primary turns N1 (circuit 'primary')", "winding", min=1),
+        Param("turns_secondary", "int", "1", 50, "secondary turns N2 (circuit 'secondary')", "winding", min=1),
+        Param("current_primary", "float", "A", 0.2, "DC current of circuit 'primary' (0.2 A: about 1 T in the wound "
+                                                    "leg of the default M-19 core, open circuit)", "excitation"),
+        Param("current_secondary", "float", "A", 0.0, "DC current of circuit 'secondary' (0 = open circuit; "
+                                                      "-(N1/N2) I1 = ampere-turn balance)", "excitation"),
+        Param("core", "str", "-", "M-19 14 mil", f"core material: {_LIN_LIB}", "materials"),
+        Param("abc_radius", "float", "mm", None, "radius of the mi_makeABC open boundary; null = 3 x the larger core "
+                                                  "dimension", "domain", min=0.0, exclusive_min=True, nullable=True),
+        _mesh("mesh_core", 2.0, "the core"), _mesh("mesh_coil", 1.0, "the windings"),
+        _mesh("mesh_window", 1.0, "the window air"), PRECISION,
+    ),
+    builder=templates_devices.build_transformer, check=_check_transformer,
+    returns=("metadata: groups {core 2, primary 3, secondary 4}, circuits ['primary', 'secondary'], "
+             "short_circuit_secondary_current, estimate {turns_ratio, leakage_inductance_H, rogowski_factor, "
+             "magnetising_inductance_H (linear core), tolerance, notes}")))
+
+_register(Template(
+    name="solenoid", family="actuator", title="Axisymmetric plunger solenoid with steel frame and stop",
+    description=("Axisymmetric plunger solenoid: steel frame (shell, bottom plate with a hole, top plate with a stop), "
+                 "coil, and a plunger through the bottom plate whose top is `gap` below the stop. Plunger = group 1, "
+                 "moved along +y to close the gap (femm_experiment_force_vs_position); pull force against the "
+                 "magnetic-circuit estimate."),
+    units="millimeters",
+    params=(
+        _len("gap", 2.0, "working (stroke) gap between the plunger top and the stop face", "geometry"),
+        _len("plunger_r", 6.0, "plunger and stop radius", "geometry"),
+        _len("plunger_len", 40.0, "plunger length", "geometry"),
+        _len("hole_r", 6.3, "radius of the hole in the bottom plate (radial sleeve gap = hole_r - plunger_r)",
+             "geometry"),
+        _len("stop_len", 8.0, "length of the stop below the top plate", "geometry"),
+        _len("frame_or", 20.0, "frame outer radius", "geometry"),
+        _len("frame_h", 40.0, "frame height (bottom of the bottom plate to top of the top plate)", "geometry"),
+        _len("shell_t", 2.5, "thickness of the cylindrical shell", "geometry"),
+        _len("plate_t", 4.0, "thickness of the top and bottom plates", "geometry"),
+        _len("coil_ri", 7.5, "coil inner radius", "winding"),
+        _len("coil_clearance", 0.5, "clearance between the coil and the shell / plates", "winding"),
+        Param("turns", "int", "1", 400, "coil turns (circuit 'coil')", "winding", min=1),
+        Param("current", "float", "A", 1.0, "DC current of circuit 'coil'", "excitation"),
+        Param("steel", "str", "-", "1010 Steel (hot rolled)", f"frame, stop and plunger material: {_LIN_LIB}",
+              "materials"),
+        Param("abc_radius", "float", "mm", None, "radius of the mi_makeABC open boundary; null = 3 x the model size",
+              "domain", min=0.0, exclusive_min=True, nullable=True),
+        _mesh("mesh_gap", 0.2, "along the plunger, stop and hole faces (segment size)"),
+        _mesh("mesh_iron", 1.5, "frame and plunger"), _mesh("mesh_coil", 1.5, "the coil"), PRECISION,
+    ),
+    builder=templates_devices.build_solenoid, check=_check_solenoid,
+    returns=("metadata: groups {plunger 1, frame 2, coil 3}, circuits ['coil'], motion (groups [1], +y closes the "
+             "gap), z_mm (plunger, stop), probe_gap_point, J_A_per_mm2, estimate {gap_B_T, flux_Wb, force_N, "
+             "tolerance, notes}")))
 
 
 # ----------------------------------------------------------------------------- public API
