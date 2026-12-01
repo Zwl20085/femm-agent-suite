@@ -158,3 +158,4 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_compare_results` | A/B comparison of two experiment results with a relative tolerance (mesh refinement, rotate vs air-gap element, two designs). Offline. |
 | `femm_file_summary` | Parse any FEMM model or solution file offline: problem, materials, boundaries, circuits, groups, magnets; optional mesh .npz. |
 | `femm_plot_field` | Flux-density (B magnitude) colour map PNG from the bulk arrays; the headless substitute for a screenshot. Needs solution. |
+| `femm_animate_rotation` | Rotor-rotation GIF: one magnetostatic solve per rotor angle (rotate-and-remesh or air-gap element), fixed B colour scale and fixed flux-line levels across frames, angle and torque per frame; model restored afterwards. Returns paths only. Planar, needs a document and matplotlib. |

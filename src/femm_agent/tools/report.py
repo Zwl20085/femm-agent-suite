@@ -144,6 +144,40 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return envelope(go)
 
     @mcp.tool()
+    def femm_animate_rotation(rotate_groups: list[int], start: float = 0.0, stop: float = 90.0, steps: int = 24,
+                              angles: list[float] | None = None, method: str = "rotate",
+                              gap_boundary: str | None = None, center: list[float] | None = None,
+                              torque_groups: list[int] | None = None, zero_currents: bool = False,
+                              fps: float = 8.0, b_max: float | None = None, levels: int = 20,
+                              png_frames: bool = False, zoom: list[float] | None = None,
+                              session: str = "main") -> dict:
+        """Rotor-rotation GIF of the open planar magnetics model: |B| colour map with a FIXED colour
+        scale and flux lines (contours of A) at FIXED levels across frames, geometry outline, rotor
+        angle and torque per frame. A sequence of magnetostatic solves (one per angle), not a
+        transient simulation. Angles in mechanical degrees: `angles`, or `steps` frames from `start`
+        towards `stop` with the end point excluded (use stop = start + 360/poles for one electrical
+        period, which then loops seamlessly). Same rotor options as femm_experiment_torque_vs_angle:
+        method='rotate' rotates `rotate_groups` about `center` and re-meshes (torque = WST on
+        `torque_groups`); method='age' steps the air-gap element `gap_boundary` (the only one is
+        used if omitted; the rotor side is turned for display). `zero_currents` = open circuit.
+        `b_max` (T) fixes the colour scale (default the 99.5th percentile over all frames); `levels`
+        flux lines; `zoom` [xmin, xmax, ymin, ymax]; `png_frames` also writes frame_000.png ... .
+        The model is restored and re-solved afterwards; the session is left unchecked. Returns paths
+        (files.gif, csv, json), animation {frames, b_max_T, flux_levels}, rows [angle, torque,
+        B max, elements]; never frame arrays. Needs matplotlib. Example: femm_animate_rotation(
+        rotate_groups=[1], method='age', gap_boundary='AGE', stop=90, steps=24)."""
+        from .. import animation
+        from .experiments import _run
+
+        def go(s: Session) -> Any:
+            angs = animation.frame_angles(start, stop, steps, angles)
+            return _run(s, animation.animate_rotation, angles=angs, rotate_groups=rotate_groups, method=method,
+                        gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)), torque_groups=torque_groups,
+                        zero_currents=zero_currents, fps=fps, b_max=b_max, levels=levels, png_frames=png_frames,
+                        zoom=zoom)
+        return run_tool(ctx, session, go, need="document")
+
+    @mcp.tool()
     def femm_plot_field(path: str | None = None, zoom: list[float] | None = None, save_arrays: bool = False,
                         session: str = "main") -> dict:
         """|B| colour map of the loaded magnetics solution rendered from the bulk mesh arrays (works
