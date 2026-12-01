@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import benchmarks, experiments, experiments_core, templates
+from .. import benchmarks, experiments, experiments_core, experiments_induction, templates
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, envelope, run_tool
 
@@ -262,6 +262,35 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                         need="document")
 
     @mcp.tool()
+    def femm_experiment_torque_vs_slip(slips: list[float] | None = None, frequency: float = 50.0,
+                                       current: float | None = None, poles: int | None = None,
+                                       pole_pairs: int | None = None, circuits: list[str] | None = None,
+                                       rotor_groups: list[int] | None = None, bar_groups: list[int] | None = None,
+                                       rotor_angles: list[float] | None = None, center: list[float] | None = None,
+                                       session: str = "main") -> dict:
+        """Induction motor torque-slip curve at constant stator current, on a rotor-frame cage model
+        (femm_template_build("induction"); its result `slip_test` holds these arguments). Per slip s (default
+        [0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.5, 1]; s >= 0) the problem is solved time-harmonic at
+        s * `frequency` (supply Hz) with balanced peak phasors of `current` (A; null = the model's |I| of the
+        first circuit) in `circuits` (default ["A", "B", "C"], positive sequence). Give exactly one of `poles`
+        (2p) or `pole_pairs`. Torque = WST block integral 22 on `rotor_groups` (default [1, 4]: rotor iron +
+        bars), bar loss = block integral 4 on `bar_groups` (default [4]). Rows: slip, slip_frequency_Hz,
+        torque_Nm, torque_from_bar_loss_Nm (P_bar / (s w_sync)), torque_from_flux_linkage_Nm, bar_loss_W,
+        rotor_loss_W, psi_A/B/C_Wb, psi_per_A_H, V_per_A_ohm, power_factor, R_phase_ohm (stator side at the
+        supply frequency, no end-winding leakage). Checks: airgap_power_balance per slip (T w_sync s = bar
+        loss, 5 %), three_phase_flux_balance (3 %), torque_zero_at_synchronous (slip 0 is solved at 1e-6 x
+        frequency), torque_slip_single_maximum. `rotor_angles` (mech deg, e.g. the template's
+        rotor_angles_one_pitch) averages every slip over rotor positions (rotate-and-remesh about `center`):
+        a single frozen position unbalances the phases at high slip. Example:
+        femm_experiment_torque_vs_slip(poles=4, frequency=50, current=4). Frequency and currents restored."""
+        return run_tool(ctx, session, lambda s: _run(
+            s, experiments_induction.torque_vs_slip, slips=slips, frequency=frequency, current=current, poles=poles,
+            pole_pairs=pole_pairs, circuits=tuple(circuits or ("A", "B", "C")),
+            rotor_groups=tuple(rotor_groups or (1, 4)), bar_groups=tuple(bar_groups or (4,)), rotor_angles=rotor_angles,
+            center=tuple(center or (0.0, 0.0))),
+            need="document")
+
+    @mcp.tool()
     def femm_build_benchmark(kind: str, path: str | None = None, params: dict | None = None,
                              session: str = "main") -> dict:
         """Build a validated benchmark model from scratch (new magnetics document, saved to `path`,
@@ -290,10 +319,12 @@ def register(mcp: Any, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_template_list() -> dict:
         """List the parametric model templates (offline, no FEMM needed): name, family ('pm-machine',
-        'actuator', 'conductor'), title and a one-line summary. Templates: ccore, coilgun, spm,
-        round_wire (the validated benchmarks) and ipm (interior-PM, flat or V magnets), spm_outer
-        (outer-rotor surface PM). Next: femm_template_describe(name) for the parameters, then
-        femm_template_build(name, params)."""
+        'induction-machine', 'actuator', 'inductor', 'transformer', 'conductor'), title and a one-line
+        summary. Templates: ccore, coilgun, spm, round_wire (the validated benchmarks), ipm (interior-PM,
+        flat or V magnets), spm_outer (outer-rotor surface PM), induction (squirrel-cage motor, rotor frame
+        at the slip frequency; femm_experiment_torque_vs_slip), inductor_ei (gapped EI core), transformer
+        (shell or core type, two windings), solenoid (axisymmetric plunger with frame and stop). Next:
+        femm_template_describe(name) for the parameters, then femm_template_build(name, params)."""
         return envelope(templates.list_templates)
 
     @mcp.tool()
