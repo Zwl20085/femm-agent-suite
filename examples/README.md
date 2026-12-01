@@ -1,12 +1,31 @@
 # Examples
 
-Two end-to-end scripts that drive FEMM 5 through the suite's Python API (no MCP client needed):
-build a model from scratch, solve, judge it with the health rules, run the standard experiments
-and write a Markdown report. They need FEMM 5 installed (found automatically, or set `FEMM_DIR`)
-and the dev install (`pip install -e ".[dev]"`, which brings numpy and matplotlib).
+Scripts that drive FEMM 5 through the suite's Python API (no MCP client needed). They need FEMM 5
+installed (found automatically, or set `FEMM_DIR`) and the dev install (`pip install -e ".[dev]"`,
+which brings numpy and matplotlib). Outputs go to an `out/` folder next to each script
+(git-ignored).
 
-Outputs go to `examples/<name>/out/` (git-ignored): the models, every experiment's CSV/JSON/PNG,
-and `report/report.md`.
+## One script per template: `templates/`
+
+Short scripts that build a template at its defaults, solve, run the health check and the experiment
+that characterises the device, and print the headline numbers with their verdicts. Output measured on
+FEMM 5 (v5.0 06Oct2026, Windows, headless) with suite 0.3.0:
+
+| Script | What it prints | Measured | Time |
+|---|---|---|---|
+| `templates/run_ipm.py [--layout flat]` | cogging; mean torque at iq = 10 A over 60 deg elec and the dq check | V: cogging 0.7029 N m (PASS); mean torque 3.53545 N m vs dq formula 3.53508 N m (PASS). Flat: 0.2653 N m; 2.20646 vs 2.20639 N m | about 1 min each |
+| `templates/run_spm_outer.py` | winding factor, back-EMF at 1000 rpm vs the estimate, cogging | kw1 0.933; 37.234 V peak, psi_pm 0.07111 Wb vs 0.07338 Wb (PASS); cogging 0.5543 N m (PASS) | about 1 min |
+| `templates/run_induction.py [--quick]` | torque vs slip at 4 A, 50 Hz | peak 2.4803 N m at s = 0.03, 1500 rpm synchronous (verdict CHECK) | about 2.5 min |
+| `templates/run_inductor_ei.py [--gap 0.5]` | L vs the reluctance estimate, L(I) | 5.955 mH vs 6.397 mH (0.931); L secant 6.031 mH at 3.37 A to 3.378 mH at 20.2 A | 5 s |
+| `templates/run_transformer.py [--core-type core]` | open-circuit turns ratio, leakage inductance at short circuit | ratio error -0.016 %; leakage 0.12021 mH vs 0.11729 mH (1.025) | 2 s |
+| `templates/run_solenoid.py` | force along the stroke, stress tensor vs virtual work, vs the estimate | 2.461 N at 2 mm (1.066 x estimate) to 28.993 N at 0.4 mm (PASS) | 5 s |
+
+The same steps are one call each for an agent (`femm_template_build`, then
+`femm_experiment_cogging`, `femm_experiment_torque_vs_slip`, ...) and one click each in FEMM Studio.
+Every template's parameters are listed in [`docs/templates/`](../docs/templates/README.md).
+
+The two scripts below build their models from scratch, run every standard experiment and write a
+Markdown report to `examples/<name>/out/report/report.md`.
 
 ## C-core actuator: `ccore/run_ccore.py`
 

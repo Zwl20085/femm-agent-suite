@@ -136,6 +136,12 @@ Build and tests
   `test_progress.py`, `test_animation.py`, `test_studio.py`. Live: `test_live_templates.py`,
   `test_live_templates2.py`, `test_live_spm_outer_age.py`, `test_live_studio.py` (a preview of every
   template, one job per machine and per new template through the HTTP API).
+- Docs: README rewritten as a guide for engineers (three ways to use it, a gallery of the ten
+  templates, how the suite talks to FEMM, the verdict system, limits); `scripts/make_gallery.py`
+  builds `docs/images/gallery/` live (annotated geometry, |B| maps, rotation GIFs, curves,
+  `headlines.json`); `scripts/gen_template_docs.py` writes one page per template in `docs/templates/`
+  from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
+  `examples/templates/run_*.py` for the six new templates.
 
 ## 0.2.1 (2026-11-09)
 

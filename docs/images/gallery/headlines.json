@@ -1,0 +1,446 @@
+{
+ "_run": {
+  "date": "2026-12-01",
+  "femm_version": "FEMM headless engine v5.0 06Oct2026",
+  "script": "scripts/make_gallery.py",
+  "suite_version": "0.3.0"
+ },
+ "ccore": {
+  "B_max_T": 1.483,
+  "B_p99_T": 0.4544,
+  "ccore": {
+   "L_H": 0.007473,
+   "L_estimate_no_fringing_H": 0.00481,
+   "gap_B_T": 0.238,
+   "gap_B_estimate_T": 0.2405
+  },
+  "elements": 15074,
+  "files": {
+   "ccore_field.png": 45865,
+   "ccore_geometry.png": 9028
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 0,
+   "passed": 7
+  },
+  "health_failing": [],
+  "health_inconclusive": {},
+  "health_verdict": "PASS",
+  "parameters_changed": {},
+  "seconds": 1.2,
+  "template": "ccore"
+ },
+ "coilgun": {
+  "B_max_T": 0.6861,
+  "B_p99_T": 0.6811,
+  "coilgun": {
+   "J_A_per_mm2": 10.0,
+   "L_H": 0.01582
+  },
+  "elements": 9855,
+  "files": {
+   "coilgun_field.png": 47782,
+   "coilgun_geometry.png": 9172
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 0,
+   "passed": 7
+  },
+  "health_failing": [],
+  "health_inconclusive": {},
+  "health_verdict": "PASS",
+  "parameters_changed": {},
+  "seconds": 0.9,
+  "template": "coilgun"
+ },
+ "induction": {
+  "B_max_T": 2.366,
+  "B_p99_T": 1.543,
+  "elements": 59799,
+  "files": {
+   "induction_field.png": 95776,
+   "induction_geometry.png": 32495,
+   "induction_torque_slip.png": 9742
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 0,
+   "passed": 6
+  },
+  "health_failing": [],
+  "health_inconclusive": {},
+  "health_verdict": "PASS",
+  "parameters_changed": {},
+  "seconds": 125.8,
+  "template": "induction",
+  "torque_vs_slip": {
+   "current_A_peak": 4.0,
+   "failing": [],
+   "frequency_Hz": 50.0,
+   "peak_torque_Nm": 2.388,
+   "slip_at_peak": 0.03646,
+   "slips": [
+    0.0,
+    0.005,
+    0.009696,
+    0.0188,
+    0.03646,
+    0.07071,
+    0.1371,
+    0.2659,
+    0.5157,
+    1.0
+   ],
+   "torque_Nm": [
+    0.008602,
+    0.8663,
+    1.549,
+    2.322,
+    2.388,
+    1.662,
+    0.9414,
+    0.4945,
+    0.255,
+    0.1336
+   ],
+   "verdict": "CHECK"
+  }
+ },
+ "inductor_ei": {
+  "B_max_T": 1.109,
+  "B_p99_T": 0.4212,
+  "L_of_I": {
+   "L_secant_mH": [
+    5.918,
+    6.031,
+    6.011,
+    5.568,
+    4.609,
+    3.378
+   ],
+   "currents_A": [
+    0.675,
+    3.37,
+    6.75,
+    10.1,
+    13.5,
+    20.2
+   ],
+   "estimate_mH_ideal_iron": 6.397,
+   "verdict": "CHECK"
+  },
+  "elements": 18130,
+  "files": {
+   "inductor_ei_L_of_I.png": 8930,
+   "inductor_ei_field.png": 60040,
+   "inductor_ei_geometry.png": 10019
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 5
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "informational",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "seconds": 3.6,
+  "template": "inductor_ei"
+ },
+ "ipm_flat": {
+  "B_max_T": 2.228,
+  "B_p99_T": 2.021,
+  "animation": {
+   "b_max_T": 2.05,
+   "colors": 72,
+   "electrical_period_deg": 180.0,
+   "frames": 24,
+   "method": "age",
+   "torque_mean_Nm": 6.678e-05
+  },
+  "cogging": {
+   "failing": [],
+   "method": "age",
+   "peak_to_peak_Nm": 0.2653,
+   "period_deg": 15.0,
+   "steps": 31,
+   "verdict": "PASS"
+  },
+  "elements": 21616,
+  "files": {
+   "ipm_flat_cogging.png": 10211,
+   "ipm_flat_field.png": 81035,
+   "ipm_flat_geometry.png": 29770,
+   "ipm_flat_rotation.gif": 1192457
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 9
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "not applicable",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {
+   "layout": "flat"
+  },
+  "seconds": 65.2,
+  "template": "ipm"
+ },
+ "ipm_v": {
+  "B_max_T": 2.549,
+  "B_p99_T": 2.05,
+  "animation": {
+   "b_max_T": 2.138,
+   "colors": 48,
+   "electrical_period_deg": 180.0,
+   "frames": 24,
+   "method": "age",
+   "torque_mean_Nm": -0.00156
+  },
+  "cogging": {
+   "failing": [],
+   "method": "age",
+   "peak_to_peak_Nm": 0.7029,
+   "period_deg": 15.0,
+   "steps": 31,
+   "verdict": "PASS"
+  },
+  "elements": 22418,
+  "files": {
+   "ipm_v_cogging.png": 10410,
+   "ipm_v_field.png": 86776,
+   "ipm_v_geometry.png": 31971,
+   "ipm_v_rotation.gif": 1133361
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 13
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "not applicable",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {
+   "layout": "v"
+  },
+  "seconds": 68.8,
+  "template": "ipm"
+ },
+ "round_wire": {
+  "B_max_T": 3.97e-05,
+  "B_p99_T": 3.927e-05,
+  "elements": 10750,
+  "files": {
+   "round_wire_field.png": 66126,
+   "round_wire_geometry.png": 13255
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 1,
+   "passed": 4
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "outer_boundary_far_enough": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "round_wire": {
+   "R_bessel_ohm": 0.0002199,
+   "R_dc_ohm": 0.0002195,
+   "R_diff": 0.000203,
+   "R_ohm": 0.0002199,
+   "frequency_Hz": 50.0
+  },
+  "seconds": 1.6,
+  "template": "round_wire"
+ },
+ "solenoid": {
+  "B_max_T": 1.249,
+  "B_p99_T": 0.458,
+  "elements": 15792,
+  "files": {
+   "solenoid_field.png": 28891,
+   "solenoid_force_stroke.png": 11173,
+   "solenoid_geometry.png": 12836
+  },
+  "force_stroke": {
+   "F_at_built_gap_N": 2.461,
+   "F_over_estimate": 1.066,
+   "F_virtual_work_N": [
+    2.491,
+    2.926,
+    3.544,
+    4.435,
+    5.675,
+    7.564,
+    10.89,
+    17.41,
+    26.06
+   ],
+   "F_wst_N": [
+    2.461,
+    2.915,
+    3.504,
+    4.342,
+    5.552,
+    7.403,
+    10.48,
+    16.31,
+    28.99
+   ],
+   "estimate_N": 2.308,
+   "failing": [],
+   "gap_mm": [
+    2.0,
+    1.8,
+    1.6,
+    1.4,
+    1.2,
+    1.0,
+    0.8,
+    0.6,
+    0.4
+   ],
+   "verdict": "PASS"
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 5
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "informational",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "seconds": 3.4,
+  "template": "solenoid"
+ },
+ "spm": {
+  "B_max_T": 1.866,
+  "B_p99_T": 1.674,
+  "animation": {
+   "b_max_T": 1.754,
+   "colors": 48,
+   "electrical_period_deg": 180.0,
+   "frames": 24,
+   "method": "rotate",
+   "torque_mean_Nm": -0.003765
+  },
+  "cogging": {
+   "failing": [],
+   "method": "rotate",
+   "peak_to_peak_Nm": 0.3824,
+   "period_deg": 30.0,
+   "steps": 31,
+   "verdict": "PASS"
+  },
+  "elements": 9676,
+  "files": {
+   "how_it_works.gif": 483635,
+   "spm_cogging.png": 11082,
+   "spm_field.png": 76952,
+   "spm_geometry.png": 25393,
+   "spm_rotation.gif": 1120802
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 9
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "not applicable",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "seconds": 20.4,
+  "template": "spm"
+ },
+ "spm_outer": {
+  "B_max_T": 1.946,
+  "B_p99_T": 1.64,
+  "animation": {
+   "b_max_T": 1.725,
+   "colors": 72,
+   "electrical_period_deg": 72.0,
+   "frames": 24,
+   "method": "age",
+   "torque_mean_Nm": 0.0004134
+  },
+  "cogging": {
+   "failing": [],
+   "method": "age",
+   "peak_to_peak_Nm": 0.5543,
+   "period_deg": 6.0,
+   "steps": 31,
+   "verdict": "PASS"
+  },
+  "elements": 23740,
+  "files": {
+   "spm_outer_cogging.png": 10126,
+   "spm_outer_field.png": 75654,
+   "spm_outer_geometry.png": 30958,
+   "spm_outer_rotation.gif": 1139306
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 2,
+   "passed": 15
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_equals_coenergy": "not applicable",
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "seconds": 51.8,
+  "template": "spm_outer"
+ },
+ "transformer": {
+  "B_max_T": 1.612,
+  "B_p99_T": 1.224,
+  "elements": 19226,
+  "files": {
+   "transformer_field.png": 42310,
+   "transformer_field_short_circuit.png": 78620,
+   "transformer_geometry.png": 13657
+  },
+  "health_checks": {
+   "failed": 0,
+   "inconclusive": 1,
+   "passed": 6
+  },
+  "health_failing": [],
+  "health_inconclusive": {
+   "energy_vs_flux_linkage": "not applicable"
+  },
+  "health_verdict": "CHECK",
+  "parameters_changed": {},
+  "seconds": 3.0,
+  "template": "transformer",
+  "transformer": {
+   "leakage_H": 0.0001202,
+   "leakage_estimate_H": 0.0001173,
+   "leakage_over_estimate": 1.025,
+   "open_circuit_ratio_error": -0.000156
+  }
+ }
+}
