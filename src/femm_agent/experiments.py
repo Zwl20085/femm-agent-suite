@@ -237,6 +237,16 @@ def _rotation_values(rec: dict, torque_col: str = "torque_Nm") -> dict:
     return v
 
 
+def sweep_mean(angles: Sequence[float], values: Sequence[float]) -> float:
+    """Mean of ``values`` over the swept angle by the trapezoidal rule (``angles`` sorted or not, in the
+    order swept). For a sweep over whole periods with the end point included it equals the
+    one-period mean (the repeated end point gets half weight at each end). One sample: that value."""
+    if len(values) == 1 or len(angles) != len(values) or angles[-1] == angles[0]:
+        return sum(values) / len(values)
+    area = sum(0.5 * (values[k] + values[k + 1]) * (angles[k + 1] - angles[k]) for k in range(len(values) - 1))
+    return area / (angles[-1] - angles[0])
+
+
 def dq_currents(drive: dict, rotor_angle_deg: float) -> dict[str, float]:
     """Phase currents for a dq operating point at a rotor angle.
 
@@ -268,7 +278,12 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
     from ``mo_gapintegral(gap_boundary, 0)`` (negated for an outer rotor: it is the inner side's
     torque); the mesh never changes. ``drive`` (see :func:`dq_currents`) makes the stator currents
     follow the rotor; without it currents are left as set. Health: torque vs virtual work
-    dW'/dtheta (fixed currents only)."""
+    dW'/dtheta (fixed currents only).
+
+    ``summary.mean_torque_Nm`` is the trapezoidal mean over the swept angle (:func:`sweep_mean`):
+    for a sweep over whole periods with the end point included it is the one-period mean, and the
+    ``mean_torque_vs_dq`` check compares the same mean of the FEM and dq torques. (Before 0.3.0 the
+    summary averaged all rows, counting the repeated end point twice.)"""
     run = Run(link, "torque_vs_angle", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, drive, gap_boundary=gap_boundary,
@@ -310,18 +325,16 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
             th = math.radians(p * r["angle"] + float(drive.get("theta0_deg", 0.0)))
             pd, pq = estimate.park(*(r["flux"][c] * run.flux_scale for c in names), th)
             t_dq.append(estimate.dq_torque(p, pd, pq, float(drive.get("id", 0.0)), float(drive.get("iq", 0.0))))
-        pts = tq[:-1] if len(tq) > 2 else tq
-        dts = t_dq[:-1] if len(t_dq) > 2 else t_dq
         if run.sector_mismatch():
             run.checks.append(health.not_applicable("mean_torque_vs_dq", run.sector_mismatch()))
         else:
-            run.checks.append(health.force_consistency(sum(pts) / len(pts), sum(dts) / len(dts), "mean FEM torque",
+            run.checks.append(health.force_consistency(sweep_mean(angs, tq), sweep_mean(angs, t_dq), "mean FEM torque",
                                                        "mean 3/2 p (psi_d i_q - psi_q i_d)", 0.08,
                                                        name="mean_torque_vs_dq"))
         for row, v in zip(rows, t_dq):
             row.append(v)
         cols.append("torque_dq_Nm")
-    summary = {"mean_torque_Nm": sum(tq) / len(tq), "max_torque_Nm": max(tq), "min_torque_Nm": min(tq),
+    summary = {"mean_torque_Nm": sweep_mean(angs, tq), "max_torque_Nm": max(tq), "min_torque_Nm": min(tq),
                "peak_to_peak_Nm": max(tq) - min(tq), "angle_at_max_deg": angs[tq.index(max(tq))], "method": method}
     series = {"torque": tq}
     if not drive:
