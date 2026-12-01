@@ -35,7 +35,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
 | `coil_clearance` | mm | 1 | > 0 | clearance between the coil and the core on every side |
-| `turns` | 1 | 100 | >= 1 | coil turns (circuit 'coil': +turns in the left window, -turns in the right) |
+| `turns` | 1 | 100 | >= 1, <= 1000000 | coil turns (circuit 'coil': +turns in the left window, -turns in the right) |
 
 **Excitation**
 

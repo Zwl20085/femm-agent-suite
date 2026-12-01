@@ -240,11 +240,24 @@ def _rotation_values(rec: dict, torque_col: str = "torque_Nm") -> dict:
 def sweep_mean(angles: Sequence[float], values: Sequence[float]) -> float:
     """Mean of ``values`` over the swept angle by the trapezoidal rule (``angles`` sorted or not, in the
     order swept). For a sweep over whole periods with the end point included it equals the
-    one-period mean (the repeated end point gets half weight at each end). One sample: that value."""
-    if len(values) == 1 or len(angles) != len(values) or angles[-1] == angles[0]:
+    one-period mean (the repeated end point gets half weight at each end). One sample: that value.
+
+    The (angle, value) pairs are sorted by angle first; values at a repeated angle are averaged into
+    one sample (so the order of duplicates cannot change the result). If all angles are equal, or the
+    lengths differ, it is the plain mean of ``values``."""
+    if not values:
+        raise ValueError("sweep_mean needs at least one value")
+    if len(angles) != len(values):
         return sum(values) / len(values)
-    area = sum(0.5 * (values[k] + values[k + 1]) * (angles[k + 1] - angles[k]) for k in range(len(values) - 1))
-    return area / (angles[-1] - angles[0])
+    by_angle: dict[float, list[float]] = {}
+    for a, v in zip(angles, values):
+        by_angle.setdefault(float(a), []).append(float(v))
+    xs = sorted(by_angle)
+    if len(xs) == 1:
+        return sum(values) / len(values)
+    ys = [sum(by_angle[a]) / len(by_angle[a]) for a in xs]
+    area = sum(0.5 * (ys[k] + ys[k + 1]) * (xs[k + 1] - xs[k]) for k in range(len(xs) - 1))
+    return area / (xs[-1] - xs[0])
 
 
 def dq_currents(drive: dict, rotor_angle_deg: float) -> dict[str, float]:

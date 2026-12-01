@@ -36,7 +36,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 |---|---|---|---|---|
 | `coil_ri` | mm | 7.5 | > 0 | coil inner radius |
 | `coil_clearance` | mm | 0.5 | > 0 | clearance between the coil and the shell / plates |
-| `turns` | 1 | 400 | >= 1 | coil turns (circuit 'coil') |
+| `turns` | 1 | 400 | >= 1, <= 1000000 | coil turns (circuit 'coil') |
 
 **Excitation**
 

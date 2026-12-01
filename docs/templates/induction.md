@@ -20,7 +20,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `slots` | 1 | 36 | >= 3 | number of stator slots Q |
+| `slots` | 1 | 36 | >= 3, <= 1000 | number of stator slots Q |
 | `stator_or` | mm | 75 | > 0 | stator outer radius |
 | `slot_open` | mm | 2 | > 0 | slot opening width at the bore |
 | `tip_h` | mm | 1 | > 0 | radial height of the tooth tips (slot opening depth) |
@@ -31,8 +31,8 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `poles` | 1 | 4 | >= 2 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
-| `rotor_bars` | 1 | 28 | >= 4 | number of rotor bars (must differ from slots) |
+| `poles` | 1 | 4 | >= 2, <= 1000 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
+| `rotor_bars` | 1 | 28 | >= 4, <= 1000 | number of rotor bars (must differ from slots) |
 | `bar_type` | - | `semi-closed` | `closed` / `semi-closed` | rotor slots: 'closed' (an iron bridge of thickness `bridge` over each bar) or 'semi-closed' (an air opening of width `bar_open` through it) |
 | `rotor_or` | mm | 44.5 | > 0 | rotor outer radius |
 | `gap` | mm | 0.5 | > 0 | mechanical air gap |
@@ -47,8 +47,8 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
 | `layers` | 1 | 2 | >= 1, <= 2 | winding layers: 1 (single) or 2 (double, coil sides side by side) |
-| `coil_span` | 1 | null | >= 1, or null | coil span in slot pitches (double layer only); null = floor(Q / 2p), at least 1 |
-| `turns_per_slot` | 1 | 30 | >= 1 | turns per slot (all coil sides; a double layer gets half per layer) |
+| `coil_span` | 1 | null | >= 1, <= 1000, or null | coil span in slot pitches (double layer only); null = floor(Q / 2p), at least 1 |
+| `turns_per_slot` | 1 | 30 | >= 1, <= 1000000 | turns per slot (all coil sides; a double layer gets half per layer) |
 
 **Geometry**
 
