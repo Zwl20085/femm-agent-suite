@@ -174,6 +174,11 @@ def _check_ccore(p: dict) -> list[tuple[str, str]]:
         if p["abc_radius"] <= 0.75 * size:
             out.append((f"abc_radius {p['abc_radius']} mm does not enclose the model (size {size} mm)",
                         "Use abc_radius >= 1.5 x the model size, or null for 3 x."))
+        elif not out:
+            # the coil under the base reaches below y = 0 (benchmarks.build_ccore)
+            top, ci, ch = H + p["gap"] + p["armature_h"], x0 - w - 2, min(8.0, H - w - 4)
+            ext = templates_devices._farthest((0.0, top / 2), [(x0, 0.0), (x0, top), (ci, -1.0 - ch)])
+            out += templates_devices.abc_problem(p["abc_radius"], ext)
     return out
 
 
@@ -232,6 +237,11 @@ def _check_round_wire(p: dict) -> list[tuple[str, str]]:
     if p["boundary_radius"] <= p["radius"]:
         return [(f"boundary_radius {p['boundary_radius']} mm <= wire radius {p['radius']} mm",
                  "Use boundary_radius > radius (10x is typical).")]
+    # measured (FEMM 5, build 06Oct2026): an air annulus of 0.02 % of the radius fails to mesh ("a region
+    # has no material assigned"), 0.1 % meshes; 1 % keeps a margin
+    if p["boundary_radius"] < 1.01 * p["radius"]:
+        return [(f"boundary_radius {p['boundary_radius']} mm leaves an air annulus thinner than 1 % of the wire radius "
+                 f"{p['radius']} mm (FEMM cannot mesh it)", "Use boundary_radius >= 1.01 x radius (10x is typical).")]
     return []
 
 
@@ -284,7 +294,7 @@ def _check_inductor_ei(p: dict) -> list[tuple[str, str]]:
     out = _linear_or_library(p["core"], "core")
     out += templates_devices.inductor_ei_checks(**{k: p[k] for k in (
         "center_w", "outer_w", "window_w", "window_h", "yoke", "i_h", "gap", "gap_location", "coil_clearance")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.inductor_ei_abc_extent(**p))
 
 
 def _check_transformer(p: dict) -> list[tuple[str, str]]:
@@ -292,7 +302,7 @@ def _check_transformer(p: dict) -> list[tuple[str, str]]:
     out += templates_devices.transformer_checks(**{k: p[k] for k in (
         "core_type", "leg_w", "outer_w", "window_w", "window_h", "leg_clearance", "primary_build", "duct",
         "secondary_build", "winding_h")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.transformer_abc_extent(**p))
 
 
 def _check_solenoid(p: dict) -> list[tuple[str, str]]:
@@ -300,7 +310,7 @@ def _check_solenoid(p: dict) -> list[tuple[str, str]]:
     out += templates_devices.solenoid_checks(**{k: p[k] for k in (
         "frame_or", "frame_h", "shell_t", "plate_t", "hole_r", "plunger_r", "plunger_len", "stop_len", "gap",
         "coil_ri", "coil_clearance")})
-    return out
+    return out + templates_devices.abc_problem(p["abc_radius"], templates_devices.solenoid_abc_extent(**p))
 
 
 def _check_spm_outer(p: dict) -> list[tuple[str, str]]:

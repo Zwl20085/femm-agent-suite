@@ -58,3 +58,97 @@ def test_f3_sweep_mean_does_not_depend_on_the_order():
     assert ex.sweep_mean([5, 5], [1.0, 3.0]) == 2.0                              # one angle: plain mean
     with pytest.raises(ValueError):
         ex.sweep_mean([], [])
+
+
+# ----------------------------------------------------------------------------- finding 5: inductance_test kwargs
+
+
+@pytest.mark.parametrize("name", ["inductor_ei", "transformer"])
+def test_f5_inductance_test_is_the_tools_keyword_arguments(name, tmp_path):
+    import inspect
+
+    from femm_agent.server import build_server
+    from femm_agent.sessions import SessionManager
+    from test_templates import Rec
+
+    meta = templates.build(Rec(), name, f"m/{name}.fem")
+    it = meta["inductance_test"]
+    _mcp, ctx = build_server(SessionManager(default_work_dir=tmp_path))
+    tool = ctx.extras["tools"]["femm_experiment_inductance"]
+    inspect.signature(tool).bind(**it)                     # TypeError before the fix ('note', ...)
+    from femm_agent import experiments
+    inspect.signature(experiments.inductance).bind(None, **it)
+    assert meta["inductance_test_note"]
+
+
+# ----------------------------------------------------------------------------- finding 6: reciprocity linearity
+
+
+def _linear_iron_fixture(tmp_path):
+    """spm_age.fem with the M-19 B-H curve removed: PM model, linear iron."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).parent / "fixtures" / "spm_age.fem").read_text(encoding="utf-8")
+    text, n = re.subn(r"(<BlockName> = \"M-19 14 mil\".*?<BHPoints> = )61\n(.*?)(\s*<EndBlock>)",
+                      lambda m: m.group(1) + "0" + m.group(3), text, count=1, flags=re.S)
+    assert n == 1
+    p = tmp_path / "spm_linear_iron.fem"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_f6_linearity_for_reciprocity_comes_from_the_bh_data(tmp_path):
+    from pathlib import Path
+
+    from femm_agent import experiments_sweeps as sw
+    from femm_agent import femfile
+
+    pm_nonlinear = femfile.parse_file(Path(__file__).parent / "fixtures" / "spm_age.fem")
+    pm_linear = femfile.parse_file(_linear_iron_fixture(tmp_path))
+    assert any(float(m.get("H_c") or 0) > 0 for m in pm_linear.materials())          # a magnet is there
+    assert sw.linear_bh(pm_linear) is True and sw.linear_bh(pm_nonlinear) is False
+    assert sw.linear_bh(femfile.parse_file(Path(__file__).parent / "fixtures" / "ccore.fem")) is True
+
+
+
+def test_f6_pm_model_with_linear_iron_gets_a_hard_reciprocity_check(tmp_path):
+    from femm_agent import experiments as ex
+    from test_experiments import FakeFemm
+
+    class Fake(FakeFemm):
+        M = {("A", "B"): 2e-4, ("B", "A"): 3e-4}       # 10 % of L_self = 1 mH
+
+        def _psi(self, name):
+            return super()._psi(name) + sum(self.M.get((name, k), 0.0) * i for k, i in self.currents.items())
+
+    lin = Fake("spm_age.fem")
+    lin.fixture = _linear_iron_fixture(tmp_path)
+    r = ex.inductance(lin, circuits=["A", "B"], current=2.0, out_dir=tmp_path / "lin")
+    chk = next(c for c in r["health"] if c["name"] == "mutual_reciprocity")
+    assert chk["ok"] is False                                          # informational (None) before the fix
+    r = ex.inductance(Fake("spm_age.fem"), circuits=["A", "B"], current=2.0, out_dir=tmp_path / "nl")
+    chk = next(c for c in r["health"] if c["name"] == "mutual_reciprocity")
+    assert chk["ok"] is None and "nonlinear B-H" in chk["message"]     # nonlinear iron: informational
+
+
+# ----------------------------------------------------------------------------- finding 4: abc_radius encloses the model
+
+
+@pytest.mark.parametrize("name,extra", [("solenoid", {}), ("inductor_ei", {}), ("inductor_ei", {"gap_location": "all"}),
+                                        ("transformer", {}), ("transformer", {"core_type": "core"}), ("ccore", {})])
+def test_f4_abc_radius_must_enclose_the_model(name, extra):
+    from femm_agent import templates_devices as td
+
+    with pytest.raises(templates.TemplateInputError) as ei:
+        templates.validate(name, {**extra, "abc_radius": 5})          # validated before, failed at solve
+    assert "abc_radius" in str(ei.value) and ei.value.hint
+    p = templates.validate(name, extra)
+    if name == "ccore":
+        return
+    ext = {"solenoid": td.solenoid_abc_extent, "inductor_ei": td.inductor_ei_abc_extent,
+           "transformer": td.transformer_abc_extent}[name](**p)
+    # measured live (tests/live/test_live_review_findings.py): 0.99 x extent fails to mesh, 1.01 x solves
+    with pytest.raises(templates.TemplateInputError):
+        templates.validate(name, {**extra, "abc_radius": 1.05 * ext})
+    assert templates.validate(name, {**extra, "abc_radius": 1.2 * ext})["abc_radius"] == pytest.approx(1.2 * ext)

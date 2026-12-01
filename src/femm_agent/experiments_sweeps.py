@@ -169,7 +169,9 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
             summary = {"circuits": circuits, "L_matrix_H": Lmat, "self_H": {c: Lmat[i][i] for i, c in enumerate(circuits)},
                        "linear_no_pm": lin}
             if len(circuits) > 1:
-                run.checks.append(mutual_reciprocity(Lmat, lin))
+                # reciprocity needs linear B-H only: a linear magnet adds a constant flux that the
+                # zero-current solve subtracts (superposition), so L_jk = L_kj exactly with magnets too
+                run.checks.append(mutual_reciprocity(Lmat, linear_bh(run.model)))
             cols = ["excited_circuit", "current_A"] + [f"psi_{c}_per_A" for c in circuits]
     finally:
         _restore_currents(run)
@@ -180,10 +182,24 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                       cols, rows, summary, plots)
 
 
+def linear_bh(model) -> bool:
+    """True if no material used by a block label has B-H curve data (iron and magnets linear).
+
+    Unlike ``Run.linear_no_pm`` a magnet does not make the model nonlinear here: with linear
+    materials the field is a superposition, psi = psi_pm + L I, and the flux-linkage differences give
+    the same L whatever the magnets add."""
+    used = {lab["material"] for lab in model.block_labels()}
+    for m in model.materials():
+        if m.get("BlockName") in used and (m.get("BHPoints_data") or int(float(m.get("BHPoints") or 0)) > 0):
+            return False
+    return True
+
+
 def mutual_reciprocity(L: Sequence[Sequence[float]], linear: bool = True, tolerance: float = 0.03) -> dict:
     """Health rule (pure): L_jk = L_kj for an inductance matrix from flux-linkage differences.
 
-    Hard check for a linear model without magnets. In a nonlinear (or PM) model the matrix holds
+    ``linear``: every material has a linear B-H relation (:func:`linear_bh`; magnets allowed). Hard
+    check then. In a model with nonlinear B-H data the matrix holds
     secant mutuals at one test current per circuit; with unequal turns that is not the same
     ampere-turns in each winding, so the core works at different points and L_jk != L_kj is
     expected: informational (``ok = None``). Measured on the M-19 shell transformer (100 / 50 turns):
@@ -195,7 +211,7 @@ def mutual_reciprocity(L: Sequence[Sequence[float]], linear: bool = True, tolera
     if linear or asym < tolerance:
         return health._check("mutual_reciprocity", asym < tolerance, asym, 0.0, tolerance, msg)
     return health._check("mutual_reciprocity", None, asym, 0.0, tolerance,
-                         f"informational (nonlinear or PM model): {msg}. Secant mutuals at one test current per "
+                         f"informational (nonlinear B-H): {msg}. Secant mutuals at one test current per "
                          "winding are not reciprocal when the windings have different turns (not the same ampere-"
                          "turns, so the core sits at different operating points); reciprocity holds at equal "
                          "ampere-turns (measured on the M-19 transformer: M12(0.1 A) = M21(0.05 A)). Use a linear "

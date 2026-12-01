@@ -703,8 +703,17 @@ otor_method='rotate'), whose cogging at the
   on the core. With a linear core M12 = M21 to 1e-13. M12 / M21 at one test current of 0.05 / 0.1 /
   0.2 / 0.4 / 1 A: 0.54 / 0.69 / 1.28 / 1.68 / 1.85 (shell), 0.57 / 0.71 / 1.38 / 1.77 / 1.87 (core);
   M12(0.1 A) = M21(0.05 A) = 0.18367 H exactly, i.e. reciprocal at equal ampere-turns. Since 0.3.0
-  the `mutual_reciprocity` check is informational (`ok: null`) for a nonlinear or PM model and a
-  hard 3 % check for a linear one.
+  the `mutual_reciprocity` check is informational (`ok: null`) for a model with nonlinear B-H data
+  and a hard 3 % check for a linear one, magnets or not: the SPM with its M-19 made linear
+  (`mi_clearbhpoints`, mu_r 2000) and N42 magnets gives |M_AB - M_BA| / L below 1e-6 at 5 A
+  (`tests/live/test_live_review_findings.py`).
+
+- **An explicit `abc_radius` must enclose everything the builder draws inside the open boundary**,
+  including the outside air label, or the solve stops with "a region has no material assigned".
+  The farthest drawn point or label from the boundary centre (`templates_devices.*_abc_extent`) is
+  the threshold exactly: 0.99 x fails and 1.01 x solves for ccore, inductor_ei (centre and all
+  gaps), transformer (shell and core) and solenoid; validation asks for 1.1 x. round_wire's air
+  annulus: 0.02 % of the wire radius fails to mesh, 0.1 % meshes (validation asks for 1 %).
 
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 
