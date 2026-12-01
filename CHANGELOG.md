@@ -2,64 +2,114 @@
 
 ## 0.3.0 (2026-12-01)
 
-Phase 1 of the template library: a parameter schema per model that documentation, a GUI and agents
-can share, two new machine templates and a winding designer. Measured live on the FEMM 5 install of
-the 0.2.x suite (build 20261101); numbers in `docs/femm5-facts.md`, "Machine templates".
+The template library and FEMM Studio: a parameter schema per model that documentation, a web page
+and agents share; six new parametric models (two PM machines, an induction motor, an inductor, a
+transformer, a solenoid), a winding designer, an induction-motor torque-slip experiment, live
+progress for every experiment, a rotor-rotation animation, and a local web GUI. Measured live on
+FEMM 5 build 20261101; numbers in `docs/femm5-facts.md` ("Machine templates", "Induction, inductor,
+transformer and solenoid templates", "Air-gap element with the rotor outside"). 96 MCP tools.
+
+Templates
 
 - `templates.py` (pure): registry of parametric templates with a JSON schema per parameter (type,
   unit, default, bounds or choices, nullable, description, display group), `list_templates`,
   `describe`, `validate` (unknown names with suggestions, types, ranges, aliases such as
   `pole_pairs` -> `poles`, and each template's geometry rules: magnets that do not fit, teeth or
   yokes that vanish, infeasible windings, invalid sectors) and `build`. Bad input raises
-  `TemplateInputError` (`tool_input`, `hint`). The four benchmarks are registered with full specs
-  and explicit units (mesh sizes in problem units, verified live; currents in A, the round wire's
-  as the peak phasor amplitude; frequency in Hz); `benchmarks.BUILDERS` and `femm_build_benchmark`
-  are unchanged.
+  `TemplateInputError` (`tool_input`, `hint`). The four benchmarks (ccore, coilgun, spm,
+  round_wire) are registered with full specs and explicit units (mesh sizes in problem units,
+  verified live); `benchmarks.BUILDERS` and `femm_build_benchmark` are unchanged.
 - `winding.py` (pure): star-of-slots designer for 3-phase windings (single or double layer, optional
   coil span): feasibility with a reason, q, periodicity t = gcd(Q, p), per-slot per-layer phase and
-  sign, slot offset putting phase A's axis at 0 deg, winding factors for any electrical harmonic
-  order (sub-harmonics included). Agrees with `benchmarks.spm_slot_phases` on 12 slots / 4 poles.
-- `templates_pm.py`: `ipm` (inner-rotor interior PM, `layout` "flat" or "v", bridges, centre rib,
-  air pockets, periodic air-gap element) and `spm_outer` (outer-rotor surface PM, stator inside,
-  rotate-and-remesh rotor). Both use the SPM stator code (now `benchmarks._draw_slotted_stator`,
-  which also draws double layers and inward slots; the SPM benchmark's command stream is
-  byte-identical), put the d-axis on phase A at rotor angle 0 (`theta0_deg` 0) and return an
-  analytic `estimate` with its own `tolerance` (`estimate.ipm_gap_b`: one-pole magnetic circuit
-  with saturated bridges). Full machine only.
-- MCP tools `femm_template_list`, `femm_template_describe`, `femm_template_build` (experiments
-  group, 94 tools). `femm_template_build` refuses bad parameters before starting FEMM and sets the
-  session state as `femm_build_benchmark` does.
+  sign, slot offset putting phase A's axis at 0 deg, winding factors for any harmonic order.
+- Six new templates, each with an analytic `estimate` and its own `tolerance`:
+  - `ipm` (`templates_pm.py`): inner-rotor interior PM, `layout` "flat" or "v", bridges, centre
+    rib, air pockets, periodic air-gap element with the rotor inside;
+  - `spm_outer`: outer-rotor surface PM, stator inside; by default a periodic air-gap element with
+    the ROTOR on its OUTER side (`rotor_method` "age", metadata `air_gap_rotor_side` "outer"), or
+    rotate-and-remesh (`rotor_method` "rotate");
+  - `induction` (`templates_induction.py`): three-phase squirrel-cage motor, closed or semi-closed
+    bars; rotor frame at standstill, time-harmonic at the slip frequency, bars as solid conductors
+    in no circuit (ideal end rings, optional `end_ring_factor`), current-fed;
+  - `inductor_ei` (`templates_devices.py`): planar gapped EI core, gap in the centre leg or all
+    legs; Roters fringing and window leakage estimate (15 %);
+  - `transformer`: single phase, two concentric windings, shell or core type; turns ratio (1 %) and
+    leakage inductance by the window formula (10 % shell, 15 % core);
+  - `solenoid`: axisymmetric plunger solenoid with frame, stop and sleeve gap; Maxwell pull (25 %).
+  The PM machines share the SPM stator code (`benchmarks._draw_slotted_stator`; the SPM benchmark's
+  command stream is byte-identical) and put the d-axis on phase A at rotor angle 0.
+- Metadata keys that say what can be run: `slip_test` and `rotor_angles_one_pitch` (induction),
+  `motion` = {groups, direction, step, steps} (solenoid, ccore, coilgun), `inductance_test`
+  ({circuits, currents} for L(I) on inductor_ei, {circuits, current} on transformer),
+  `air_gap_rotor_side` (ipm "inner", spm_outer "outer").
+- MCP tools `femm_template_list`, `femm_template_describe`, `femm_template_build`.
+
+Experiments
+
+- `experiments_induction.torque_vs_slip` and `femm_experiment_torque_vs_slip`: per slip WST torque,
+  bar and rotor loss, torque from the bar loss and from the stator flux linkages, psi per phase,
+  V/A and power factor at the supply frequency; checks for the air-gap power balance (5 %), phase
+  balance (3 %), T(0) and a single maximum; optional averaging over rotor positions
+  (`rotor_angles`). At one frozen rotor position the phase balance above 3 % is informational
+  (`ok: null`, with the spread and the hint to pass `rotor_angles_one_pitch`): slot leakage
+  unbalances the phases at high slip (4.9 / 12.6 / 18.5 % at s = 0.2 / 0.5 / 1; 0.3-0.7 % averaged
+  over four positions); it is a hard check when averaged. The air-gap power balance drifts to
+  -4.4 % at s = 1 on the default (within 5 %); slot-harmonic rotor losses at the fundamental's slip
+  are the likely, not verified, cause.
+- Air-gap element with the rotor outside: `gap_side` ("inner" default, "outer") on `cogging`,
+  `torque_vs_angle`, `back_emf`, `inductance` (dq) and the animation, and on their MCP tools.
+  "outer" steps the outer angle (`mi_modifyboundprop(name, 11, angle)`) and negates
+  `mo_gapintegral`, which is the torque on the inner side (both measured). spm_outer by air-gap
+  element vs rotate-and-remesh at a 0.2 mm gap mesh: cogging peak to peak +0.05 %; mean torque at
+  iq = 10 A vs the dq formula +0.001 % (rotate-and-remesh: +1.35 %); the default-mesh cogging is no
+  longer re-meshing noise (0.554 vs 0.786 N m p-p, virtual-work check PASS instead of FAIL).
+- Progress hook `experiments_core.progress(callback)`: every experiment (and torque_vs_slip, one
+  event per slip and rotor position) reports each measured step with the row just measured, then a
+  done event; a context variable, so it follows the thread that runs the experiment; a raising
+  callback never stops the experiment.
+- `cogging` warns (not an error) below 13 samples per cogging period: the virtual-work check is too
+  coarse there (SPM: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
+
+Animation
+
+- `animation.py` and `femm_animate_rotation`: rotor-rotation GIF, one magnetostatic solve per angle
+  (rotate-and-remesh or air-gap element, inner or outer rotor), fixed |B| colour scale and fixed
+  flux-line levels, angle and torque per frame; the model is restored afterwards. Not a transient
+  simulation.
+
+FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `docs/studio.md`)
+
+- A local web page (standard-library HTTP server on 127.0.0.1, vanilla HTML/CSS/JS, no external
+  requests): template form generated from the registry with validation as you type, cached
+  geometry preview, a job queue (one FEMM engine per job, cancel stops it), live progress and curve
+  over Server-Sent Events, health verdict next to every number, analytic estimates vs FEM,
+  downloads and a reproducing Python snippet. Host, Origin and per-launch token checks.
+- Experiments offered from metadata keys, never template names: rotating machines (cogging,
+  back-EMF, torque vs angle, Ld / Lq, animation; `gap_side` from `air_gap_rotor_side`), torque vs
+  slip with a live curve (induction), force vs position (solenoid, ccore, coilgun), inductance vs
+  current (inductor), inductance matrix (transformer, inductor, actuators).
+- "Parameters used" next to the results (changed-from-default values highlighted, experiment
+  options listed) and "Load these parameters into the form".
+- Cogging steps are at least 13, with the reason in the field hint.
+
+Fixes
+
+- `energy_equals_coenergy` reported FAIL for W' < W in a nonlinear model, which is normal for steel
+  below its maximum-permeability point (default inductor_ei and solenoid: W'/W = 0.984 / 0.980).
+  It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
+- `femm_health_check` sent numpy booleans to MCP clients as the string `"True"` / `"False"`; check
+  results now carry Python booleans.
+- Checked, not a bug: the ipm air-gap annulus has its `<No Mesh>` label (FEMM stores it as a
+  `[NumHoles]` row, which block-label listings do not show); without it the solve fails.
+
+Build and tests
+
 - numpy is a core dependency (the experiments import it unconditionally); the `plots` / `dev`
-  extras keep matplotlib.
-- Fix: `femm_health_check` sent numpy booleans to MCP clients as the string `"True"` /
-  `"False"`; check results now carry Python booleans.
-- Tests: `tests/test_winding.py`, `tests/test_templates.py` (schema, validation, builders through a
-  recording link, the three tools on the fake engine), `tests/live/test_live_templates.py` (mesh and
-  health, mean torque vs the dq formula within 3 %, back-EMF balance and period, cogging period,
-  Ld / Lq, estimates within their tolerance).
-- Four more templates (numbers in `docs/femm5-facts.md`, "Induction, inductor, transformer and
-  solenoid templates"):
-  - `induction` (`templates_induction.py`, family induction-machine): three-phase squirrel-cage
-    motor, closed or semi-closed bars, star-of-slots stator winding; rotor frame at standstill,
-    time-harmonic at the slip frequency, bars as solid conductors in no circuit (ideal end rings,
-    optional `end_ring_factor`), current-fed. Analytic magnetising inductance (15 %).
-  - `inductor_ei` (`templates_devices.py`, inductor): planar gapped EI core, gap in the centre leg
-    or all legs; estimate with Roters fringing and window leakage (15 %).
-  - `transformer` (transformer): single phase, two concentric windings, shell or core type;
-    turns ratio (1 %) and leakage inductance by the window formula (10 % shell, 15 % core).
-  - `solenoid` (actuator): axisymmetric plunger solenoid with frame, stop and sleeve gap; Maxwell
-    pull estimate (25 %).
-- `experiments_induction.torque_vs_slip` and the MCP tool `femm_experiment_torque_vs_slip`
-  (experiments group, 95 tools): per slip WST torque, bar and rotor loss, torque from the bar loss
-  and from the stator flux linkages, psi per phase, V/A and power factor at the supply frequency;
-  checks for the air-gap power balance (5 %), phase balance (3 %; informational at one frozen rotor
-  position, where slot leakage unbalances the phases at high slip, a hard check when averaged), T(0)
-  and a single maximum; optional averaging over rotor positions (`rotor_angles`).
-- Fix: `energy_equals_coenergy` reported FAIL for W' < W in a nonlinear model, which is normal for
-  steel below its maximum-permeability point (default inductor_ei and solenoid: W'/W = 0.984 /
-  0.980). It is now informational there (`ok: null`, CHECK); linear models keep W = W' (2 %).
-- Tests: `tests/test_templates2.py` (validation, builders through a recording link, the pure rules,
-  the experiment on an analytic fake, the tool on the fake engine), `tests/live/test_live_templates2.py`.
+  extras keep matplotlib; the `dev` extra adds pypdf (the manual-section tool and its live test).
+- Offline: `test_winding.py`, `test_templates.py`, `test_templates2.py`, `test_gap_side.py`,
+  `test_progress.py`, `test_animation.py`, `test_studio.py`. Live: `test_live_templates.py`,
+  `test_live_templates2.py`, `test_live_spm_outer_age.py`, `test_live_studio.py` (a preview of every
+  template, one job per machine and per new template through the HTTP API).
 
 ## 0.2.1 (2026-11-09)
 
