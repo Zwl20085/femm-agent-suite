@@ -314,7 +314,7 @@ _WINDING = (
 )
 
 _MACHINE_RETURNS = ("metadata: groups (rotor 1, stator iron 2, coils 3), circuits A/B/C, rotate_groups, torque_groups, "
-                    "air_gap_boundary, rotor_method, slot_phases (per slot, per layer [phase, sign]), winding "
+                    "air_gap_boundary, air_gap_rotor_side (the experiments' gap_side), rotor_method, slot_phases (per slot, per layer [phase, sign]), winding "
                     "(q, t, kw1, kw), radii_mm, d_axis_angle_deg and theta0_deg (0: d-axis on phase A at rotor angle "
                     "0), drive (template for experiments' drive/dq dicts), estimate {gap_B_T, gap_B1_peak_T, "
                     "psi_pm_peak_Wb, cogging_period_deg, tolerance, notes}")
@@ -471,8 +471,9 @@ _register(Template(
     name="spm_outer", family="pm-machine", title="Outer-rotor surface-PM machine",
     description=("Planar outer-rotor surface-PM machine: slotted stator inside with a star-of-slots winding (default "
                  "12 slots / 10 poles, double-layer tooth coils), magnets on the inner surface of the rotor "
-                 "back-iron outside. The rotor moves by rotate-and-remesh (groups 1 and 10); full machine only "
-                 "(no sector)."),
+                 "back-iron outside. The rotor moves through a periodic air-gap element 'AGE' whose OUTER side is "
+                 "the rotor (experiments: gap_side='outer'), or by rotate-and-remesh (groups 1 and 10) with "
+                 "rotor_method='rotate'; full machine only (no sector)."),
     units="millimeters",
     params=(
         _slots(12), _poles(10),
@@ -491,6 +492,10 @@ _register(Template(
         Param("turns_per_slot", "int", "1", 40, "turns per slot (all coil sides; a double layer gets half per layer)",
               "winding", min=1),
         STEEL, MAGNET,
+        Param("rotor_method", "choice", "-", "age", "rotor motion: 'age' (periodic air-gap element 'AGE', rotor on "
+                                                    "its outer side, mesh unchanged between steps) or 'rotate' "
+                                                    "(rotate groups [1, 10] and re-mesh)", "rotor",
+              choices=("age", "rotate")),
         _mesh("mesh_gap", 0.35, "the air gap"), _mesh("mesh_magnet", 1.0, "the magnets"),
         _mesh("mesh_iron", 2.5, "rotor and stator iron"), _mesh("mesh_coil", 2.0, "the coils"),
         SMARTMESH, PRECISION,

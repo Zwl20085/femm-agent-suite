@@ -1,16 +1,19 @@
 """Shared scaffolding of the experiments (pure Python over ``link.call``): block-integral codes,
 value helpers, :class:`Ops` (thin FEMM operations), :class:`Run` (snapshot, pre-flight, outputs),
-the input-error type and current helpers. Imported by :mod:`femm_agent.experiments` and
-:mod:`femm_agent.experiments_sweeps`; it imports neither, so either can be imported first."""
+the input-error type, current helpers and the progress hook (:func:`progress`). Imported by
+:mod:`femm_agent.experiments` and :mod:`femm_agent.experiments_sweeps`; it imports neither, so either
+can be imported first."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import csv
 import json
 import math
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from . import femfile, health, preflight
 
@@ -33,6 +36,54 @@ class ExperimentInputError(ValueError):
     def __init__(self, message: str, hint: str | None = None):
         super().__init__(message)
         self.hint = hint
+
+
+# ============================================================================= air-gap element sides
+# Measured on FEMM 5 build 06Oct2026 (spm_outer, docs/femm5-facts.md): mi_modifyboundprop propnum 10 turns
+# the inner side, 11 the outer side, both counter-clockwise positive; mo_gapintegral(bdry, 0) is the torque
+# on the inner side (counter-clockwise positive), so a rotor on the outer side gets minus that.
+GAP_SIDES = ("inner", "outer")
+GAP_ANGLE_PROP = {"inner": 10, "outer": 11}
+GAP_TORQUE_SIGN = {"inner": 1.0, "outer": -1.0}
+
+
+def check_gap_side(side: Any) -> str:
+    """'inner' or 'outer' (which side of the air-gap element is the rotor), else ExperimentInputError."""
+    if side not in GAP_SIDES:
+        raise ExperimentInputError(f"gap_side must be 'inner' or 'outer', got {side!r}",
+                                   "Pass gap_side='inner' when the rotor is inside the air-gap element (inner-rotor "
+                                   "machine) or 'outer' for an outer rotor; templates return it as air_gap_rotor_side.")
+    return side
+
+
+# ============================================================================= progress hook
+
+_PROGRESS: contextvars.ContextVar[Callable[[dict], Any] | None] = contextvars.ContextVar("femm_progress",
+                                                                                       default=None)
+
+
+@contextlib.contextmanager
+def progress(callback: Callable[[dict], Any] | None) -> Iterator[None]:
+    """Report the progress of every experiment run inside the block to ``callback(event)``.
+
+    After each measured step::
+
+        {"experiment": "cogging", "step": 3, "total": 31, "solves": 3, "elapsed_s": 1.27,
+         "values": {"angle_deg": 2.0, "cogging_torque_Nm": 0.012, ...}}
+
+    ``values`` is the row just measured, keyed by the experiment's column names (derived columns
+    that need the whole sweep, such as virtual work or EMF, are absent). When the experiment has
+    written its outputs, a final ``{"experiment": "cogging", "done": true}``. Events are small and
+    JSON-serialisable (complex numbers as {"re", "im"}, NaN as null). The hook is a context
+    variable: it follows the thread (or asyncio task) that runs the experiment and does not leak
+    into others. A callback that raises does not stop the experiment: the exception is swallowed
+    and one warning is added to the result's ``warnings``. ``callback=None`` turns reporting off
+    inside the block."""
+    token = _PROGRESS.set(callback)
+    try:
+        yield
+    finally:
+        _PROGRESS.reset(token)
 
 
 # ============================================================================= value helpers
@@ -166,8 +217,17 @@ class Ops:
     def set_current(self, circuit: str, value: float | complex) -> None:
         self.call("mi_modifycircprop", circuit, 1, value)
 
-    def set_gap_angle(self, bdry: str, inner_deg: float) -> None:
-        self.call("mi_modifyboundprop", bdry, 10, inner_deg)
+    def set_gap_angle(self, bdry: str, angle_deg: float, side: str = "inner") -> None:
+        """Turn one side of the air-gap element ``bdry``: ``side='inner'`` sets the inner angle
+        (propnum 10), ``'outer'`` the outer angle (propnum 11); both counter-clockwise positive
+        (measured, docs/femm5-facts.md)."""
+        self.call("mi_modifyboundprop", bdry, GAP_ANGLE_PROP[check_gap_side(side)], angle_deg)
+
+    def rotor_gap_torque(self, bdry: str, side: str = "inner") -> float:
+        """Torque on the rotor from ``mo_gapintegral(bdry, 0)``, which is the torque on the INNER side
+        of the element (counter-clockwise positive): with the rotor on the outer side it is minus that
+        (measured on spm_outer: rotor WST +5.349 N m, gap integral -5.290 N m, docs/femm5-facts.md)."""
+        return GAP_TORQUE_SIGN[check_gap_side(side)] * as_float(self.gap_integral(bdry, 0))
 
     def save_as(self, path: str | Path) -> None:
         self.call("mi_saveas", str(path).replace("\\", "/"))
@@ -204,6 +264,30 @@ class Run:
         self.sector_n: int | None = None        # 1/N rotational sector (set by warn_sector)
         self.sector_angle: float | None = None  # sector angle in deg, also when it does not divide 360
         self.torque_from_gap = False            # torque read with mo_gapintegral (full machine on a sector)
+        self.progress_total: int | None = None  # steps the experiment expects (for progress events)
+        self._steps = 0
+        self._progress_failed = False
+
+    # progress events (see progress())
+    def step(self, values: dict, total: int | None = None) -> None:
+        """One measured step: send a progress event to the active callback, if any."""
+        self._steps += 1
+        if total is not None:
+            self.progress_total = total
+        self._emit({"experiment": self.name, "step": self._steps, "total": self.progress_total,
+                    "solves": self.ops.solves, "elapsed_s": round(time.time() - self.t0, 3),
+                    "values": {str(k): _jsonable(v) for k, v in values.items()}})
+
+    def _emit(self, event: dict) -> None:
+        cb = _PROGRESS.get()
+        if cb is None:
+            return
+        try:
+            cb(event)
+        except Exception as e:  # a broken observer must never sink the experiment
+            if not self._progress_failed:
+                self._progress_failed = True
+                self.warnings.append(f"progress callback raised {type(e).__name__}: {e} (further errors ignored)")
 
     # pre-flight (before the first solve)
     def require_groups(self, groups: Sequence[int] | None, what: str = "groups", need_labels: bool = False) -> None:
@@ -322,6 +406,7 @@ class Run:
         json_path = self.dir / f"{self.name}.json"
         out["files"]["json"] = str(json_path)
         json_path.write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+        self._emit({"experiment": self.name, "done": True})
         return out
 
 

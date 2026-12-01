@@ -84,10 +84,14 @@ changes, and torque comes from the gap integral.
 5. Label the rotor-side air (between magnets and `Ri`) and the stator-side air (between `Ro` and
    the bore) as `Air`, with a gap mesh size (the SPM benchmark uses 0.5 mm in a 1.5 mm gap).
 6. Rotate the rotor by `angle` degrees: `femm_call("mi_modifyboundprop", ["AGE", 10, angle])`
-   (propnum 10 = inner angle), then `femm_solve`.
+   (propnum 10 = inner angle), then `femm_solve`. Outer rotor (rotor outside the element, e.g.
+   template spm_outer): propnum 11 (outer angle); both counter-clockwise positive, and only the
+   relative angle changes the solution.
 7. Torque: `femm_gap_results("AGE")` (integrals: torque, force, energy; Br/Bt distribution;
-   harmonics) or `femm_call("mo_gapintegral", ["AGE", 0])`. **Do not** use the WST block integral
-   (code 22) across an air-gap element: it reads about 1e-16 N*m.
+   harmonics) or `femm_call("mo_gapintegral", ["AGE", 0])`: the torque on the INNER side of the
+   element, so an outer rotor's torque is minus it (measured). The experiments do both with
+   `gap_side="outer"`. **Do not** use the WST block integral (code 22) across an air-gap element:
+   it reads about 1e-16 N*m.
 
 Pitfalls: an unknown boundary name is not an error, every gap command returns zeros
 (`femm_gap_results` warns); `femm_point_values` inside the annulus returns `outside: true`;

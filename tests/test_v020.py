@@ -156,7 +156,7 @@ def test_sector_detection_and_warning(tmp_path):
     assert any(x.startswith("poles=6 gives 1.5 per") for x in w)
     full_model = femfile.parse_file(FIX / "spm_age.fem")
     assert preflight.sector_extent_deg(full_model) is None             # AGE alone is not a sector
-    assert ex.cogging(FakeFemm("spm_age.fem"), [1], slots=12, poles=4, steps=5,
+    assert ex.cogging(FakeFemm("spm_age.fem"), [1], slots=12, poles=4, steps=13,
                       out_dir=tmp_path)["warnings"] == []
 
 

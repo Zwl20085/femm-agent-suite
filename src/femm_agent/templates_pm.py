@@ -263,7 +263,9 @@ def _turns_per_layer(turns_per_slot: int, layers: int) -> int:
 
 
 def _machine_meta(kind, path, *, slots, p, w, depth, turns_per_slot, magnet, steel, rotor_method, rotate_groups,
-                  torque_groups, bdry, radii, estimate_d) -> dict[str, Any]:
+                  torque_groups, bdry, radii, estimate_d, gap_rotor_side=None) -> dict[str, Any]:
+    """Common machine metadata. ``air_gap_rotor_side`` ('inner' / 'outer', None without an air-gap
+    element) says which side of the air-gap element 'AGE' is the rotor: the experiments' ``gap_side``."""
     return {
         "kind": kind, "path": str(path), "units": "millimeters", "depth_mm": depth, "slots": slots,
         "pole_pairs": p, "poles": 2 * p, "circuits": ["A", "B", "C"], "turns_per_slot": turns_per_slot,
@@ -271,7 +273,8 @@ def _machine_meta(kind, path, *, slots, p, w, depth, turns_per_slot, magnet, ste
         "slot_angles_deg": w["slot_angles_deg"],
         "winding": {k: w[k] for k in ("q", "q_fraction", "t", "method", "kw1", "kw", "slot_offset_deg")},
         "rotor_method": rotor_method, "rotate_groups": rotate_groups, "torque_groups": torque_groups,
-        "air_gap_boundary": bdry, "center": [0.0, 0.0], "radii_mm": radii, "magnet": magnet, "steel": steel,
+        "air_gap_boundary": bdry, "air_gap_rotor_side": gap_rotor_side if bdry else None,
+        "center": [0.0, 0.0], "radii_mm": radii, "magnet": magnet, "steel": steel,
         "d_axis_angle_deg": 0.0, "theta0_deg": 0.0,
         "drive": {"circuits": ["A", "B", "C"], "poles": 2 * p, "theta0_deg": 0.0},
         "sector": None, "full_machine_only": True,
@@ -397,7 +400,8 @@ def build_ipm(link, path: str, *, slots: int = 24, poles: int | None = None, pol
     meta = _machine_meta("ipm", path, slots=slots, p=p, w=w, depth=depth, turns_per_slot=turns_per_slot,
                          magnet=magnet, steel=steel, rotor_method="age", rotate_groups=[1], torque_groups=[1],
                          bdry="AGE", radii={"rotor": rotor_or, "bridge": geo["bridge_radius"], "age_inner": Ri,
-                                            "age_outer": Ro, "bore": Rs, "outer": stator_or}, estimate_d=est)
+                                            "age_outer": Ro, "bore": Rs, "outer": stator_or}, estimate_d=est,
+                         gap_rotor_side="inner")
     meta.update({"layout": layout, "pole_geometry": {"pole_half_arc_deg": geo["pole_half_arc_deg"],
                                                      "q_axis_web_mm": geo["q_axis_web"],
                                                      "min_radius_mm": geo["min_radius"],
@@ -428,7 +432,7 @@ def build_spm_outer(link, path: str, *, slots: int = 12, poles: int | None = Non
                     slot_open: float = 2.0, tip_h: float = 1.5, slot_w: float = 4.5, slot_depth: float = 7.0,
                     depth: float = 50.0, turns_per_slot: int = 40, steel: str = "M-19 14 mil", magnet: str = "N42",
                     mesh_gap: float = 0.35, mesh_magnet: float = 1.0, mesh_iron: float = 2.5, mesh_coil: float = 2.0,
-                    smartmesh: bool = False, precision: float = 1e-8) -> dict[str, Any]:
+                    rotor_method: str = "age", smartmesh: bool = False, precision: float = 1e-8) -> dict[str, Any]:
     """Planar outer-rotor surface-PM machine (mm), full machine only (no symmetry sector).
 
     The stator is inside (yoke from ``stator_ir`` to the slot bottoms, parallel slots cut inwards
@@ -437,12 +441,22 @@ def build_spm_outer(link, path: str, *, slots: int = 12, poles: int | None = Non
     up to ``rotor_or`` (A = 0 on its outer surface). Defaults: 12 slots, 10 poles, double-layer
     tooth-coil winding (kw1 0.933), N42, M-19 14 mil, 50 mm stack, 40 turns per slot (20 per layer).
 
-    Rotor motion by rotate-and-remesh (``rotor_method='rotate'``): rotate groups [1, 10] about the
-    origin (rotor iron + magnets = 1, rotor-side air ring = 10, sliding circle mid-gap), WST torque
-    on group 1 (experiments ``method='rotate'``, ``torque_groups=[1]``). An air-gap element is not
-    used: its inner side would be the stator here, and the experiments rotate the inner side.
+    Rotor motion:
+
+    * ``rotor_method='age'`` (default): periodic air-gap element 'AGE' between circles at 0.4 and
+      0.6 of the gap, ``<No Mesh>`` between them, the ROTOR on the OUTER side. The experiments step
+      the outer angle (``gap_side='outer'``: ``mi_modifyboundprop('AGE', 11, angle)``) and read the
+      rotor torque from ``mo_gapintegral`` with the sign measured for that arrangement
+      (docs/femm5-facts.md); metadata ``air_gap_rotor_side = 'outer'``. The mesh never changes, so
+      cogging carries no re-meshing noise.
+    * ``rotor_method='rotate'``: rotate groups [1, 10] about the origin (rotor iron + magnets = 1,
+      rotor-side air ring = 10, sliding circle mid-gap) and re-mesh, WST torque on group 1.
+
     Phase A axis and the d-axis (magnet 0 magnetised radially outward, so flux crosses the gap
     outward at 0 deg as in the inner-rotor templates) at 0 deg: ``theta0_deg = 0``."""
+    if rotor_method not in ("age", "rotate"):
+        raise GeometryError(f"rotor_method must be 'age' or 'rotate', got {rotor_method!r}",
+                            "Use rotor_method='age' (air-gap element, default) or 'rotate' (re-mesh).")
     p = 5 if poles is None and pole_pairs is None else estimate.resolve_pole_pairs(poles, pole_pairs,
                                                                                     "build_spm_outer")
     w = winding_for(slots, p, layers, coil_span)
@@ -490,15 +504,27 @@ def build_spm_outer(link, path: str, *, slots: int = 12, poles: int | None = Non
             link.call("mi_addarc", *pol(Rm_out, c + half), *pol(Rm_out, c + span - half), span - 2 * half, 1)
             for e in (c - half, c + half):
                 link.call("mi_addsegment", *pol(Rm_in, e), *pol(Rm_out, e))
-    _circle(link, Ri, maxseg=1, start_deg=0)
-    _set_group_circle(link, 0, 0, rotor_or + 1e-3, 1)
-    _set_group_circle_ring(link, Ri, 10)
+    age = rotor_method == "age"
+    if age:
+        Ri, Ro = stator_or + 0.4 * gap, stator_or + 0.6 * gap     # stator side (inner), rotor side (outer)
+        _set_group_circle(link, 0, 0, rotor_or + 1e-3, 1)
+        link.call("mi_addboundprop", "AGE", 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0)
+        _circle(link, Ro, maxseg=1, bdry="AGE", group=1)
+        _circle(link, Ri, maxseg=1, bdry="AGE", group=0)
+    else:
+        _circle(link, Ri, maxseg=1, start_deg=0)
+        _set_group_circle(link, 0, 0, rotor_or + 1e-3, 1)
+        _set_group_circle_ring(link, Ri, 10)
     for j in range(npole):
         c = j * span
         mdir = c if j % 2 == 0 else c + 180.0
         _label(link, *pol((Rm_in + Rm_out) / 2, c), magnet, magdir=mdir % 360, group=1, meshsize=mesh_magnet)
     _label(link, *pol((Rm_out + rotor_or) / 2, 0.0), steel, group=1, meshsize=mesh_iron)
-    _label(link, *pol((Ri + Rm_in) / 2, 0.0), "Air", group=10, meshsize=mesh_gap)
+    if age:
+        _label(link, *pol((Ro + Rm_in) / 2, 0.0), "Air", group=1, meshsize=mesh_gap)
+        _label(link, *pol((Ri + Ro) / 2, 0.0), "<No Mesh>", group=0)    # the AGE annulus is not meshed
+    else:
+        _label(link, *pol((Ri + Rm_in) / 2, 0.0), "Air", group=10, meshsize=mesh_gap)
 
     # ---- stator inside
     x_bot = _draw_slotted_stator(link, slots=slots, bore=stator_or, slot_open=slot_open, tip_h=tip_h, slot_w=slot_w,
@@ -526,8 +552,11 @@ def build_spm_outer(link, path: str, *, slots: int = 12, poles: int | None = Non
            "tolerance": {"gap_B1_peak_T": 0.15, "psi_pm_peak_Wb": 0.2},
            "notes": "flat-gap SPM (estimate.spm_gap_b with Carter factor), no leakage between magnets, ideal "
                     "steel; FEMM is typically 5-15 % lower (same idealisation as the inner-rotor benchmark)"}
+    radii = {"stator_inner": stator_ir, "bore": stator_or, "magnet_inner": Rm_in, "magnet_outer": Rm_out,
+             "outer": rotor_or}
+    radii.update({"age_inner": Ri, "age_outer": Ro} if age else {"sliding": Ri})
     return _machine_meta("spm_outer", path, slots=slots, p=p, w=w, depth=depth, turns_per_slot=turns_per_slot,
-                         magnet=magnet, steel=steel, rotor_method="rotate", rotate_groups=[1, 10], torque_groups=[1],
-                         bdry=None, radii={"stator_inner": stator_ir, "bore": stator_or, "sliding": Ri,
-                                           "magnet_inner": Rm_in, "magnet_outer": Rm_out, "outer": rotor_or},
-                         estimate_d=est) | {"magnet_arc": magnet_arc, "probe_gap_radius_mm": (stator_or + Ri) / 2}
+                         magnet=magnet, steel=steel, rotor_method=rotor_method,
+                         rotate_groups=[1] if age else [1, 10], torque_groups=[1], bdry="AGE" if age else None,
+                         radii=radii, estimate_d=est, gap_rotor_side="outer" if age else None) | {
+        "magnet_arc": magnet_arc, "probe_gap_radius_mm": (stator_or + Ri) / 2}

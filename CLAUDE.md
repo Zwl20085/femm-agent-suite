@@ -9,7 +9,7 @@ console script `femm-mcp`): an MCP server plus a family of Claude skills (`.clau
 let an agent drive **FEMM 5** (Finite Element Method Magnetics, femm-qt, by David Meeker; MIT app +
 GPL solvers; Windows / macOS / Linux) across all four physics (magnetics, electrostatics, heat
 flow, current flow), and judge whether a result is physically sane. Target: FEMM 5.0 build
-06oct2026 or newer. The skills are the operating manual for *using* the tools; this file is for
+06Oct2026 or newer. The skills are the operating manual for *using* the tools; this file is for
 *changing* the code. Verified FEMM 5 behaviour lives in `docs/femm5-facts.md`.
 
 ## Commands
@@ -20,6 +20,7 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"   # dev install (Pyt
 .venv\Scripts\python -m pytest -m live                         # live tests (need FEMM 5 installed)
 .venv\Scripts\python -m femm_agent                             # run the MCP server (stdio)
 .venv\Scripts\python -m femm_agent --doctor [--json]           # environment diagnosis (also --version)
+.venv\Scripts\python -m femm_agent --studio [--port N] [--no-browser]   # FEMM Studio web GUI (also femm-studio)
 ```
 
 Live tests need `FEMM_DIR` (or a default install) and stay marked `@pytest.mark.live` so CI is
@@ -43,7 +44,8 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |     |-- experiments_sweeps.py  inductance / L(I), AC sweep, parametric
                         |     |-- experiments_induction.py  torque vs slip (rotor-frame cage model; imports
                         |     |                          experiments_core and templates_induction only)
-                        |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers;
+                        |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers,
+                        |     |                          progress(callback): contextvar hook, one event per step;
                         |     |                          imported by both modules above, imports neither
                         |     `-- preflight.py   groups (labels for WST groups) / circuits with coil labels exist,
                         |                        rotational-sector detection (before any solve)
@@ -51,17 +53,30 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   spm sector=N: 1/N with (anti)periodic cut lines + air-gap element)
                         |-- templates.py   registry: parameter schema (type, unit, default, bounds, group) +
                         |                   validate/build for every model; templates_pm.py: ipm (flat/V,
-                        |                   AGE rotor), spm_outer (rotate rotor); winding.py: star of slots;
+                        |                   AGE rotor), spm_outer (AGE with the rotor OUTSIDE: gap_side='outer',
+                        |                   or rotate); winding.py: star of slots;
                         |                   templates_induction.py: cage induction motor (slip frequency,
                         |                   bars in no circuit); templates_devices.py: inductor_ei,
                         |                   transformer (shell/core), axisymmetric plunger solenoid
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries
                         |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib)
+                        |-- animation.py   rotor-rotation frames (one static solve per angle, model restored) +
+                        |                   GIF render with fixed |B| scale and flux-line levels
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)
                         `-- guide.py / doctor.py  skills for skill-less clients (femm_guide), environment
                                             diagnosis (femm_doctor, --doctor); both import no mcp
+
+browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib only, imports no mcp; docs/studio.md)
+                        |-- server.py    ThreadingHTTPServer: Host / Origin / token checks, JSON API, SSE,
+                        |                 files confined to the job folder, static/ (vanilla HTML/CSS/JS)
+                        |-- app.py       Studio: validate, cached preview (one preview engine), job queue
+                        |                 (one engine per job, one job at a time, cancel kills the engine)
+                        |-- offers.py    experiments offered from builder metadata keys (rotate_groups, slip_test,
+                        |                 motion, inductance_test, air_gap_rotor_side; never template names),
+                        |                 option checks, call spec shared by the run and the snippet, headlines
+                        `-- geometry.py  .fem -> planar faces filled by material class, labels, boundaries
 ```
 
 `server.build_server()` creates the server and a `ToolContext` (`tools/_common.py`), then imports
@@ -75,7 +90,7 @@ document/solution state, and raises `ToolInputError(message, hint)` for bad inpu
 session sends is in `FemmLink.journal` (refused ones prefixed `#! `); `femm_journal` and
 `femm_export_pyfemm_script` turn it into replayable scripts.
 
-### Hard facts behind this design (verified live on build 06oct2026)
+### Hard facts behind this design (verified live on build 06Oct2026)
 
 - **Transport.** FEMM 5's bindings all speak one protocol: TCP to `127.0.0.1:48015` (default),
   one request line = one MicroPython expression evaluated inside FEMM, one reply line =

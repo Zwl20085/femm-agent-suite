@@ -274,6 +274,20 @@ def test_default_build_health_not_fail(link, tmp_path_factory, name):
         assert e["ok"] is None and "initial-permeability" in e["message"]
 
 
+def test_round_wire_default_health_not_fail(link, tmp_path_factory):
+    """The round wire's A = 0 circle is its return conductor: without the template's
+    health_not_applicable the boundary rule FAILs, with it the rule is listed as not applicable."""
+    meta, path, _ = _build(link, tmp_path_factory, "round_wire", "round_wire")
+    bare = _health(link, path)
+    na = _health(link, path, not_applicable=meta["health_not_applicable"])
+    b0 = next(c for c in bare["checks"] if c["name"] == "outer_boundary_far_enough")
+    b1 = next(c for c in na["checks"] if c["name"] == "outer_boundary_far_enough")
+    _res("round_wire").update({"bare_verdict": bare["summary"]["verdict"], "bare_boundary_ok": str(b0["ok"]),
+                               "boundary_value": b0["value"], "verdict": na["summary"]["verdict"]})
+    assert b1["ok"] is None and "return conductor" in b1["message"] and b1["value"] == pytest.approx(b0["value"])
+    assert na["summary"]["verdict"] != "FAIL", na["summary"]["failing"]
+
+
 def test_template_build_and_torque_vs_slip_tools_live(tools):
     r = tools.ok("femm_template_build", name="induction", params={"mesh_gap": 0.25}, session="im")
     assert r["template"] == "induction" and r["slip_test"]["poles"] == 4

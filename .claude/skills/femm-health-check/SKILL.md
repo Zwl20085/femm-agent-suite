@@ -65,6 +65,10 @@ femm_health_check(
 | flux | `flux_conservation` | the two `flux_lines` cuts carry the same flux within 5 % | needs `flux_lines` |
 | pm | `pm_operating_point[...]` | min B_m along magdir >= 0.2 Br per magnet label | magnets present |
 
+A rule that does not apply by design (a return conductor as the outer boundary, say) is passed as
+`not_applicable={"outer_boundary_far_enough": "<reason>"}`: it is still listed, with `ok: null` and
+the reason (templates give `health_not_applicable`; see `references/rules.md`).
+
 Extra rows: `solution_matches_model` fails when the `.ans` on disk does not match the loaded mesh
 (re-solve). `summary` = {total, passed, failed, not_applicable, failing, all_ok, verdict}; `facts` carries
 element count, max B, energy, coenergy, torques, forces, P_in, P_loss.

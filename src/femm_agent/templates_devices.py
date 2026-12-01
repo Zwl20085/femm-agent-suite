@@ -226,11 +226,18 @@ def build_inductor_ei(link, path: str, *, gap: float = 1.0, gap_location: str = 
                      "side, core reluctance for linear cores only (library steel taken as ideal), window leakage of "
                      "a coil filling the window; the fringing and window terms share the window and are added as "
                      "independent paths, so the estimate leans high: 15 % tolerance; linear in I (no saturation)")}
+    # L(I) sweep up to 1.5 x the current that puts 2 T into the centre leg by the gap model (ideal iron)
+    i_2t = 2.0 * turns * center_w * 1e-3 * d / l_gap
+    currents = [float(f"{k * i_2t:.3g}") for k in (0.05, 0.25, 0.5, 0.75, 1.0, 1.5)]
     return {"kind": "inductor_ei", "path": str(path), "units": "millimeters", "depth_mm": depth,
             "groups": {"i_bar": 1, "core": 2, "coil": 3}, "circuits": ["coil"], "turns": turns, "current": current,
             "gap_mm": gap, "gap_location": gap_location, "core": core_name, "linear": mu_r is not None,
             "mu_r": mu_r, "J_A_per_mm2": j, "probe_gap_point": [0.0, (yc + yI) / 2],
-            "coil_window_mm": [c2 - c1, hc], "estimate": est}
+            "coil_window_mm": [c2 - c1, hc],
+            "inductance_test": {"circuits": ["coil"], "currents": currents, "current_2T_centre_leg_A": i_2t,
+                                "note": "L(I) currents: 0.05 ... 1.5 x the current for 2 T in the centre leg (gap "
+                                        "model, ideal iron); femm_experiment_inductance(**inductance_test)"},
+            "estimate": est}
 
 
 # ----------------------------------------------------------------------------- transformer
@@ -362,7 +369,14 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
             "circuits": ["primary", "secondary"], "turns_primary": turns_primary, "turns_secondary": turns_secondary,
             "current_primary": current_primary, "current_secondary": current_secondary,
             "short_circuit_secondary_current": -turns_primary / turns_secondary * current_primary,
-            "core": core_name, "linear": mu_r is not None, "mu_r": mu_r, "estimate": est}
+            "core": core_name, "linear": mu_r is not None, "mu_r": mu_r,
+            "inductance_test": {"circuits": ["primary", "secondary"], "current": current_primary,
+                                "note": "inductance matrix at one test current per circuit "
+                                        "(femm_experiment_inductance(**inductance_test)); with a library steel the "
+                                        "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "
+                                        "docs/femm5-facts.md): one current in either winding is not the same "
+                                        "ampere-turns, so mutual_reciprocity is informational there"},
+            "estimate": est}
 
 
 # ----------------------------------------------------------------------------- solenoid (axisymmetric)
@@ -470,12 +484,16 @@ def build_solenoid(link, path: str, *, gap: float = 2.0, plunger_r: float = 6.0,
     j = turns * current / ((c_ro - coil_ri) * (c_z2 - c_z1))
     return {"kind": "solenoid", "path": str(path), "units": "millimeters", "problem": "axisymmetric",
             "groups": {"plunger": 1, "frame": 2, "coil": 3}, "circuits": ["coil"], "turns": turns, "current": current,
-            "gap_mm": gap, "steel": steel_name, "J_A_per_mm2": j, "motion": {"groups": [1], "close_gap": [0.0, 1.0]},
+            "gap_mm": gap, "steel": steel_name, "J_A_per_mm2": j,
+            # motion: what moves and the default force-vs-position sweep (9 steps closing 80 % of the gap)
+            "motion": {"groups": [1], "close_gap": [0.0, 1.0], "direction": [0.0, 1.0], "step": 0.1 * gap,
+                       "steps": 9},
             "probe_gap_point": [plunger_r / 2, (z_t + z_s) / 2],
             "z_mm": {"plunger_bottom": z_b, "plunger_top": z_t, "stop_face": z_s, "frame_top": frame_h},
             "estimate": {"gap_B_T": b, "flux_Wb": phi, "force_N": f, "gap_reluctance": r_g, "sleeve_reluctance": r_s,
-                         "tolerance": {"force_N": 0.25},
+                         "tolerance": {"force_N": 0.25, "gap_B_T": 0.12},
                          "notes": ("magnetic circuit with ideal iron: working gap + radial sleeve gap in series, "
                                    "Maxwell pull B^2 A / (2 mu0) on the plunger face; fringing at the working gap, "
-                                   "leakage to the plunger side and the iron MMF ignored: 25 % while g << r_p and the "
-                                   "steel is unsaturated")}}
+                                   "leakage to the plunger side and the iron MMF ignored: 25 % on the force while g << "
+                                   "r_p and the steel is unsaturated; gap_B_T 12 %, because the force goes as B^2 "
+                                   "(1.12^2 = 1.25)")}}

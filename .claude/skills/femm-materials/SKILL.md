@@ -56,7 +56,7 @@ FEMM 4.2 names and their FEMM 5 equivalents: `references/legacy-names.md`.
 | `BHPoints` + `BH_curve` | nonlinear curve [B (T), H (A/m)] | |
 | `WireD`, `NStrands` | wire diameter, strands | mm, - |
 
-Values measured on build 06oct2026: `M-19 14 mil` is nonlinear (61 B-H points, Sigma 1.923 MS/m,
+Values measured on build 06Oct2026: `M-19 14 mil` is nonlinear (61 B-H points, Sigma 1.923 MS/m,
 d_lam 0.3556 mm); `M-19` is the Metals Handbook DC curve (33 points, Sigma 2.03); `N42` is
 **linear** (no B-H points); `Copper` is 58 MS/m.
 

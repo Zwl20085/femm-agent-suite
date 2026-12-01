@@ -129,7 +129,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | Tool | When / why |
 |---|---|
 | `femm_experiment_force_vs_position` | Move groups step by step, WST force, coenergy and flux linkage per step; checked against virtual work. Actuators, plungers, coilguns. |
-| `femm_experiment_torque_vs_angle` | Torque vs rotor angle by rotate-and-remesh or air-gap element; optional dq drive with a mean-torque check. |
+| `femm_experiment_torque_vs_angle` | Torque vs rotor angle by rotate-and-remesh or air-gap element (`gap_side="outer"` for an outer rotor, as on cogging, back-EMF, inductance and the animation); optional dq drive with a mean-torque check. |
 | `femm_experiment_cogging` | Zero-current torque over cogging periods with harmonics; zero-mean, periodicity and virtual-work checks. |
 | `femm_experiment_back_emf` | Open-circuit flux linkage over one electrical period -> EMF, fundamental, THD, line-line EMF, Ke. |
 | `femm_experiment_inductance` | Self/mutual inductance matrix by flux-linkage differences, or psi_pm, Ld, Lq and dq torque at one rotor position. |
@@ -159,3 +159,4 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_compare_results` | A/B comparison of two experiment results with a relative tolerance (mesh refinement, rotate vs air-gap element, two designs). Offline. |
 | `femm_file_summary` | Parse any FEMM model or solution file offline: problem, materials, boundaries, circuits, groups, magnets; optional mesh .npz. |
 | `femm_plot_field` | Flux-density (B magnitude) colour map PNG from the bulk arrays; the headless substitute for a screenshot. Needs solution. |
+| `femm_animate_rotation` | Rotor-rotation GIF: one magnetostatic solve per rotor angle (rotate-and-remesh or air-gap element), fixed B colour scale and fixed flux-line levels across frames, angle and torque per frame; model restored afterwards. Returns paths only. Planar, needs a document and matplotlib. |

@@ -127,7 +127,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         gap = g0 + position (g0 = gap in the saved model; a two-gap armature has total gap 2 (g0 + position)).
         Moving parts need air around them and their own group (femm_set_group); a group with no objects is
         refused before any solve, listing the groups present. Axisymmetric: x = r, y = z. Afterwards the geometry
-        is moved back and the model re-solved at the saved position (verified on FEMM 5 build 20261101: B and
+        is moved back and the model re-solved at the saved position (verified on FEMM 5 build 06Oct2026: B and
         force identical to the pre-experiment solve); result `left_solved` is true, or false with `next:
         femm_solve(...)` if that last solve failed. The session is left unchecked.
         Example: femm_experiment_force_vs_position(groups=[1], dy=0.25, steps=9). Returns rows
@@ -141,14 +141,18 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                         steps: int = 19, angles: list[float] | None = None,
                                         center: list[float] | None = None, method: str = "rotate",
                                         gap_boundary: str | None = None, torque_groups: list[int] | None = None,
-                                        drive: dict | None = None, session: str = "main") -> dict:
+                                        drive: dict | None = None, gap_side: str = "inner",
+                                        session: str = "main") -> dict:
         """Rotor torque vs mechanical angle (degrees, end point included).
 
         method='rotate': rotates `rotate_groups` about `center` (default [0, 0]) each step and re-meshes;
         torque = WST block integral on `torque_groups` (default rotate_groups; exclude a rotor-side air
         layer from torque_groups). Needs an air layer split by a circle in the gap so the rotor can turn.
         method='age': the model has a FEMM 5 'Periodic Air Gap' boundary (BdryFormat 6) named
-        `gap_boundary`; its inner angle is stepped and torque = mo_gapintegral (mesh never changes).
+        `gap_boundary`; its rotor side is stepped and torque = mo_gapintegral (mesh never changes).
+        `gap_side`: 'inner' (default; inner rotor, inner angle stepped) or 'outer' (outer rotor: outer
+        angle stepped, torque = -mo_gapintegral, which is the inner side's torque); templates return it
+        as air_gap_rotor_side.
         `drive` = {"circuits": ["A","B","C"], "poles": 4, "id": 0, "iq": 10, "theta0_deg": 0} ("poles" = 2p
         preferred, "pole_pairs": p accepted, exactly one)
         makes the phase currents follow the rotor (amplitude-invariant dq; theta_e = p*angle + theta0)
@@ -157,22 +161,26 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                                      angles=angles, start=start, stop=stop, steps=steps,
                                                      center=tuple(center or (0.0, 0.0)), method=method,
                                                      gap_boundary=gap_boundary, torque_groups=torque_groups,
-                                                     drive=drive), need="document")
+                                                     drive=drive, gap_side=gap_side), need="document")
 
     @mcp.tool()
     def femm_experiment_cogging(rotate_groups: list[int], slots: int, poles: int | None = None, steps: int = 31,
                                 periods: float = 1.0, center: list[float] | None = None, method: str = "rotate",
                                 gap_boundary: str | None = None, torque_groups: list[int] | None = None,
-                                pole_pairs: int | None = None, session: str = "main") -> dict:
+                                pole_pairs: int | None = None, gap_side: str = "inner",
+                                session: str = "main") -> dict:
         """Cogging torque: all circuit currents set to 0, torque over `periods` cogging periods
         (360/lcm(slots, poles) mech deg, `steps` samples incl. end point) and its harmonics.
         Give exactly one of `poles` (number of poles, 2p; preferred) or `pole_pairs` (p). `slots`
-        and `poles` are full-machine counts. Same rotor options as femm_experiment_torque_vs_angle.
-        Checks: zero mean, periodic end points, WST vs virtual work. Currents are restored."""
+        and `poles` are full-machine counts. Same rotor options as femm_experiment_torque_vs_angle
+        (including `gap_side`). Checks: zero mean, periodic end points, WST vs virtual work (rotate).
+        Use at least 13 samples per cogging period: below that the virtual-work check is too coarse
+        and fails (a warning says so). Currents are restored."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.cogging, rotate_groups=rotate_groups, slots=slots,
                                                      poles=poles, pole_pairs=pole_pairs, steps=steps, periods=periods,
                                                      center=tuple(center or (0.0, 0.0)), method=method,
-                                                     gap_boundary=gap_boundary, torque_groups=torque_groups),
+                                                     gap_boundary=gap_boundary, torque_groups=torque_groups,
+                                                     gap_side=gap_side),
                         need="document")
 
     @mcp.tool()
@@ -180,7 +188,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                  rpm: float = 1000.0, steps: int = 36,
                                  circuits: list[str] | None = None, center: list[float] | None = None,
                                  method: str = "rotate", gap_boundary: str | None = None,
-                                 psi_estimate: float | None = None, session: str = "main") -> dict:
+                                 psi_estimate: float | None = None, gap_side: str = "inner",
+                                 session: str = "main") -> dict:
         """Open-circuit back-EMF: flux linkage of each circuit (default all) over one electrical period
         (720/poles mech deg, `steps` samples), EMF = omega * dpsi/dtheta (spectral derivative),
         fundamental / THD / harmonics / line-line EMF / Ke. Currents are zeroed and restored.
@@ -188,21 +197,24 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         Example: femm_experiment_back_emf(rotate_groups=[1, 10], poles=4, rpm=1500).
         `psi_estimate` (Wb, peak) adds an analytic comparison (femm_estimate spm_flux_linkage_fundamental).
         On a 1/N sector model (periodic boundaries) rows and summary are as drawn and `full_machine`
-        gives the full-machine values (flux linkage and EMF x N, within 0.05 %, measured on build 20261101).
-        method='rotate' is refused on a sector (use method='age' with gap_boundary).
+        gives the full-machine values (flux linkage and EMF x N, within 0.05 %, measured on build 06Oct2026).
+        method='rotate' is refused on a sector (use method='age' with gap_boundary). `gap_side` as in
+        femm_experiment_torque_vs_angle ('outer' for an outer rotor on an air-gap element).
         (Renamed from femm_experiment_backemf in 0.2.0.)"""
         return run_tool(ctx, session, lambda s: _run(s, experiments.back_emf, rotate_groups=rotate_groups,
                                                      poles=poles, pole_pairs=pole_pairs, rpm=rpm, steps=steps,
                                                      circuits=circuits,
                                                      center=tuple(center or (0.0, 0.0)), method=method,
-                                                     gap_boundary=gap_boundary, psi_estimate=psi_estimate),
+                                                     gap_boundary=gap_boundary, psi_estimate=psi_estimate,
+                                                     gap_side=gap_side),
                         need="document")
 
     @mcp.tool()
     def femm_experiment_inductance(circuits: list[str] | None = None, current: float = 1.0, dq: dict | None = None,
                                    currents: list[float] | None = None,
                                    torque_groups: list[int] | None = None, gap_boundary: str | None = None,
-                                   center: list[float] | None = None, session: str = "main") -> dict:
+                                   center: list[float] | None = None, gap_side: str = "inner",
+                                   session: str = "main") -> dict:
         """Inductance from flux linkage. Default: self/mutual matrix L_jk = (psi_j(I_k=current) - psi_j(0)) / current
         for `circuits` (default all) - subtracting the zero-current solve removes magnet flux. Linear
         models get an energy check (W = 1/2 L I^2).
@@ -213,11 +225,13 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         = 2p preferred, "pole_pairs" accepted)
         at the present rotor position (theta0 = electrical angle of the d-axis from phase A) gives
         psi_pm, Ld, Lq, saliency and the dq torque, checked against the FEM torque on `torque_groups`
-        (WST) or `gap_boundary` (air-gap element). `center` (default [0, 0]) is the rotation centre used to
-        detect a 1/N sector model (then `full_machine` holds the full-machine values)."""
+        (WST) or `gap_boundary` (air-gap element; `gap_side`='outer' negates it for an outer rotor).
+        `center` (default [0, 0]) is the rotation centre used to detect a 1/N sector model (then
+        `full_machine` holds the full-machine values)."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.inductance, circuits=circuits, current=current,
                                                      dq=dq, currents=currents, torque_groups=torque_groups,
-                                                     gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0))),
+                                                     gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)),
+                                                     gap_side=gap_side),
                         need="document")
 
     @mcp.tool()

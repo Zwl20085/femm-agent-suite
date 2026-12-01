@@ -1,6 +1,6 @@
 # Experiment recipes and sanity anchors
 
-Numbers measured on FEMM 5.0 build 06oct2026 (Windows, headless) by `examples/` and the live tests.
+Numbers measured on FEMM 5.0 build 06Oct2026 (Windows, headless) by `examples/` and the live tests.
 Your own model will differ; these anchor the order of magnitude and the size of the method errors.
 
 ## C-core actuator (`femm_build_benchmark("ccore")`)
@@ -74,7 +74,7 @@ femm_compare_results(<rotate cogging json>, <age cogging json>, rtol=0.05, label
 | back-EMF at 1000 rpm | 9.97 V peak (9.977 AGE vs 9.973 rotate), THD 27 % | full-pitch winding, full-arc magnets |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq; mutuals reciprocal to 0.4 % |
 | torque at iq = 10 A, one position | about 12 % off the dq value | EMF harmonics x current |
-| mean torque at iq = 10 A over 0-30 deg | 1.415 N*m | 3/2 p psi_d iq with the FEM flux linkage = 1.428 N*m |
+| mean torque at iq = 10 A over 0-30 deg | 1.425 N*m (trapezoidal sweep mean; 1.415 before 0.3.0, which counted the end point twice) | 3/2 p psi_d iq with the FEM flux linkage = 1.428 N*m |
 | magnet operating point | B_m / Br = 0.70, Pc about 2.5 | load line B_m = Br Pc / (Pc + mu_r) |
 | per step | 0.15 s rotate (incl. re-mesh), 0.19 s AGE | |
 | whole example, about 130 solves | 24.5 s | |
@@ -117,7 +117,7 @@ Template caveats: it is formatted with `str.format(**params)`, so every `{name}`
 that case's `params`, and every literal brace (a Python dict or set in the template) must be
 doubled, `{{` and `}}`. A missing key or a single brace fails that case (listed in
 `summary.errors` as `KeyError: 'J'` or, for a single brace, `KeyError: "'a'"`; verified on build
-20261101) and the other cases still run. The circuit name `coil` is an example:
+06Oct2026) and the other cases still run. The circuit name `coil` is an example:
 use `femm_file_summary` for the real one. The plot x-axis is the first params key.
 Whether `dy` moves toward or away from the core depends on the geometry: confirm the sign on one
 case with `femm_file_summary` or `femm_geometry_summary` before the sweep. Moving a group that

@@ -52,7 +52,7 @@ def model(request, link, tmp_path_factory):
     path = (d / f"{tag}.fem").as_posix()
     meta = templates.build(link, name, path, **params)
     age = meta["rotor_method"] == "age"
-    rot = {"method": "age", "gap_boundary": "AGE"} if age else {"method": "rotate"}
+    rot = {"method": "age", "gap_boundary": "AGE", "gap_side": meta["air_gap_rotor_side"]} if age else {"method": "rotate"}
     RESULTS.setdefault(tag, {})
     return {"tag": tag, "meta": meta, "path": path, "age": age, "rot": rot, "dir": d, "cache": {},
             "common": {"out_dir": d / "exp", "restore_path": path}, "res": RESULTS[tag]}
@@ -145,7 +145,8 @@ def test_d_cogging_period(link, model):
 @pytest.mark.parametrize("i_d", [5.0, -5.0])
 def test_e_dq_inductances(link, model, i_d):
     meta = model["meta"]
-    kw = {"gap_boundary": "AGE"} if model["age"] else {"torque_groups": meta["torque_groups"]}
+    kw = ({"gap_boundary": "AGE", "gap_side": meta["air_gap_rotor_side"]} if model["age"]
+          else {"torque_groups": meta["torque_groups"]})
     r = ex.inductance(link, dq=dict(meta["drive"], id=i_d, iq=5.0), **kw, **model["common"])
     ld, lq = r["summary"]["Ld_H"], r["summary"]["Lq_H"]
     model["res"].update({f"e_Ld_H_id{i_d:+g}": ld, f"e_Lq_H_id{i_d:+g}": lq, f"e_Lq_over_Ld_id{i_d:+g}": lq / ld})

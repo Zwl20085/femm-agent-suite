@@ -27,7 +27,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
     def femm_health_check(checks: list[str] | None = None, rotor_groups: list[int] | None = None,
                           stator_groups: list[int] | None = None, force_groups: list[int] | None = None,
                           reaction_groups: list[int] | None = None, flux_lines: list[list[list[float]]] | None = None,
-                          b_limit: float = 1.8, session: str = "main") -> dict:
+                          b_limit: float = 1.8, not_applicable: dict[str, str] | None = None,
+                          session: str = "main") -> dict:
         """Judge a loaded magnetics solution against physics invariants. Needs the model saved and femm_solve done.
         `checks`: subset of mesh, precision, energy, saturation, boundary, torque, force, ac, flux, pm (default all
         that apply). `rotor_groups` / `stator_groups`: group numbers for the torque check (WST on one vs minus the
@@ -36,14 +37,17 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         1.8). Returns {checks: [{name, ok, value, expected, tolerance, message}], summary, facts}; summary.verdict
         is PASS (none failed, >= 1 passed, none inconclusive), CHECK (nothing applicable or some ok=null) or FAIL
         (any failed). Marks the session `checked` until the next solve/load. Invariants pass self-consistent wrong
-        models: also compare a key number with femm_estimate(name, args, fem_value=...)."""
+        models: also compare a key number with femm_estimate(name, args, fem_value=...). `not_applicable`:
+        {rule_name: reason} for rules that do not apply to this model by design; the rule is still computed and
+        listed with ok=null and the reason (e.g. {"outer_boundary_far_enough": "the A = 0 circle is the return
+        conductor"}; templates return it as health_not_applicable). Unknown rule names are an input error."""
         def go(s: Session) -> Any:
             if s.physics != "magnetics":
                 raise ToolInputError("femm_health_check covers magnetics models", "Open a .fem model and solve it.")
             path = _saved_model(s)
             res = diagnostics.run(s.link, path, checks, rotor_groups=rotor_groups, stator_groups=stator_groups,
                                   force_groups=force_groups, reaction_groups=reaction_groups, flux_lines=flux_lines,
-                                  b_limit=b_limit)
+                                  b_limit=b_limit, not_applicable=not_applicable)
             s.checked = True
             return res
         return run_tool(ctx, session, go, need="solution")
@@ -142,6 +146,41 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                  "elements_shape": list(m.elements().shape)}
             return out
         return envelope(go)
+
+    @mcp.tool()
+    def femm_animate_rotation(rotate_groups: list[int], start: float = 0.0, stop: float = 90.0, steps: int = 24,
+                              angles: list[float] | None = None, method: str = "rotate",
+                              gap_boundary: str | None = None, center: list[float] | None = None,
+                              torque_groups: list[int] | None = None, zero_currents: bool = False,
+                              fps: float = 8.0, b_max: float | None = None, levels: int = 20,
+                              png_frames: bool = False, zoom: list[float] | None = None,
+                              gap_side: str = "inner", session: str = "main") -> dict:
+        """Rotor-rotation GIF of the open planar magnetics model: |B| colour map with a FIXED colour
+        scale and flux lines (contours of A) at FIXED levels across frames, geometry outline, rotor
+        angle and torque per frame. A sequence of magnetostatic solves (one per angle), not a
+        transient simulation. Angles in mechanical degrees: `angles`, or `steps` frames from `start`
+        towards `stop` with the end point excluded (use stop = start + 360/poles for one electrical
+        period, which then loops seamlessly). Same rotor options as femm_experiment_torque_vs_angle:
+        method='rotate' rotates `rotate_groups` about `center` and re-meshes (torque = WST on
+        `torque_groups`); method='age' steps the air-gap element `gap_boundary` (the only one is
+        used if omitted; the rotor side is turned for display; `gap_side`='outer' for an outer rotor
+        such as spm_outer, see its air_gap_rotor_side). `zero_currents` = open circuit.
+        `b_max` (T) fixes the colour scale (default the 99.5th percentile over all frames); `levels`
+        flux lines; `zoom` [xmin, xmax, ymin, ymax]; `png_frames` also writes frame_000.png ... .
+        The model is restored and re-solved afterwards; the session is left unchecked. Returns paths
+        (files.gif, csv, json), animation {frames, b_max_T, flux_levels}, rows [angle, torque,
+        B max, elements]; never frame arrays. Needs matplotlib. Example: femm_animate_rotation(
+        rotate_groups=[1], method='age', gap_boundary='AGE', stop=90, steps=24)."""
+        from .. import animation
+        from .experiments import _run
+
+        def go(s: Session) -> Any:
+            angs = animation.frame_angles(start, stop, steps, angles)
+            return _run(s, animation.animate_rotation, angles=angs, rotate_groups=rotate_groups, method=method,
+                        gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)), torque_groups=torque_groups,
+                        zero_currents=zero_currents, fps=fps, b_max=b_max, levels=levels, png_frames=png_frames,
+                        zoom=zoom, gap_side=gap_side)
+        return run_tool(ctx, session, go, need="document")
 
     @mcp.tool()
     def femm_plot_field(path: str | None = None, zoom: list[float] | None = None, save_arrays: bool = False,

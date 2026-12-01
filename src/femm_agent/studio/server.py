@@ -1,0 +1,317 @@
+"""HTTP layer of FEMM Studio: standard library only (http.server), bound to 127.0.0.1.
+
+Security model (a local server that can start FEMM and write files):
+
+* listens on 127.0.0.1 only; there is no remote mode;
+* every request must carry ``Host: 127.0.0.1:<port>`` or ``localhost:<port>`` (DNS rebinding);
+* a request with an ``Origin`` other than this server's is refused, and so is a state-changing
+  request a browser marks ``Sec-Fetch-Site: cross-site`` / ``same-site`` (CSRF);
+* every ``/api/`` call needs the per-launch random token (``X-Studio-Token`` header; GET requests
+  may pass ``?token=`` instead, for EventSource, images and downloads); POST bodies must be JSON;
+* no endpoint runs scripts or FEMM commands: the page can only pick a registered template, its
+  validated parameters and the offered experiments with range-checked options;
+* files are served only from the job's own output folder (resolved path inside it, regular file)
+  and the fixed set of packaged static files.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import mimetypes
+import re
+import secrets
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from .. import templates
+from .app import Studio, StudioError, template_catalogue, validate
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_BODY = 256 * 1024
+FILE_TYPES = {".png": "image/png", ".gif": "image/gif", ".csv": "text/csv; charset=utf-8",
+              ".json": "application/json", ".fem": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8"}
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
+       "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+_JOB_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
+
+
+class StudioHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(self, studio: Studio, port: int = 0, token: str | None = None, quiet: bool = True):
+        self.studio = studio
+        self.token = token or secrets.token_urlsafe(24)
+        self.quiet = quiet
+        super().__init__(("127.0.0.1", port), Handler)
+        self.port = self.server_address[1]
+        self.allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.allowed_origins = {f"http://{h}" for h in self.allowed_hosts}
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/#token={self.token}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: StudioHTTPServer
+    server_version = "FEMMStudio"
+    sys_version = ""
+
+    # ------------------------------------------------------------------ plumbing
+    def log_message(self, fmt: str, *args: Any) -> None:
+        if not self.server.quiet:
+            super().log_message(fmt, *args)
+
+    def _headers(self, status: int, ctype: str, length: int | None = None, extra: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    def _drain(self) -> None:
+        """Read an unread request body before answering (else Windows resets the connection and the
+        client never sees the refusal); bodies above 4 x MAX_BODY are left and the connection closes."""
+        if getattr(self, "_body_done", False):
+            return
+        self._body_done = True
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return
+        if 0 < n <= 4 * MAX_BODY:
+            try:
+                self.rfile.read(n)
+            except OSError:
+                pass
+
+    def _json(self, status: int, payload: Any) -> None:
+        self._drain()
+        body = json.dumps(payload, allow_nan=False, default=str).encode("utf-8")
+        self._headers(status, "application/json; charset=utf-8", len(body))
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _ok(self, result: Any) -> None:
+        self._json(200, {"ok": True, "result": result})
+
+    def _fail(self, status: int, message: str, hint: str | None = None) -> None:
+        self._json(status, {"ok": False, "error": {"message": message, "hint": hint}})
+
+    # ------------------------------------------------------------------ security
+    def _guard(self, api: bool, state_changing: bool, query: dict) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in self.server.allowed_hosts:
+            self._fail(403, "forbidden host", "Open the Studio at the 127.0.0.1 address it printed.")
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.strip().lower() not in self.server.allowed_origins:
+            self._fail(403, "cross-origin request refused", None)
+            return False
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if state_changing and site in ("cross-site", "same-site"):
+            self._fail(403, "cross-site request refused", None)
+            return False
+        if api:
+            tok = self.headers.get("X-Studio-Token")
+            if tok is None and not state_changing:
+                tok = (query.get("token") or [None])[0]
+            if not tok or not hmac.compare_digest(str(tok).encode(), self.server.token.encode()):
+                self._fail(401, "missing or wrong studio token",
+                           "Open the full address printed by femm-studio (it carries the token).")
+                return False
+        return True
+
+    def _body(self) -> Any:
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise StudioError("POST bodies must be application/json", "Send JSON.", status=415)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > MAX_BODY:
+            self._drain()
+            raise StudioError("request body too large or without length", None, status=413)
+        raw = self.rfile.read(n) if n else b""
+        self._body_done = True
+        try:
+            return json.loads(raw.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise StudioError("body is not valid JSON", None) from None
+
+    # ------------------------------------------------------------------ verbs
+    def do_GET(self) -> None:          # noqa: N802
+        self._dispatch("GET")
+
+    def do_HEAD(self) -> None:         # noqa: N802
+        self._dispatch("HEAD")
+
+    def do_POST(self) -> None:         # noqa: N802
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:          # noqa: N802
+        self._dispatch("PUT")
+
+    def do_DELETE(self) -> None:       # noqa: N802
+        self._dispatch("DELETE")
+
+    def do_PATCH(self) -> None:        # noqa: N802
+        self._dispatch("PATCH")
+
+    def _dispatch(self, method: str) -> None:
+        url = urllib.parse.urlsplit(self.path)
+        path = url.path
+        query = urllib.parse.parse_qs(url.query)
+        api = path.startswith("/api/") or path == "/api"
+        state_changing = method not in ("GET", "HEAD")
+        if not self._guard(api, state_changing, query):
+            return
+        try:
+            if not api:
+                if method not in ("GET", "HEAD"):
+                    return self._fail(405, "method not allowed")
+                return self._static(path)
+            parts = [urllib.parse.unquote(p) for p in path.split("/")[2:]]
+            self._api(method, parts, query)
+        except StudioError as e:
+            self._json(e.status, e.payload())
+        except BrokenPipeError:
+            pass
+        except Exception as e:                       # answer, never crash the server thread
+            self._fail(500, f"{type(e).__name__}: {e}", "Unexpected server error; see the console.")
+
+    # ------------------------------------------------------------------ static files
+    def _static(self, path: str) -> None:
+        name = "index.html" if path in ("/", "/index.html") else (path[len("/static/"):] if path.startswith("/static/")
+                                                                    else None)
+        allowed = {p.name for p in STATIC_DIR.iterdir() if p.is_file()} if STATIC_DIR.is_dir() else set()
+        if name is None or name not in allowed:
+            return self._fail(404, "not found")
+        data = (STATIC_DIR / name).read_bytes()
+        self._headers(200, STATIC_TYPES.get(Path(name).suffix, "application/octet-stream"), len(data))
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    # ------------------------------------------------------------------ API
+    def _api(self, method: str, parts: list[str], query: dict) -> None:
+        st = self.server.studio
+        n = len(parts)
+        if method in ("GET", "HEAD") and parts == ["status"]:
+            return self._ok(st.status())
+        if method in ("GET", "HEAD") and parts == ["doctor"]:
+            return self._ok(st.doctor())
+        if method in ("GET", "HEAD") and parts == ["templates"]:
+            return self._ok(template_catalogue())
+        if method in ("GET", "HEAD") and n == 2 and parts[0] == "templates":
+            try:
+                return self._ok(templates.describe(parts[1]))
+            except templates.TemplateInputError as e:
+                raise StudioError(str(e), e.hint, status=404) from None
+        if method == "POST" and parts == ["validate"]:
+            body = self._body() or {}
+            try:
+                full = validate(body.get("template"), body.get("params"))
+            except StudioError as e:
+                return self._json(200, e.payload())          # a validation answer, not a transport error
+            return self._ok({"params": full})
+        if method == "POST" and parts == ["preview"]:
+            body = self._body() or {}
+            return self._ok(st.preview(body.get("template"), body.get("params")))
+        if parts[:1] == ["jobs"]:
+            if method in ("GET", "HEAD") and n == 1:
+                return self._ok({"jobs": st.queue_info()})
+            if method == "POST" and n == 1:
+                body = self._body() or {}
+                return self._ok(st.submit(body.get("template"), body.get("params"), body.get("experiments")))
+            if n >= 2 and not _JOB_RE.match(parts[1]):
+                raise StudioError("no such job", None, status=404)
+            if method in ("GET", "HEAD") and n == 2:
+                return self._ok(st.job_view(parts[1]))
+            if method == "POST" and n == 3 and parts[2] == "cancel":
+                return self._ok(st.cancel(parts[1]))
+            if method == "GET" and n == 3 and parts[2] == "events":
+                return self._events(parts[1])
+            if method in ("GET", "HEAD") and n >= 4 and parts[2] == "files":
+                return self._file(parts[1], parts[3:])
+        self._fail(404 if method in ("GET", "HEAD", "POST") else 405, "no such endpoint")
+
+    def _file(self, job_id: str, rel_parts: list[str]) -> None:
+        job = self.server.studio.get(job_id)
+        root = job.dir.resolve()
+        if any(p in ("", ".", "..") or "\\" in p or ":" in p or "\x00" in p for p in rel_parts):
+            raise StudioError("bad file path", None, status=400)
+        target = root.joinpath(*rel_parts)
+        try:
+            resolved = target.resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise StudioError("no such file", None, status=404) from None
+        if root not in resolved.parents or not resolved.is_file():
+            raise StudioError("no such file", None, status=404)
+        ctype = FILE_TYPES.get(resolved.suffix.lower())
+        if ctype is None:
+            raise StudioError("file type not served", None, status=404)
+        data = resolved.read_bytes()
+        extra = {}
+        if resolved.suffix.lower() in (".csv", ".fem", ".py", ".json") and "download" in self.path:
+            extra["Content-Disposition"] = f'attachment; filename="{resolved.name}"'
+        self._headers(200, ctype, len(data), extra)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _events(self, job_id: str) -> None:
+        job = self.server.studio.get(job_id)
+        try:
+            start = int(self.headers.get("Last-Event-ID", "-1")) + 1
+        except ValueError:
+            start = 0
+        self._headers(200, "text/event-stream; charset=utf-8", None, {"Connection": "close"})
+        self.wfile.write(b"retry: 2000\n\n")
+        self.wfile.flush()
+        i = max(start, 0)
+        last_beat = time.time()
+        try:
+            while True:
+                with job.cond:
+                    if i >= len(job.events) and not job.terminal:
+                        job.cond.wait(timeout=10.0)
+                    batch = job.events[i:]
+                    done = job.terminal and i + len(batch) >= len(job.events)
+                for ev in batch:
+                    data = json.dumps(ev, allow_nan=False, default=str)
+                    self.wfile.write(f"id: {ev['seq']}\ndata: {data}\n\n".encode())
+                    i = ev["seq"] + 1
+                if batch:
+                    self.wfile.flush()
+                    last_beat = time.time()
+                elif time.time() - last_beat > 9.0:
+                    self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+                    last_beat = time.time()
+                if done:
+                    self.wfile.write(b"event: end\ndata: {}\n\n")
+                    self.wfile.flush()
+                    return
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            return
+
+
+def make_server(studio: Studio, port: int = 0, token: str | None = None, quiet: bool = True) -> StudioHTTPServer:
+    return StudioHTTPServer(studio, port, token, quiet)
+
+
+mimetypes.add_type("text/javascript", ".js")

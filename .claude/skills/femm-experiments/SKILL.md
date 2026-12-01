@@ -48,7 +48,7 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_torque_vs_angle` | `rotate_groups`, `start`/`stop`/`steps` or `angles`, `center`, `method` ("rotate"/"age"), `gap_boundary`, `torque_groups`, `drive` | torque, gap torque, virtual-work torque, coenergy, psi, currents (driven), dq torque | torque vs virtual work (10 % RMS of peak, fixed currents only), WST vs gap torque (10 %), ripple (informational), mean torque vs 3/2 p (psi_d iq - psi_q id) (8 %, driven) |
 | `femm_experiment_cogging` | `rotate_groups`, `slots`, `poles` (= 2p), `steps`, `periods`, `method`, `gap_boundary`, `torque_groups` | cogging torque over 360/lcm(Q, 2p) degrees, peak to peak, rms, harmonics per period and per revolution | zero mean (5 %), periodic end points (10 %), WST vs virtual work (15 %, rotate route) |
 | `femm_experiment_back_emf` | `rotate_groups`, `poles` (= 2p), `rpm`, `steps`, `circuits`, `method`, `gap_boundary`, `psi_estimate` | psi and EMF per phase over one electrical period, fundamental (peak, rms), THD, harmonics, line-line EMF, Ke | three-phase balance (3 %), half-wave antisymmetry (5 %), psi vs analytic (20 %) |
-| `femm_experiment_inductance` | `circuits`, `current`, or `dq` = {circuits, poles, theta0_deg, id, iq}, `torque_groups`/`gap_boundary` | L matrix from (psi(I) - psi(0)) / I; or psi_pm, Ld, Lq, saliency, dq torque vs FEM torque | W = 1/2 L I^2 (linear, no magnets), mutual reciprocity (3 %), FEM torque vs dq (15 %) |
+| `femm_experiment_inductance` | `circuits`, `current`, or `dq` = {circuits, poles, theta0_deg, id, iq}, `torque_groups`/`gap_boundary` | L matrix from (psi(I) - psi(0)) / I; or psi_pm, Ld, Lq, saliency, dq torque vs FEM torque | W = 1/2 L I^2 (linear, no magnets), mutual reciprocity (3 %; informational for nonlinear / PM models, whose secant mutuals at one test current are not reciprocal), FEM torque vs dq (15 %) |
 | `femm_experiment_ac_sweep` | `frequencies` (Hz), `circuits`, `current` | Z, R(f), L(f) = Im Z / omega, losses total/resistive/hysteresis | 1/2 Re(V conj I) = total losses per frequency (5 %) |
 | `femm_experiment_inductance(currents=[...])` | `currents` list of distinct non-zero amps, `circuits` | rows [circuit, current_A, psi_Wb, L_secant_H, L_incremental_H]: secant (psi(I) - psi(0)) / I and incremental dpsi/dI by finite differences through the 0 A point; each circuit alone, one solve per current (a saturating core shows both falling with I) | energy check per point (W = 1/2 L I^2 for linear models without magnets) |
 | `femm_experiment_parametric` | `cases` [{name, params, commands}], `outputs` [{kind: point/block/circuit/gap/line/expr, ...}], `template` | one row per case | collected errors per case |
@@ -90,6 +90,13 @@ Wb-turn, inductance H. Planar results include the model depth.
 | torque | WST block integral 22 on `torque_groups` | `mo_gapintegral(name, 0)` (WST reads ~0 here) |
 | mesh noise | mesh changes every step | mesh fixed |
 | agreement on the SPM | cogging 0.3824 N*m p-p | 0.3835 N*m p-p (0.3 %) |
+| outer rotor (spm_outer) | cogging re-meshing noise at a 0.35 mm gap mesh (0.79 N*m p-p, VW check FAIL); 0.5373 at 0.2 mm | `gap_side="outer"`: outer angle (propnum 11) stepped, torque = -mo_gapintegral; 0.5543 at 0.35 mm, 0.5376 at 0.2 mm (+0.05 %) |
+
+`gap_side` ("inner" default, "outer") exists on the cogging, torque-vs-angle, back-EMF,
+inductance (dq) and animation tools; templates return it as `air_gap_rotor_side`. With the rotor
+outside and the default "inner", the stator side turns and the torque has the wrong sign; the
+experiments refuse that before solving when the `rotate_groups`' block labels are all on the
+other side of the element (pass the rotor's groups as `rotate_groups` even for `method="age"`).
 
 Run both on important results and compare with `femm_compare_results(a_json, b_json, rtol=0.05)`.
 
@@ -100,7 +107,11 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   force on `force_groups`; an attracting armature moved away from the core shows negative force.
 - **Cogging**: the period is 360 / lcm(Q, 2p) mechanical degrees (`femm_estimate
   ("cogging_period_deg")`). A non-zero mean means a current is still on or the sweep does not span
-  whole periods. Use enough steps per period (31 by default) and both routes when the number matters.
+  whole periods. Use enough steps per period (31 by default; at least 13, below which the
+  virtual-work check fails: 9 steps 32.7 % RMS on the SPM, and the result warns; the check runs on
+  rotate-and-remesh only: by the air-gap element the SPM would give 19.1 % at 13 steps, 6.5 % at 31)
+  and both routes
+  when the number matters.
 - **Back-EMF**: EMF = omega x dpsi/dtheta by spectral derivative. A large THD is normal for full-pitch
   windings with full-arc magnets (27 % on the SPM). Use the fundamental for dq work.
 - **Ld / Lq**: subtracting the zero-current solve removes magnet flux; with saturating iron these are

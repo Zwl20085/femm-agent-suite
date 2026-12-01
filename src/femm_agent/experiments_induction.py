@@ -226,13 +226,23 @@ def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: flo
                 ops.call("mi_probdef", fs, units, ptype, prec, depth, minang, acs)
                 ops.solve()
                 a = acc[k]
-                a["T"] += as_float(ops.block_integral(BI_TORQUE, rotor_groups))
-                a["Pb"] += as_float(ops.block_integral(BI_LOSS_RES, bar_groups))
-                a["Pr"] += as_float(ops.block_integral(BI_LOSS_TOTAL, rotor_groups))
+                t_k = as_float(ops.block_integral(BI_TORQUE, rotor_groups))
+                pb_k = as_float(ops.block_integral(BI_LOSS_RES, bar_groups))
+                pr_k = as_float(ops.block_integral(BI_LOSS_TOTAL, rotor_groups))
+                a["T"] += t_k
+                a["Pb"] += pb_k
+                a["Pr"] += pr_k
+                psi_k = {}
                 for c in circuits:
                     cp = ops.circuit(c)
+                    psi_k[c] = cp["flux"]
                     a["psi"][c] += cp["flux"]
                     a["V"][c] += cp["voltage"]
+                # progress: this solve (one slip at one rotor position), named like the result columns
+                run.step({"slip": s, "slip_frequency_Hz": fs, "rotor_angle_deg": ang, "torque_Nm": t_k,
+                          "torque_from_bar_loss_Nm": pb_k / (s * w_sync) if s > 0 else None, "bar_loss_W": pb_k,
+                          "rotor_loss_W": pr_k, **{f"psi_{c}_Wb": abs(psi_k[c]) for c in circuits}},
+                         len(angles) * len(vals))
                 ops.close_post()
     finally:
         if turned:

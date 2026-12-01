@@ -9,7 +9,7 @@ from typing import Any, Callable, Sequence
 from . import estimate, health, plotting
 from .experiments_core import (BI_ENERGY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE, POINT_FIELDS, _SETUP_RE,
                           ExperimentInputError, Ops, Run, _flat, _jsonable, _named, _num, _restore_currents, as_complex,
-                          as_float)
+                          as_float, check_gap_side)
 
 
 # ============================================================================= inductance
@@ -18,7 +18,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                currents: Sequence[float] | None = None,
                torque_groups: Sequence[int] | None = None, gap_boundary: str | None = None,
                center: Sequence[float] = (0.0, 0.0), out_dir=None,
-               restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+               restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None,
+               gap_side: str = "inner") -> dict:
     """Inductance matrix by flux-linkage differences: L_jk = (psi_j(I_k = current) - psi_j(0)) / current
     (subtracting the zero-current solve removes PM flux; for saturating iron this is the secant
     inductance about the PM operating point).
@@ -27,7 +28,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
     ``"pole_pairs": p``) instead injects d- and q-axis currents at the present rotor position
     (theta0 = electrical angle of the d-axis w.r.t. phase A) and returns psi_pm, Ld, Lq, saliency
     and the dq torque, checked against the FEM torque (WST on ``torque_groups`` or
-    ``mo_gapintegral(gap_boundary, 0)``).
+    ``mo_gapintegral(gap_boundary, 0)``, negated with ``gap_side='outer'`` for a rotor on the outer
+    side of the air-gap element).
 
     ``currents = [I1, I2, ...]`` (A) gives L(I) instead: for each circuit (default all) and each
     current, only that circuit carries the current; rows are (circuit, current, psi, L_secant =
@@ -37,6 +39,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
     ``center`` (problem units, default (0, 0)) is the rotation centre used to detect a rotational
     sector (as in the rotating experiments); on a 1/N sector ``full_machine`` is added."""
     run = Run(link, "inductance", out_dir, restore_path, solve_timeout, tag)
+    check_gap_side(gap_side)
     ops = run.ops
     allc = run.circuit_names()
     run.require_circuits(circuits)
@@ -67,7 +70,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
         if torque_groups:
             extra["torque"] = as_float(ops.block_integral(BI_TORQUE, torque_groups))
         elif gap_boundary:
-            extra["torque"] = as_float(ops.gap_integral(gap_boundary, 0))
+            extra["torque"] = ops.rotor_gap_torque(gap_boundary, gap_side)
         ops.close_post()
         return fl, extra
 
@@ -86,6 +89,7 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 pd, pq = estimate.park(fl[names[0]], fl[names[1]], fl[names[2]], th)
                 res[key] = {"id": a, "iq": b, "psi_d": pd, "psi_q": pq, **extra}
                 rows.append([key, a, b, pd, pq, extra.get("torque")])
+                run.step(dict(zip(["case", "id_A", "iq_A", "psi_d_Wb", "psi_q_Wb", "torque_Nm"], rows[-1])), len(cases))
             psi_pm = res["zero"]["psi_d"]
             ld = (res["d"]["psi_d"] - psi_pm) / i_d if i_d else None
             lq = (res["q"]["psi_q"] - res["zero"]["psi_q"]) / i_q if i_q else None
@@ -109,7 +113,9 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
             circuits = list(circuits) if circuits is not None else run.default_circuits()
             if not circuits:
                 raise ExperimentInputError("no circuits in the model")
+            total = 1 + len(circuits) * len(currents)
             base, _ = solve_and_read({})
+            run.step({"circuit": None, "current_A": 0.0, **{f"psi_{c}_Wb": base[c] for c in circuits}}, total)
             lin = run.linear_no_pm()
             curves = {}
             for ck in circuits:
@@ -117,6 +123,8 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 for i in currents:
                     fl, extra = solve_and_read({ck: i}, want_energy=True)
                     psis.append(fl[ck])
+                    run.step({"circuit": ck, "current_A": i, "psi_Wb": fl[ck],
+                              "L_secant_H": (fl[ck] - base[ck]) / i}, total)
                     run.checks.append(_named(health.energy_consistency(extra["energy"], [fl[ck]], [i], linear=lin),
                                              f"energy_vs_flux_linkage[{ck}@{i:g}A]"))
                 curve = l_of_i(currents, psis, base[ck])
@@ -143,7 +151,9 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 raise ExperimentInputError("no circuits in the model",
                                          "Add one with femm_add_circuit(name=...), then femm_set_block_prop(x=, y=, "
                                          "material=, circuit=<name>, turns=<N>) on each coil label.")
+            total = 1 + len(circuits)
             base, _ = solve_and_read({})
+            run.step({"excited_circuit": None, "current_A": 0.0, **{f"psi_{c}_Wb": base[c] for c in circuits}}, total)
             lin = run.linear_no_pm()
             M = []
             for ck in circuits:
@@ -151,23 +161,45 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                 col = [(fl[cj] - base[cj]) / current for cj in circuits]
                 M.append(col)
                 rows.append([ck, current] + col)
+                run.step(dict(zip(["excited_circuit", "current_A"] + [f"psi_{c}_per_A" for c in circuits], rows[-1])),
+                         total)
                 run.checks.append(_named(health.energy_consistency(extra["energy"], [fl[ck]], [current], linear=lin),
                                          f"energy_vs_flux_linkage[{ck}]"))
             Lmat = [[M[k][j] for k in range(len(circuits))] for j in range(len(circuits))]  # L[j][k]
             summary = {"circuits": circuits, "L_matrix_H": Lmat, "self_H": {c: Lmat[i][i] for i, c in enumerate(circuits)},
                        "linear_no_pm": lin}
             if len(circuits) > 1:
-                asym = max(abs(Lmat[i][j] - Lmat[j][i]) / max(abs(Lmat[i][i]), abs(Lmat[j][j]), 1e-30)
-                           for i in range(len(circuits)) for j in range(len(circuits)))
-                run.checks.append({"name": "mutual_reciprocity", "ok": asym < 0.03, "value": asym, "expected": 0.0,
-                                   "tolerance": 0.03, "message": f"max |L_jk - L_kj| / L_self = {asym:.2%}"})
+                run.checks.append(mutual_reciprocity(Lmat, lin))
             cols = ["excited_circuit", "current_A"] + [f"psi_{c}_per_A" for c in circuits]
     finally:
         _restore_currents(run)
     return run.finish({"circuits": circuits if not dq else dq.get("circuits"), "current": current, "dq": dq,
                        "currents": list(currents) if currents is not None else None,
-                       "torque_groups": torque_groups, "gap_boundary": gap_boundary, "center": list(center)},
+                       "torque_groups": torque_groups, "gap_boundary": gap_boundary, "gap_side": gap_side,
+                       "center": list(center)},
                       cols, rows, summary, plots)
+
+
+def mutual_reciprocity(L: Sequence[Sequence[float]], linear: bool = True, tolerance: float = 0.03) -> dict:
+    """Health rule (pure): L_jk = L_kj for an inductance matrix from flux-linkage differences.
+
+    Hard check for a linear model without magnets. In a nonlinear (or PM) model the matrix holds
+    secant mutuals at one test current per circuit; with unequal turns that is not the same
+    ampere-turns in each winding, so the core works at different points and L_jk != L_kj is
+    expected: informational (``ok = None``). Measured on the M-19 shell transformer (100 / 50 turns):
+    M12 / M21 = 0.69 at 0.1 A, while M12(0.1 A) = M21(0.05 A), i.e. reciprocity holds at equal
+    ampere-turns (docs/femm5-facts.md)."""
+    n = len(L)
+    asym = max(abs(L[i][j] - L[j][i]) / max(abs(L[i][i]), abs(L[j][j]), 1e-30) for i in range(n) for j in range(n))
+    msg = f"max |L_jk - L_kj| / L_self = {asym:.2%}"
+    if linear or asym < tolerance:
+        return health._check("mutual_reciprocity", asym < tolerance, asym, 0.0, tolerance, msg)
+    return health._check("mutual_reciprocity", None, asym, 0.0, tolerance,
+                         f"informational (nonlinear or PM model): {msg}. Secant mutuals at one test current per "
+                         "winding are not reciprocal when the windings have different turns (not the same ampere-"
+                         "turns, so the core sits at different operating points); reciprocity holds at equal "
+                         "ampere-turns (measured on the M-19 transformer: M12(0.1 A) = M21(0.05 A)). Use a linear "
+                         "core for a reciprocal matrix, or excite the windings with equal ampere-turns")
 
 
 def _check_currents(currents: Sequence[float]) -> list[float]:
@@ -272,6 +304,11 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
                 est_r.append(ze.real)
             rows.append(row)
             fs.append(float(f))
+            vals: dict[str, Any] = {"frequency_Hz": float(f)}
+            for c in circuits:
+                vals[f"R_{c}_ohm"], vals[f"L_{c}_H"] = R[c][-1], Lh[c][-1]
+            vals.update({"P_in_W": pin, "P_loss_total_W": ptot})
+            run.step(vals, len(frequencies))
             if f > 0:
                 run.checks.append(_named(health.power_balance(pin, ptot), f"ac_power_balance[{f:g} Hz]"))
             ops.close_post()
@@ -401,6 +438,7 @@ def parametric(link, cases: Sequence[dict], outputs: Sequence[dict], *, template
         except Exception as e:
             errors.append({"case": cname, "error": f"{type(e).__name__}: {e}"})
             rows.append([cname] + [params.get(k) for k in pkeys] + [None] * len(outputs))
+        run.step(dict(zip(["case"] + pkeys + names, rows[-1])), len(cases))
     try:
         ops.call("mi_close")
     except Exception:

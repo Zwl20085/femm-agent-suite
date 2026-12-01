@@ -1,0 +1,79 @@
+"""FEMM Studio: an optional local web page for people (the agents use the MCP server).
+
+``python -m femm_agent --studio [--port N] [--no-browser] [--work-dir DIR]`` or ``femm-studio``
+starts a standard-library HTTP server on 127.0.0.1, prints the address (with the per-launch token)
+and opens it in the browser. Pick a template, edit its parameters (validated as you type), see the
+geometry, run the solve, health check and the offered experiments with live progress, and read
+the results with their health verdicts. See docs/studio.md.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import webbrowser
+from pathlib import Path
+
+DEFAULT_PORT = 8765
+
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="femm-studio", description="FEMM Studio: local web GUI for the FEMM Agent Suite "
+                                 "(binds 127.0.0.1 only).")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT,
+                    help=f"port on 127.0.0.1 (default {DEFAULT_PORT}; the next free one is used if it is taken; 0 = any)")
+    ap.add_argument("--no-browser", action="store_true", help="print the address but do not open a browser")
+    ap.add_argument("--work-dir", default=None,
+                    help="folder for job outputs (default $FEMM_AGENT_WORK/studio or ~/femm-agent-work/studio)")
+    ap.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    from .app import Studio
+    from .server import make_server
+
+    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    work = Path(args.work_dir) if args.work_dir else Path(
+        os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work")) / "studio"
+    studio = Studio(work)
+    server = None
+    ports = [args.port] if args.port == 0 else list(range(args.port, args.port + 20)) + [0]
+    for p in ports:
+        try:
+            server = make_server(studio, p, quiet=not args.verbose)
+            break
+        except OSError:
+            continue
+    if server is None:
+        print("femm-studio: no free port on 127.0.0.1", file=sys.stderr)
+        return 1
+    print(f"FEMM Studio {_version()} at {server.url}")
+    print(f"  outputs: {studio.work_dir}")
+    if not studio.femm_available():
+        print("  FEMM 5 not found: the page loads and validates, preview/run show the diagnosis "
+              "(python -m femm_agent --doctor).")
+    print("  Ctrl+C to stop.", flush=True)
+    if not args.no_browser:
+        try:
+            webbrowser.open(server.url)
+        except Exception:
+            pass
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        studio.shutdown()
+    return 0
+
+
+def _version() -> str:
+    from .. import __version__
+
+    return __version__
+
+
+def cli() -> None:
+    sys.exit(main())

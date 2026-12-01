@@ -1,6 +1,6 @@
 # FEMM 5 versus FEMM 4.2: what changed and which habits break
 
-Tags: **[verified]** observed live on FEMM 5.0 build 06oct2026 by this project; **[manual]** stated
+Tags: **[verified]** observed live on FEMM 5.0 build 06Oct2026 by this project; **[manual]** stated
 in the FEMM 5.0 manual; **[release notes]** from the femm-qt `readme.txt`; **unverified** not
 checked. Source of everything here: `femm_facts` (docs/femm5-facts.md).
 

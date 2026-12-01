@@ -39,17 +39,68 @@ def _steel_kind(m: dict) -> str | None:
     return None
 
 
+# rule names run() can report (a name with "[...]" is a family: "pm_operating_point" covers every magnet)
+RULE_NAMES = ("solution_matches_model", "mesh_element_count", "mesh_min_angle", "solver_precision",
+              "energy_equals_coenergy", "energy_vs_flux_linkage", "saturation_steel", "linear_iron_unphysical_B",
+              "outer_boundary_far_enough", "torque_action_reaction", "torque_route", "force_x_action_reaction",
+              "force_y_action_reaction", "ac_power_balance", "flux_conservation", "pm_operating_point")
+
+
+class HealthInputError(ValueError):
+    """Bad health-check argument (reported as an input error with ``hint``)."""
+
+    tool_input = True
+
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.hint = hint
+
+
+def check_not_applicable(not_applicable: dict | None) -> dict[str, str]:
+    """Validate ``{rule_name: reason}``: known rule names (:data:`RULE_NAMES`), non-empty reasons."""
+    if not not_applicable:
+        return {}
+    if not isinstance(not_applicable, dict):
+        raise HealthInputError("not_applicable must be {rule_name: reason}",
+                               'Pass e.g. {"outer_boundary_far_enough": "the A = 0 circle is the return conductor"}.')
+    unknown = [k for k in not_applicable if k not in RULE_NAMES]
+    if unknown:
+        raise HealthInputError(f"unknown health rule name(s) in not_applicable: {unknown}",
+                               f"Use rule names the health check reports: {list(RULE_NAMES)}.")
+    empty = [k for k, v in not_applicable.items() if not isinstance(v, str) or not v.strip()]
+    if empty:
+        raise HealthInputError(f"not_applicable needs a reason for {empty}",
+                               "Say why the rule does not apply; the reason is shown with the rule.")
+    return {str(k): str(v).strip() for k, v in not_applicable.items()}
+
+
+def _apply_not_applicable(checks: list[dict], na: dict[str, str]) -> list[dict]:
+    out = []
+    for c in checks:
+        base = str(c.get("name", "")).split("[", 1)[0]
+        if base in na:
+            c = {**c, "ok": None, "message": f"not applicable: {na[base]} (computed: {c.get('message', '')})",
+                 "not_applicable_reason": na[base]}
+        out.append(c)
+    return out
+
+
 def run(link, model_path: str, checks: Sequence[str] | None = None, *, rotor_groups: Sequence[int] | None = None,
         stator_groups: Sequence[int] | None = None, force_groups: Sequence[int] | None = None,
         reaction_groups: Sequence[int] | None = None, flux_lines: Sequence[Sequence[Sequence[float]]] | None = None,
-        b_limit: float = 1.8, min_elements: int = 1000) -> dict[str, Any]:
+        b_limit: float = 1.8, min_elements: int = 1000, not_applicable: dict | None = None) -> dict[str, Any]:
     """Run the applicable checks; returns {"checks": [...], "summary": {...}, "facts": {...}}.
 
     ``rotor_groups`` / ``stator_groups``: WST torque on each must balance (T_rotor = -T_stator).
     ``force_groups`` / ``reaction_groups``: same for forces. ``flux_lines``: [[p1, p2], [p3, p4]]
-    two cuts whose flux must match (e.g. a core leg and the gap). Skip rules with ``checks``."""
+    two cuts whose flux must match (e.g. a core leg and the gap). Skip rules with ``checks``.
+    ``not_applicable`` = {rule_name: reason}: the rule is still computed and listed, but reported
+    as not applicable (``ok`` None) with that reason, e.g. ``outer_boundary_far_enough`` on a model
+    whose outer A = 0 circle is the return conductor by design (templates give it as metadata
+    ``health_not_applicable``). Unknown rule names raise an input error."""
     import numpy as np
 
+    na = check_not_applicable(not_applicable)
     want = set(checks or ALL_CHECKS)
     ops = Ops(link)
     model = femfile.parse_file(model_path)
@@ -139,8 +190,9 @@ def run(link, model_path: str, checks: Sequence[str] | None = None, *, rotor_gro
             tg = as_float(_first(ops.gap_integral(a, 0)))
             facts[f"torque_gap[{a}]_Nm"] = tg
             out.append({"name": f"torque_route[{a}]", "ok": None, "value": tg, "expected": None, "tolerance": None,
-                        "message": f"air-gap element {a!r} present: use mo_gapintegral torque ({tg:.6g} N*m); the WST "
-                                   "block integral does not see across an air-gap element (reads ~0)"})
+                        "message": f"air-gap element {a!r} present: use mo_gapintegral torque ({tg:.6g} N*m, the torque "
+                                   "on the element's inner side; an outer rotor gets minus this); the WST block "
+                                   "integral does not see across an air-gap element (reads ~0)"})
     if "force" in want and force_groups:
         fx = as_float(ops.block_integral(BI_FX, force_groups))
         fy = as_float(ops.block_integral(BI_FY, force_groups))
@@ -177,6 +229,7 @@ def run(link, model_path: str, checks: Sequence[str] | None = None, *, rotor_gro
         ops.call("mo_clearblock")
     except Exception:
         pass
+    out = _apply_not_applicable(out, na)
     return {"checks": out, "summary": health.summarize(out), "facts": facts}
 
 
