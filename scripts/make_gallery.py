@@ -828,7 +828,7 @@ def main(argv=None) -> int:
             print(f"[{key}] {headlines[key]['seconds']} s", file=sys.stderr, flush=True)
     finally:
         link.close()
-    hl_path.write_text(json.dumps(headlines, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    hl_path.write_text(json.dumps(headlines, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(headlines, indent=1, sort_keys=True))
     total = 0
     bad = []
