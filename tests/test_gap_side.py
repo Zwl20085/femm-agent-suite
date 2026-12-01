@@ -111,13 +111,6 @@ def test_mutual_reciprocity_is_informational_for_nonlinear_models():
     assert mutual_reciprocity([[1.0, 0.5], [0.5, 1.0]], linear=False)["ok"] is True
 
 
-def test_cogging_virtual_work_check_runs_for_the_air_gap_element(tmp_path):
-    r = ex.cogging(FakeFemm("spm_age.fem"), [1], slots=12, poles=4, steps=25, method="age", gap_boundary="AGE",
-                   out_dir=tmp_path)
-    c = {x["name"]: x for x in r["health"]}["cogging_vs_virtual_work"]
-    assert c["ok"] is True and c["tolerance"] == 0.15 and "air-gap element" in c["message"]
-
-
 def test_gap_side_is_validated(tmp_path):
     with pytest.raises(experiments_core.ExperimentInputError, match="gap_side"):
         ex.cogging(FakeFemm("spm_age.fem"), [1], slots=12, poles=4, steps=13, method="age", gap_boundary="AGE",

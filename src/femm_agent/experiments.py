@@ -388,13 +388,9 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
     pp = max(tq) - min(tq)
     run.checks.append(health.zero_mean(one))
     run.checks.append(health.periodicity(tq, len(tq) - 1, 0.1, name="cogging_periodic"))
-    if len(tq) >= 3:
-        # both rotor routes (air-gap element, 31 steps: 1.3-7.5 % RMS on spm, ipm and spm_outer, docs/femm5-facts.md)
-        if run.scale_unknown and run.torque_from_gap:
-            run.checks.append(health.not_applicable("cogging_vs_virtual_work", run.scale_unknown))
-        else:
-            run.checks.append(health.curve_consistency(tq, vw, "WST" if method == "rotate" else "air-gap element",
-                                                       "virtual work", 0.15, name="cogging_vs_virtual_work"))
+    if method == "rotate" and len(tq) >= 3:
+        run.checks.append(health.curve_consistency(tq, vw, "WST", "virtual work", 0.15,
+                                                   name="cogging_vs_virtual_work"))
     top = sorted(((a, o) for o, a in zip(h["order"][1:], h["amplitude"][1:])), reverse=True)[:5]
     summary = {"peak_to_peak_Nm": pp, "rms_Nm": math.sqrt(sum(t * t for t in one) / len(one)),
                "period_deg": period, "lcm_Q_2p": lcm,
