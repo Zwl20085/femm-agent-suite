@@ -6,7 +6,7 @@ runs any of the ones listed here on your own numbers.
 | Rule (`femm_check_rule` name) | Formula / test | Default tolerance | Usual cause of a FAIL |
 |---|---|---|---|
 | `energy_consistency` | W = 1/2 sum I_k psi_k | 3 % | a current-carrying region outside every circuit; outer boundary too close; coarse coil mesh |
-| `energy_coenergy_linear` | W = W' (codes 2 and 17), linear without magnets | 2 % | a nonlinear material is active in a "linear" model |
+| `energy_coenergy_linear` | W = W' (codes 2 and 17), linear without magnets. Nonlinear: W' >= W passes (saturation); W' < W is informational (`ok: null`, CHECK, never FAIL): steel below its maximum-permeability point (initial-permeability region, M-19 or 1010 below about 1 T) has W' < W. Magnets: not applicable | 2 % (linear) | a nonlinear material is active in a "linear" model |
 | `flux_conservation` | abs(flux in) = abs(flux out); planar flux across a cut = (A(P2) - A(P1)) x depth | 5 % (+ allowed leakage) | leakage, or a cut that crosses a different branch |
 | `saturation` | area fraction of steel with B > b_limit | <= 5 % above 1.8 T | too many ampere-turns, wrong magnet grade, intended saturation (then report it) |
 | `linear_material_overflux` | max B in linear iron | <= 2.2 T | linear iron hides saturation: use a library B-H steel |

@@ -42,8 +42,22 @@ def test_energy_rules():
     assert health.energy_consistency(0.0, [0.0], [0.0])["ok"] is None
     assert health.energy_coenergy_linear(1.0, 1.3)["ok"] is False
     assert health.energy_coenergy_linear(1.0, 1.3, linear=False)["ok"] is True
-    assert health.energy_coenergy_linear(1.0, 0.8, linear=False)["ok"] is False
     assert health.energy_coenergy_linear(3.9, 9.3, linear=False, has_magnets=True)["ok"] is None
+
+
+def test_energy_coenergy_nonlinear_initial_permeability_is_informational():
+    # real steel below its maximum-permeability point: W' < W (M-19 transformer 0.54 / 0.68, inductor 0.984)
+    for ratio in (0.54, 0.68, 0.984):
+        c = health.energy_coenergy_linear(1.0, ratio, linear=False)
+        assert c["ok"] is None and "initial-permeability" in c["message"]
+        assert c["value"] == ratio and c["expected"] == 1.0 and c["detail"]["ratio"] == pytest.approx(ratio)
+        assert health.verdict([c, {"ok": True}]) == "CHECK"
+    # saturating (W' >= W) still passes; within 0.1 % below counts as equal
+    assert health.energy_coenergy_linear(1.0, 1.27, linear=False)["ok"] is True
+    assert health.energy_coenergy_linear(1.0, 0.9995, linear=False)["ok"] is True
+    # the linear identity stays strict in both directions
+    assert health.energy_coenergy_linear(1.0, 0.97)["ok"] is False
+    assert health.energy_coenergy_linear(1.0, 0.99)["ok"] is True
 
 
 def test_saturation_and_mesh():

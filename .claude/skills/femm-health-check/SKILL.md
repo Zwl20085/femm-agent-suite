@@ -56,7 +56,7 @@ femm_health_check(
 |---|---|---|---|
 | mesh | `mesh_element_count`, `mesh_min_angle` | 1 000 <= elements <= 200 000; at most 0.1 % of triangles with a min angle below 10 deg | all |
 | precision | `solver_precision` | probdef precision <= 1e-6 (1e-8 recommended) | all |
-| energy | `energy_equals_coenergy`, `energy_vs_flux_linkage` | W = W' within 2 %; W = 1/2 sum I psi within 3 % | static, linear, no magnets (nonlinear: W' >= W is checked instead) |
+| energy | `energy_equals_coenergy`, `energy_vs_flux_linkage` | W = W' within 2 %; W = 1/2 sum I psi within 3 % | static, linear, no magnets (nonlinear: W' >= W passes; W' < W is informational, `ok: null`, because steel below its maximum-permeability point has W' < W) |
 | saturation | `saturation_steel`, `linear_iron_unphysical_B` | <= 5 % of nonlinear-steel area above `b_limit`; no linear iron (mu_r >= 50) above 2.2 T | steel present |
 | boundary | `outer_boundary_far_enough` | max B at the outer boundary <= 2 % of max B (10 % with a mixed/open boundary) | waived for `mi_makeABC` shells and for flux contained by an iron yoke |
 | torque | `torque_action_reaction`, `torque_route[...]` | rotor WST torque = -stator WST torque within 5 % | needs `rotor_groups` (+ `stator_groups`); with an air-gap element it reports the gap torque instead |
