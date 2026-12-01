@@ -1,6 +1,6 @@
 """TCP link to a FEMM 5 engine (femm_headless or femm_gui).
 
-Wire protocol (verified against femm-qt `ipc/tcp_server.cpp` and `pyfemm/femm.py`, build 06oct2026):
+Wire protocol (verified against femm-qt `ipc/tcp_server.cpp` and `pyfemm/femm.py`, build 06Oct2026):
 
 * single client, localhost only, newline-delimited UTF-8 text; default port 48015
 * each request line is a Python expression evaluated inside FEMM's embedded MicroPython,

@@ -9,7 +9,7 @@ console script `femm-mcp`): an MCP server plus a family of Claude skills (`.clau
 let an agent drive **FEMM 5** (Finite Element Method Magnetics, femm-qt, by David Meeker; MIT app +
 GPL solvers; Windows / macOS / Linux) across all four physics (magnetics, electrostatics, heat
 flow, current flow), and judge whether a result is physically sane. Target: FEMM 5.0 build
-06oct2026 or newer. The skills are the operating manual for *using* the tools; this file is for
+06Oct2026 or newer. The skills are the operating manual for *using* the tools; this file is for
 *changing* the code. Verified FEMM 5 behaviour lives in `docs/femm5-facts.md`.
 
 ## Commands
@@ -90,7 +90,7 @@ document/solution state, and raises `ToolInputError(message, hint)` for bad inpu
 session sends is in `FemmLink.journal` (refused ones prefixed `#! `); `femm_journal` and
 `femm_export_pyfemm_script` turn it into replayable scripts.
 
-### Hard facts behind this design (verified live on build 06oct2026)
+### Hard facts behind this design (verified live on build 06Oct2026)
 
 - **Transport.** FEMM 5's bindings all speak one protocol: TCP to `127.0.0.1:48015` (default),
   one request line = one MicroPython expression evaluated inside FEMM, one reply line =

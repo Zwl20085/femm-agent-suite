@@ -147,7 +147,7 @@ def sector_extent_deg(model: Any, center: Sequence[float] = (0.0, 0.0)) -> float
     return span if 1.0 < span < 359.0 else None
 
 
-SCALE_RULE = ("sector model, N = 360 / sector angle. Measured on FEMM 5 build 20261101 (12-slot 4-pole SPM, "
+SCALE_RULE = ("sector model, N = 360 / sector angle. Measured on FEMM 5 build 06Oct2026 (12-slot 4-pole SPM, "
               "N = 2 and 4) against the full machine: flux linkage, EMF, Ke, coenergy, energy, circuit resistance "
               "(DC and 50 Hz) and coil resistive loss of the series circuits x N within 0.05 %, inductance x N "
               "within 0.12 %; air-gap element torque (mo_gapintegral) is already the full-machine torque (x 1, "
@@ -309,7 +309,7 @@ def require_gap_side(model: Any, boundary: str | None, rotor_groups: Iterable[in
 
 def refuse_rotate_on_sector(model: Any, center: Sequence[float] = (0.0, 0.0)) -> None:
     """Raise PreflightError when the model is a rotational sector (any angle): rotate-and-remesh turns
-    the rotor's periodic cut lines off the stator's. Measured on FEMM 5 build 20261101 (1/2 and 1/4
+    the rotor's periodic cut lines off the stator's. Measured on FEMM 5 build 06Oct2026 (1/2 and 1/4
     SPM benchmark, rotor group 1 rotated about the origin): up to 7.5 deg the solve still runs, at
     10 deg and beyond the solver stops with "a region has no material assigned" (exit code 10), so a
     sweep fails part-way; the review that prompted this also reported a solver crash (exit code

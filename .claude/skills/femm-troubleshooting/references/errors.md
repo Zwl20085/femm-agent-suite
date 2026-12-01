@@ -28,7 +28,7 @@ An unexpected Python exception inside a tool still comes back as `ok: false` wit
 `TypeName: message`, a short `trace`, and "Check the argument types and units in the tool
 description." The server never crashes on a bad call.
 
-## FEMM messages observed live (build 06oct2026)
+## FEMM messages observed live (build 06Oct2026)
 
 | Message | Where it comes from |
 |---|---|

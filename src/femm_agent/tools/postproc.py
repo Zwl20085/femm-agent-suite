@@ -256,7 +256,7 @@ def register(mcp, ctx: ToolContext) -> None:
         loss (W), 4 resistive loss (W), 5 area, 6 total loss (W), 7 total current, 8 int Bx, 9 int By, 10 volume,
         11/12 Lorentz force x/y, 13/14 same at 2x, 15 Lorentz torque, 16 2x Lorentz torque, 17 coenergy (J), 18/19
         WST force x/y (N), 20/21 2x WST force, 22 WST torque (N m) about the ORIGIN, counter-clockwise positive
-        (verified on FEMM 5 build 20261101: T = sum r x F about (0, 0); put the rotor axis at the origin), 23 2x
+        (verified on FEMM 5 build 06Oct2026: T = sum r x F about (0, 0); put the rotor axis at the origin), 23 2x
         WST torque, 24 R^2, 25/26 1x WST force, 27 1x WST torque, 28/29 1x Lorentz force, 30 1x Lorentz torque.
         WST codes need the part surrounded by air. Planar results are totals over the depth. Defaults:
         magnetics [2,17,5,10,7]."""
@@ -300,7 +300,7 @@ def register(mcp, ctx: ToolContext) -> None:
         the magnet flux - then it is not meaningful: use femm_experiment_inductance (subtracts the 0 A solve) or
         femm_experiment_inductance(currents=[...]) for L(I). Other physics: conductor voltage and charge (C) /
         temperature (K) and heat flux (W) / voltage and current (A). Planar models report totals over the depth
-        (verified on FEMM 5 build 20261101: coax charge and heat flux = per-metre value x depth); divide by the
+        (verified on FEMM 5 build 06Oct2026: coax charge and heat flux = per-metre value x depth); divide by the
         depth in metres for per-metre values."""
         def run(s: Session):
             if s.physics == "magnetics":

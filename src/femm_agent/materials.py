@@ -22,7 +22,7 @@ from typing import Any
 from .catalog import data_dir
 from .config import PHYSICS, FemmInstall
 
-# FEMM 4.2 favourites -> FEMM 5 names (checked against matlib.dat build 06oct2026 at load time;
+# FEMM 4.2 favourites -> FEMM 5 names (checked against matlib.dat build 06Oct2026 at load time;
 # entries whose target is missing are dropped). Regex rules below cover NdFeB/SmCo MGOe grades.
 _LEGACY_RAW: dict[str, str] = {
     "M-19 Steel": "M-19 14 mil", "M-15 Steel": "M-15 14 mil", "M-22 Steel": "M-22 14 mil",

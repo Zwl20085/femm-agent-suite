@@ -55,7 +55,7 @@ combinations); compute it for the winding you actually lay out.
 - Torque (amplitude-invariant dq): `femm_estimate("dq_torque", {"poles", "psi_d", "psi_q",
   "i_d", "i_q"})` = 3/2 p (psi_d i_q - psi_q i_d); with inductances
   `dq_torque_from_inductances` = 3/2 p (psi_pm i_q + (L_d - L_q) i_d i_q). SPM: L_d close to L_q, so
-  torque is almost all PM torque. Benchmark: 1.428 N*m from the formula vs 1.415 N*m FEM mean at
+  torque is almost all PM torque. Benchmark: 1.428 N*m from the formula vs 1.425 N*m FEM mean at
   iq = 10 A.
 - First-cut rotor volume (textbook): T = 2 sigma_t V_r with air-gap shear stress sigma_t, or
   T = k D^2 L; take the shear-stress value from the user's application class, not from here.
@@ -120,7 +120,7 @@ round_wire):
 Both use a star-of-slots winding (`layers` 1 or 2, optional `coil_span`; the result has the slot
 table and kw1), put phase A's axis and the d-axis at 0 degrees (`theta0_deg` 0, `drive` in the
 result is ready for the experiments' drive/dq dicts) and draw the full machine only. Each returns an
-`estimate` with its own `tolerance`. Measured with the defaults (FEMM 5 build 20261101): mean torque
+`estimate` with its own `tolerance`. Measured with the defaults (FEMM 5 build 06Oct2026): mean torque
 vs 3/2 p (psi_d i_q - psi_q i_d) within 0.01 % (air-gap element; 1.3 % for spm_outer rotate), Lq/Ld 2.5 (ipm v), 2.0 (ipm flat), 1.09 (spm_outer),
 psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (SRM, sectors of these templates) is drawn
 with `femm-geometry`.

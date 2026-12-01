@@ -68,7 +68,7 @@ experiments -> postprocess.
    `femm_doctor` - when anything fails or the install looks wrong: PASS / WARN / FAIL rows with a
    `fix` each (FEMM_DIR and install, executables, port, Python packages, dirs, skills, catalogs).
 2. `femm_selftest` once per machine (about 1-2 s): an axisymmetric thick solenoid against its
-   closed-form centre field (0.7 % error on build 06oct2026), plus material-rename, units,
+   closed-form centre field (0.7 % error on build 06Oct2026), plus material-rename, units,
    bulk-getter and circuit checks.
 3. Then the specialised skill.
 - If `femm_status` or `femm_selftest` returns `first_run_note`, relay it to the user verbatim and
