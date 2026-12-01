@@ -1,6 +1,6 @@
 ---
 name: femm-machine-design
-description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark, femm_template_list, femm_template_describe, femm_template_build) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing, parametric templates for interior-PM (flat or V magnets) and outer-rotor surface-PM machines with star-of-slots windings. Use when the user wants to design or sanity-check a surface-PM or interior-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
+description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark, femm_template_list, femm_template_describe, femm_template_build) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing, parametric templates for interior-PM (flat or V magnets) and outer-rotor surface-PM machines with star-of-slots windings, a squirrel-cage induction motor, a gapped EI inductor, a shell- or core-type transformer and a plunger solenoid. Use when the user wants to design or sanity-check a surface-PM or interior-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
 ---
 
 # Machine design: numbers by hand, then a FEMM model
@@ -118,8 +118,43 @@ table and kw1), put phase A's axis and the d-axis at 0 degrees (`theta0_deg` 0, 
 result is ready for the experiments' drive/dq dicts) and draw the full machine only. Each returns an
 `estimate` with its own `tolerance`. Measured with the defaults (FEMM 5 build 20261101): mean torque
 vs 3/2 p (psi_d i_q - psi_q i_d) within 1.3 %, Lq/Ld 2.5 (ipm v), 2.0 (ipm flat), 1.09 (spm_outer),
-psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (induction, SRM, transformer, sectors of
-these templates) is drawn with `femm-geometry`.
+psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (SRM, sectors of these templates) is drawn
+with `femm-geometry`.
+
+### Templates: induction motor, inductor, transformer, solenoid
+
+- `induction` (family induction-machine): three-phase squirrel-cage motor, the same parallel-slot
+  stator and star-of-slots winding, `rotor_bars` closed or semi-closed bars (`bar_type`,
+  `bar_conductivity` MS/m: 34.45 aluminium, 58 copper). Defaults 36 slots / 28 bars / 4 poles,
+  double layer, 4 A peak at 50 Hz, slip 0.05. The model is the rotor frame at standstill,
+  time-harmonic at the slip frequency s f: stator currents are balanced peak phasors, each bar a
+  solid conductor in no circuit (shorted by ideal end rings; `end_ring_factor` lumps a referred
+  end-ring resistance into the bars), skew and end leakage neglected (`modelling` in the result).
+  Groups: rotor 1, stator 2, coils 3, bars 4; torque = WST on [1, 4]. Sweep the slip with
+  `femm_experiment_torque_vs_slip(**result["slip_test"])` (femm-experiments). Estimates: magnetising
+  inductance and psi at s -> 0 (15 %); breakdown slip and torque are upper-bound orientation values
+  (rotor leakage, deep bars and saturation are not in them). A frozen rotor position unbalances the
+  phase flux linkages at high slip (slot leakage): pass `rotor_angles=result["rotor_angles_one_pitch"]`.
+  Bar counts divisible by 3p make the frozen model phase-symmetric but changed the slot-harmonic
+  losses (36/30: torque vs bar-loss routes 9-12 % apart at s >= 0.5); 36/28 stays within 5 %.
+- `inductor_ei` (inductor): planar gapped EI core, coil around the centre leg filling both windows;
+  `gap_location` "center" (centre leg only) or "all" (I-bar lifted over all legs); `core` library
+  steel or "linear:<mu_r>". Estimate: gap permeance with Roters fringing plus window leakage
+  (15 %); measured with a linear core L / estimate 0.97 ("center"), 1.00 ("all"). L(I) with the
+  default M-19 falls from 6.0 mH (1 A) to 2.5 mH (30 A): `femm_experiment_inductance(currents=[...])`.
+- `transformer` (transformer): single phase, two concentric windings (primary inner), `core_type`
+  "shell" (centre-leg windings) or "core" (windings on one leg, one side outside the core); circuits
+  `primary` / `secondary`, default open circuit at 0.2 A (about 1 T in M-19).
+  `short_circuit_secondary_current` in the result gives ampere-turn balance for the leakage test.
+  Estimates: turns ratio (1 %), leakage inductance by the classical window formula (10 % shell,
+  15 % core); measured leakage / formula 1.025 (shell), 0.983 (core).
+- `solenoid` (actuator): axisymmetric plunger solenoid, steel frame (shell, plates, a stop), coil,
+  plunger through the bottom plate with `gap` to the stop. Plunger = group 1;
+  `femm_experiment_force_vs_position(groups=[1], dy=0.2, steps=9)` closes the gap. Estimate: Maxwell
+  pull with the working and the radial sleeve gap in series (25 %); measured 1.07 x at 2 mm.
+
+With M-19 (or 1010 steel) at low flux density the coenergy is below the energy (initial-permeability
+region), and `femm_health_check`'s `energy_equals_coenergy` reports FAIL there; the field is fine.
 
 Actuators: `femm_build_benchmark("ccore", params={"gap": 0.5, "turns": 100, "iron": "M-19 14 mil"})`
 or `"coilgun"` (axisymmetric).

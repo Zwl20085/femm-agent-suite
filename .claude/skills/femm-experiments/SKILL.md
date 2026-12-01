@@ -1,6 +1,6 @@
 ---
 name: femm-experiments
-description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, AC impedance sweeps, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor or PM motor in FEMM.
+description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_experiment_torque_vs_slip, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, AC impedance sweeps, induction motor torque-slip curves, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor, induction motor or PM motor in FEMM.
 ---
 
 # FEMM experiments: standard tests with built-in checks
@@ -53,6 +53,7 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_inductance(currents=[...])` | `currents` list of distinct non-zero amps, `circuits` | rows [circuit, current_A, psi_Wb, L_secant_H, L_incremental_H]: secant (psi(I) - psi(0)) / I and incremental dpsi/dI by finite differences through the 0 A point; each circuit alone, one solve per current (a saturating core shows both falling with I) | energy check per point (W = 1/2 L I^2 for linear models without magnets) |
 | `femm_experiment_parametric` | `cases` [{name, params, commands}], `outputs` [{kind: point/block/circuit/gap/line/expr, ...}], `template` | one row per case | collected errors per case |
 | `femm_experiment_bh_check` | `min_fraction` (0.2) | per magnet label: mean and min B_m along magdir, H_m, Pc, B_m/Br | min B_m >= 0.2 Br (demagnetisation risk) |
+| `femm_experiment_torque_vs_slip` | `slips` (>= 0), `frequency` (supply Hz), `current` (peak A), `poles`, `circuits`, `rotor_groups`, `bar_groups`, `rotor_angles` | per slip: WST torque, torque from bar loss / (s w_sync), torque from the stator flux linkages, bar and rotor loss, psi per phase, psi/A, V/A and power factor at the supply frequency, phase R | T w_sync s = bar loss (5 %), three-phase flux balance (3 %), T(0) <= 1 % of peak, single maximum on 0 < s <= 1 |
 | `femm_build_benchmark` | `kind` (ccore, coilgun, spm, round_wire), `path`, `params` (spm: `{"sector": N}` for 1/N of the machine, AGE route) | a saved, validated model + groups, circuits, analytic estimates (sector: `scale_to_full_machine`) | (the anchors below) |
 
 Units: moves in problem units, angles in mechanical degrees, forces N, torque N*m, flux linkage
@@ -113,6 +114,18 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
 - **AC sweep**: phasors are peak. Mesh must resolve the skin depth (`femm_estimate("skin_depth")`).
 - **Parametric**: setup commands must be pre-processor commands (`mi_`/`ei_`/`hi_`/`ci_`); every case
   re-opens the same saved base model, so cases do not leak into each other.
+- **Torque vs slip** (induction): build with `femm_template_build("induction")` and pass its
+  `slip_test` dict. Each slip is a frozen-rotor time-harmonic solve at s x f (slip 0 at 1e-6 x f;
+  FEMM's 0 Hz is magnetostatic), so torque and losses are time averages. Three routes to the air-gap
+  power: WST torque x w_sync, bar loss / s, and 1/2 Re(j w psi conj I) over the phases; the last two
+  agree to 0.1 %, the WST torque within 5 % (36/28 defaults). The gap between them grows at high
+  slip because slot-harmonic rotor currents are solved at the fundamental's slip: 4.4 % at s = 1
+  with 28 semi-closed bars, 1.9 % with closed bars, 9-12 % with 30 bars. At high slip the stator
+  flux is mostly slot leakage and depends on the frozen rotor position (phase spread 18 % at s = 1);
+  average with `rotor_angles` over one bar pitch (template result `rotor_angles_one_pitch`, 4 x the
+  solves) to get balanced phases (0.7 %). The gap mesh decides T(0): 0.15 mm (3 layers in 0.5 mm)
+  gives 0.35 % of the peak. About 9 s per solve on the 60k-element default; ten slips take 1.5 min.
+  Stator V/A and power factor leave out end-winding leakage and end rings.
 
 Calls and anchors for each benchmark: `references/anchors.md`.
 
