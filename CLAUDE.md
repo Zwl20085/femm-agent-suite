@@ -47,6 +47,9 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                        rotational-sector detection (before any solve)
                         |-- benchmarks.py / benchmarks_sector.py  validated models (ccore, coilgun, spm, round_wire;
                         |                   spm sector=N: 1/N with (anti)periodic cut lines + air-gap element)
+                        |-- templates.py   registry: parameter schema (type, unit, default, bounds, group) +
+                        |                   validate/build for every model; templates_pm.py: ipm (flat/V,
+                        |                   AGE rotor), spm_outer (rotate rotor); winding.py: star of slots
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries
                         |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib)
