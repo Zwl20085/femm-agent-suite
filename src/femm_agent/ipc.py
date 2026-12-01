@@ -5,7 +5,11 @@ Wire protocol (verified against femm-qt `ipc/tcp_server.cpp` and `pyfemm/femm.py
 * single client, localhost only, newline-delimited UTF-8 text; default port 48015
 * each request line is a Python expression evaluated inside FEMM's embedded MicroPython,
   e.g. ``mi_addnode(1.5,2)`` or ``mo_getpointvalues(0,0)``
-* backslashes must be doubled before sending (the parser treats the line as a string literal)
+* the line is evaluated as ordinary MicroPython source (measured: ``len("a\\b")`` sent with one
+  backslash is 2, with two backslashes 3); like pyFEMM, :meth:`FemmLink.raw` doubles every backslash
+  before sending, so a backslash typed in a line always arrives as a literal backslash and no escape
+  sequence (``\\"``, ``\\x22``, ``\\n``) can be expressed. String arguments are therefore encoded by
+  :func:`encode_str`, which refuses ``"`` and control characters instead of escaping them.
 * one reply line per request: ``error:<message>`` on failure, otherwise tab-separated values
   (numbers, complex numbers written with ``I``/``i`` for the imaginary unit, or bare strings);
   an empty line means "no return value"
@@ -15,6 +19,7 @@ installed and can add timeouts, multi-instance ports and structured errors.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import socket
@@ -45,23 +50,77 @@ class FemmLinkError(Exception):
 
 # ----------------------------------------------------------------------------- encoding
 
+class ArgumentError(ValueError):
+    """A value that cannot be sent to FEMM as inert data (the tool envelope reports an input error)."""
+
+    tool_input = True
+
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.hint = hint
+
+
+_STR_HINT = ("FEMM names and paths cannot contain a double quote or control characters (newline, tab, NUL, ...); "
+             "rename it, e.g. use ' or in instead of \".")
+
+
+def _unsafe_char(ch: str) -> bool:
+    import unicodedata
+
+    # " would end the literal; control characters (Cc: \n \r \t NUL NEL ...), line/paragraph separators and
+    # lone surrogates are refused outright (they either break the one-line protocol or the .fem file format)
+    return ch == '"' or unicodedata.category(ch) in ("Cc", "Zl", "Zp", "Cs")
+
+
+def encode_str(s: str) -> str:
+    """A double-quoted MicroPython string literal whose extent no content can change.
+
+    Measured on FEMM 5 build 06Oct2026 (docs/femm5-facts.md, "Request line escaping"): the engine
+    evaluates the request line as ordinary MicroPython source, and :meth:`FemmLink.raw` doubles every
+    backslash before sending. Under that doubling no escape sequence can be expressed, so a ``"`` inside a
+    literal cannot be escaped at all: it is refused here, together with control characters. Backslashes
+    become ``/`` (FEMM accepts ``/`` as the path separator on every OS); with no backslash and no ``"``
+    left, the literal is the same text with or without the doubling (journal replays and exported
+    pyFEMM scripts send it undoubled) and ends only at its closing quote. ``'``, ``#``, ``)`` and
+    non-ASCII text are inert inside it and round-trip unchanged."""
+    if not isinstance(s, str):
+        raise TypeError(f"expected str, got {type(s).__name__}")
+    bad = sorted({ch for ch in s if _unsafe_char(ch)})
+    if bad:
+        raise ArgumentError(f"string argument {s[:60]!r} contains characters FEMM cannot take as data: "
+                            f"{', '.join(repr(c) for c in bad)}", _STR_HINT)
+    return '"' + s.replace("\\", "/") + '"'
+
+
 def encode_arg(v: Any) -> str:
-    """Encode one Python value as a MicroPython literal for the wire (same rules as pyFEMM's doargs)."""
+    """Encode one Python value as a MicroPython literal for the wire.
+
+    Numbers go through ``int``/``float``'s own repr (a subclass's ``__repr__`` never reaches the wire),
+    strings through :func:`encode_str` (refuses ``"`` and control characters), lists/tuples recursively.
+    NaN and infinities are refused (FEMM has no literal for them)."""
     if isinstance(v, bool):
         return "1" if v else "0"
-    if isinstance(v, (int, float)):
-        if isinstance(v, float) and v != v:
-            raise ValueError("NaN cannot be sent to FEMM")
-        return repr(v)
+    if isinstance(v, int):
+        return int.__repr__(int(v))
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ArgumentError(f"{v!r} cannot be sent to FEMM", "Pass a finite number.")
+        return float.__repr__(float(v))
     if isinstance(v, complex):
-        return f"({v.real!r}+{v.imag!r}j)" if v.imag >= 0 else f"({v.real!r}{v.imag!r}j)"
+        re_, im = float(v.real), float(v.imag)
+        if not (math.isfinite(re_) and math.isfinite(im)):
+            raise ArgumentError(f"{v!r} cannot be sent to FEMM", "Pass a finite number.")
+        return f"({float.__repr__(re_)}+{float.__repr__(im)}j)" if im >= 0 else \
+            f"({float.__repr__(re_)}{float.__repr__(im)}j)"
     if isinstance(v, str):
-        s = v.replace("\\", "/").replace('"', '\\"')
-        return f'"{s}"'
+        return encode_str(v)
     if isinstance(v, (list, tuple)):
         return "[" + ",".join(encode_arg(x) for x in v) + "]"
     if v is None:
         return "None"
+    # numpy scalars and other numbers that are not int/float subclasses
+    if hasattr(v, "dtype") and getattr(v, "shape", None) == ():
+        return encode_arg(v.item())
     raise TypeError(f"cannot encode {type(v).__name__} for FEMM")
 
 

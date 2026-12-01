@@ -696,6 +696,25 @@ def describe(name: str) -> dict[str, Any]:
             "aliases": {a: target for a, (target, _) in t.aliases.items()}, "returns": t.returns}
 
 
+MAX_NAME_LEN = 100
+_NAME_FORBIDDEN = "\"'\\"
+
+
+def _checked_name(t: Template, q: Param, v: str) -> str:
+    """Allow-list for string parameters (material names, 'linear:<mu_r>'): printable characters only,
+    no quotes or backslashes, at most MAX_NAME_LEN characters. Every FEMM 5 library name passes (none
+    contains a quote, a backslash or a control character); anything else is refused here, before FEMM."""
+    hint = (f"{q.name}: a FEMM 5 library name (femm_material_search) or 'linear:<mu_r>'; printable characters "
+            f"only, no quotes or backslashes, at most {MAX_NAME_LEN} characters; default {q.default!r}.")
+    if len(v) > MAX_NAME_LEN:
+        raise TemplateInputError(f"{t.name}.{q.name} is longer than {MAX_NAME_LEN} characters", hint)
+    bad = sorted({ch for ch in v if ch in _NAME_FORBIDDEN or not ch.isprintable()})
+    if bad:
+        raise TemplateInputError(f"{t.name}.{q.name} contains characters a name cannot have: "
+                                 f"{', '.join(repr(c) for c in bad)}", hint)
+    return v
+
+
 def _coerce(t: Template, q: Param, v: Any) -> Any:
     def bad(expect: str) -> TemplateInputError:
         return TemplateInputError(f"{t.name}.{q.name} must be {expect}, got {v!r}",
@@ -728,7 +747,7 @@ def _coerce(t: Template, q: Param, v: Any) -> Any:
     if q.type == "str":
         if not isinstance(v, str):
             raise bad("a string")
-        return v
+        return _checked_name(t, q, v)
     if q.type == "choice":
         if v not in q.choices:
             raise TemplateInputError(f"{t.name}.{q.name} = {v!r} is not one of {list(q.choices)}",

@@ -96,7 +96,8 @@ Value rendering, [manual] *Chapter 6* plus [live]:
   mid-string). Return tab-joined strings or use the documented flat getters instead of printing big lists.
 - Backslashes in file names: a script string needs them doubled (the pyFEMM binding doubles every `\`
   before sending). Forward slashes are accepted on all platforms and results come back with forward
-  slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry.
+  slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry. See "Request line escaping" below
+  for what the doubling does to quotes.
 - Tab-separated replies of unknown length (bulk getters) are flat arrays; reshape on the client. [manual]
   *3.7.5 Miscellaneous*; [live] 4674 nodes -> 9348 tokens.
 
@@ -104,6 +105,33 @@ Parsing pitfall in pyFEMM: `FemmSession.callfemm` replaces every `I` and `i` in 
 `eval`, so a string result containing a letter `i` (for example a path or title from `mo_gettitle()`) comes
 back mangled. A new client should parse tokens with a numeric/complex regex and otherwise return the raw
 string. [source] `pyfemm/femm.py`.
+
+### Request line escaping (measured live, FEMM 5.0 build 06Oct2026; 0.3.0)
+
+The engine does **not** unescape a request line: it evaluates the line as ordinary MicroPython
+source with the usual string-literal escapes. Exact bytes sent (no client-side doubling) and replies:
+
+| line sent | reply | reading |
+|---|---|---|
+| `len("a\b")` | `2` | `\b` is the backspace escape |
+| `len("a\\b")` | `3` | two backslashes = one literal backslash |
+| `len("a\"b")` | `3` | `\"` escapes a quote ... |
+| `len("a\\"b")` | `error:invalid syntax` | ... but `\\"` is a backslash, then the quote **ends** the literal |
+| `len("a\nb")` / `len("a\x41b")` | `3` / `3` | escapes work; a real newline cannot be sent (it ends the request) |
+| `"x#y)"` | `x#y)` | `#`, `)` are inert inside a literal |
+| `len("é中")` | `2` | UTF-8 source, counted in characters |
+
+pyFEMM and `FemmLink.raw` double every backslash of the line before sending, so a backslash typed in
+a line always arrives as a literal backslash and **no escape sequence can be expressed**. Before
+0.3.0 `ipc.encode_arg` escaped `"` as `\"`; after the doubling the wire carried `\\"` and the quote
+closed the literal, so argument text ran as code (`mi_getmaterial('x",str(1/0))#')` answered
+`error:divide by zero`; a material name `...",open('<file>','w').write('pwned'))#` passed to a
+template created the file). Since 0.3.0 `ipc.encode_str` refuses `"` and control characters
+(category Cc, line/paragraph separators, lone surrogates) with an input error and turns `\` into `/`;
+the remaining text is the same literal with or without the doubling (journal replays and exported
+pyFEMM scripts send it undoubled). Round trips through `str(...)`, `len(...)` and a material name
+saved in a .fem file and read back return `it's`, `a#b)c`, `x),quit()#`, `é中 Ω` unchanged
+(`tests/live/test_live_security.py`).
 
 Error text examples [live]: `error:name 'mi_addnode' isn't defined` (no document yet, or typo),
 `error:Couldn't load "NoSuchMat" from the materials library`, `error:File must be saved before analysis`,

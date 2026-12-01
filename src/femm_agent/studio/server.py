@@ -9,7 +9,9 @@ Security model (a local server that can start FEMM and write files):
 * every ``/api/`` call needs the per-launch random token (``X-Studio-Token`` header; GET requests
   may pass ``?token=`` instead, for EventSource, images and downloads); POST bodies must be JSON;
 * no endpoint runs scripts or FEMM commands: the page can only pick a registered template, its
-  validated parameters and the offered experiments with range-checked options;
+  validated parameters (numbers range-checked, names allow-listed by ``templates.validate``) and
+  the offered experiments with range-checked options; every string reaching FEMM goes through
+  ``ipc.encode_str``, which refuses anything that could leave its string literal;
 * files are served only from the job's own output folder (resolved path inside it, regular file)
   and the fixed set of packaged static files.
 """

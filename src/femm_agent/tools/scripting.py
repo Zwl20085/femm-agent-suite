@@ -95,7 +95,8 @@ def register(mcp, ctx: ToolContext) -> None:
         The call is checked against the command catalog first; warnings (wrong arity or types,
         unknown name, pyFEMM-only helpers such as mo_getb that the engine lacks) are returned in
         `warnings`, and the call is still sent unless the name is unknown to both the catalog and
-        the engine. Strings are quoted for you; complex values: [re, im] is NOT converted here,
+        the engine. Strings are quoted for you (a string containing a double quote or a control
+        character is refused as an input error; '\\' becomes '/'); complex values: [re, im] is NOT converted here,
         pass a string expression via femm_eval instead. Use femm_api_search to find commands."""
         def run(s: Session):
             a = as_list(args)

@@ -132,6 +132,11 @@ from elsewhere could make:
   EventSource, images and downloads); responses carry a strict Content-Security-Policy and
   `Referrer-Policy: no-referrer`;
 * there is no endpoint that runs scripts or FEMM commands: only registered templates with
-  validated parameters and the offered experiments with range-checked options;
+  validated parameters (numbers range-checked, name parameters such as materials allow-listed:
+  printable characters, no quotes or backslashes, at most 100 characters) and the offered
+  experiments with range-checked options; every string the Studio's builders send to FEMM goes
+  through `ipc.encode_str`, which refuses (never escapes) anything that could end its string literal
+  (see `docs/femm5-facts.md`, "Request line escaping"). The MCP tools whose purpose is to run code
+  (`femm_eval`, `femm_run_script`, `femm_run_lua`, `femm_call`) are not reachable from the Studio;
 * files are served only from the job's own folder (resolved path inside it, regular files of the
   listed types) and from the packaged static files.

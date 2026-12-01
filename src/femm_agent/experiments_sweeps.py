@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Sequence
 
-from . import estimate, health, plotting
+from . import estimate, health, ipc, plotting
 from .experiments_core import (BI_ENERGY, BI_LOSS_HYST, BI_LOSS_RES, BI_LOSS_TOTAL, BI_TORQUE, POINT_FIELDS, _SETUP_RE,
                           ExperimentInputError, Ops, Run, _flat, _jsonable, _named, _num, _restore_currents, as_complex,
                           as_float, check_gap_side)
@@ -423,7 +423,8 @@ def parametric(link, cases: Sequence[dict], outputs: Sequence[dict], *, template
             if template:
                 script = run.dir / f"case{n:03d}.py"
                 script.write_text(template.format(**params), encoding="utf-8")
-                ops.link.eval('exec(open("' + str(script).replace("\\", "/") + '").read())')
+                # the path goes through encode_arg (refuses '"' and control characters in out_dir)
+                ops.link.eval("exec(open(" + ipc.encode_arg(script.as_posix()) + ").read())")
             ops.save_as(case_path)
             ops.solve()
             vals = []
