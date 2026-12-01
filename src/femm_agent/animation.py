@@ -141,7 +141,12 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
     0-based, ``B`` (M,) |B| in T per element, ``A`` (N,) Wb/m at the nodes, ``torque`` (N*m or
     None) and ``outline`` (list of (k, 2) polylines at that angle). ``result`` is the standard
     experiment dict (rows: angle, torque, B max; csv/json files; the model restored and re-solved),
-    without the arrays. Planar magnetics only."""
+    without the arrays. Planar magnetics only.
+
+    Memory: all frames are held until the caller drops them (``tri`` int32, ``B`` and ``A`` float32,
+    ``nodes`` float64): about 26 bytes per mesh element per frame, 0.5 MB for a 20 000-element mesh;
+    :func:`render_animation` adds one paletted image per frame (about 0.3 MB at the default size). The
+    Studio caps an animation at 72 frames (studio/offers.py ANIMATION_FRAME_LIMIT)."""
     import numpy as np
 
     run = Run(link, "animation", out_dir, restore_path, solve_timeout, tag)
@@ -195,7 +200,9 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         # with 'rotate' the saved geometry is already turned by FEMM, but the outline comes from the
         # model as first saved, so it is turned here for both methods
         bmag = np.hypot(bulk["B"][:, 0], bulk["B"][:, 1])
-        frames.append({"angle": ang, "nodes": nodes, "tri": bulk["tri"].astype(int), "B": bmag, "A": a_nodes,
+        # compact dtypes: every frame stays in memory until the GIF is written (see the docstring)
+        frames.append({"angle": ang, "nodes": nodes, "tri": bulk["tri"].astype(np.int32),
+                       "B": bmag.astype(np.float32), "A": np.asarray(a_nodes, dtype=np.float32),
                        "torque": rec.get("torque"), "outline": outline})
 
     if zero_currents:

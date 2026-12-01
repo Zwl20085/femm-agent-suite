@@ -65,12 +65,18 @@ template's builder returns, never on its name (`studio/offers.py`):
 Every run also builds, solves, runs the health check and draws the field map. Jobs run one at a
 time; the queue shows them, each can be cancelled (a running job's engine is stopped at once).
 
-Option limits carry their reason. Cogging needs at least 13 steps: with fewer samples per cogging
-period the check of the torque against virtual work (dW'/dtheta from coenergy differences) is too
-coarse and fails (measured on the SPM benchmark by rotate-and-remesh: 9 steps 32.7 % RMS, FAIL; 13
-steps 10.1 %; 31 steps 3.7 %, tolerance 15 %); the field hint says so, and `experiments.cogging`
-adds a warning (not an error) below 13 samples per period when called directly. 13 is a floor, not
-always enough: by the air-gap element the same SPM gives 19.1 % (FAIL) at 13 steps and 6.5 % at 31.
+Option limits carry their reason. Cogging needs at least 13 samples per cogging period, i.e.
+steps >= 12 x periods + 1 (13 for one period, 25 for two, 49 for four): with fewer the check of the
+torque against virtual work (dW'/dtheta from coenergy differences) is too coarse and fails (measured
+on the SPM benchmark by rotate-and-remesh: 9 steps 32.7 % RMS, FAIL; 13 steps 10.1 %; 31 steps
+3.7 %, tolerance 15 %); the field hint says so, and `experiments.cogging` adds a warning (not an
+error) below 13 samples per period when called directly. 13 is a floor, not always enough: by the
+air-gap element the same SPM gives 19.1 % (FAIL) at 13 steps and 6.5 % at 31. The rotation
+animation takes at most 72 frames: each frame is one solve, and every frame's mesh arrays and image
+stay in memory until the GIF is written (about 0.8 MB per frame for a 20 000-element mesh).
+
+Finished jobs: the 20 most recent stay in memory (results, event history; `/api/jobs` lists the
+last 10); older ones are dropped from the queue view and their output folders stay on disk.
 
 The transformer's inductance matrix with a library steel reports `mutual_reciprocity` as
 informational (CHECK), not FAIL: one test current in either winding is not the same ampere-turns,
@@ -124,17 +130,26 @@ Replies use the tool envelope shape: `{"ok": true, "result": ...}` or `{"ok": fa
 The server can start FEMM and write files, so it is local only and refuses requests a web page
 from elsewhere could make:
 
-* it binds 127.0.0.1 and has no remote mode;
+* it binds 127.0.0.1 and has no remote mode; on Windows with `SO_EXCLUSIVEADDRUSE`, so no other
+  process can bind the same address and port (measured on Windows 11, with and without the option:
+  a same-address bind is refused; a wildcard `0.0.0.0` bind of the port succeeds but receives none
+  of the Studio's connections);
+* each connection has a 30 s socket timeout, so idle or trickling connections cannot hold server
+  threads (the event stream sends a keep-alive every 9 s);
+* the browser is opened through a private launcher file (created user-only by `tempfile.mkstemp`,
+  removed after 60 s or at exit) that redirects to the tokenised address, so the token is never on
+  a command line other local users can read (`webbrowser.open` runs `xdg-open` / `open` with the
+  URL); the printed address still carries it, for you to copy;
 * the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding);
 * a request with a foreign `Origin`, and a state-changing request marked `Sec-Fetch-Site:
   cross-site` or `same-site`, is refused (CSRF); POST bodies must be `application/json`;
 * every `/api/` call needs the per-launch token (`X-Studio-Token`; GET may use `?token=` for
   EventSource, images and downloads); responses carry a strict Content-Security-Policy and
   `Referrer-Policy: no-referrer`;
-* there is no endpoint that runs scripts or FEMM commands: only registered templates with
+* there is no endpoint that runs caller-supplied code or FEMM commands: only registered templates with
   validated parameters (numbers range-checked, name parameters such as materials allow-listed:
   printable characters, no quotes or backslashes, at most 100 characters) and the offered
-  experiments with range-checked options; every string the Studio's builders send to FEMM goes
+  experiments with range-checked options; every string the Studio sends to FEMM goes
   through `ipc.encode_str`, which refuses (never escapes) anything that could end its string literal
   (see `docs/femm5-facts.md`, "Request line escaping"). The MCP tools whose purpose is to run code
   (`femm_eval`, `femm_run_script`, `femm_run_lua`, `femm_call`) are not reachable from the Studio;

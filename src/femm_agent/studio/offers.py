@@ -22,11 +22,23 @@ import re
 from typing import Any, Callable
 
 STEP_LIMIT = 361          # solves per experiment the page may request
-COGGING_MIN_STEPS = 13    # experiments.COGGING_MIN_STEPS_PER_PERIOD
-COGGING_STEPS_HINT = ("at least 13: with fewer samples per cogging period the check of the torque against "
+# Rotation animation: every frame is one solve, and its mesh arrays (about 26 bytes per element) plus a
+# paletted image (about 0.3 MB) stay in memory until the GIF is written (animation.rotation_frames):
+# about 0.8 MB per frame for a 20 000-element mesh. 72 frames (5 degrees electrical per frame over one
+# period) keep that near 60 MB; the earlier limit of 361 allowed about 300 MB and 361 solves.
+ANIMATION_FRAME_LIMIT = 72
+COGGING_MIN_STEPS = 13    # experiments.COGGING_MIN_STEPS_PER_PERIOD: samples per cogging period
+COGGING_STEPS_HINT = ("at least 13 samples per cogging period, i.e. steps >= 12 x periods + 1 (13 for one period, "
+                      "49 for four): with fewer the check of the torque against "
                       "virtual work (dW'/dtheta from coenergy differences) is too coarse and fails "
                       "(measured on the SPM benchmark: 9 steps FAIL, 13 and 31 PASS by rotate-and-remesh; "
                       "the air-gap-element route there needs more: 13 FAIL, 31 PASS)")
+
+
+def cogging_min_steps(periods: float) -> int:
+    """Fewest cogging steps for ``periods`` cogging periods: 13 samples per period (end point included,
+    as experiments.cogging counts them), never fewer than 13."""
+    return max(COGGING_MIN_STEPS, math.ceil((COGGING_MIN_STEPS - 1) * periods - 1e-9) + 1)
 
 
 class OptionError(ValueError):
@@ -138,7 +150,10 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
                         "default": False})
         out.append({"id": "animation", "title": "Rotation animation",
                     "description": "|B| and flux lines over one electrical period as a GIF (static solves).",
-                    "options": [_opt("steps", "frames", "int", 24, "1", min=2, max=STEP_LIMIT),
+                    "options": [_opt("steps", "frames", "int", 24, "1", min=2, max=ANIMATION_FRAME_LIMIT,
+                                     hint=f"at most {ANIMATION_FRAME_LIMIT}: each frame is one solve, and every "
+                                          "frame's mesh data and image stay in memory until the GIF is written "
+                                          "(about 0.8 MB per frame for a 20 000-element mesh)"),
                                 _opt("stop", "sweep", "float", round(period_e, 6), "deg", min=0.1, max=360.0),
                                 _opt("zero_currents", "open circuit", "bool", True)],
                     "chart": {"x": "angle_deg", "y": "torque_Nm", "xlabel": "rotor angle (deg mech)",
@@ -271,6 +286,12 @@ def clean_options(offer: dict, opts: dict | None) -> dict[str, Any]:
                 raise OptionError(f"{offer['id']}.{name} = {v} is outside {o.get('min')} .. {o.get('max')} {o['unit']}",
                                   f"{o['label']}: {o.get('min')} to {o.get('max')} {o['unit']}.", name)
         out[name] = v
+    if offer["id"] == "cogging":
+        need = cogging_min_steps(out["periods"])
+        if out["steps"] < need:
+            raise OptionError(f"cogging.steps = {out['steps']} is below {need} for {out['periods']:g} period(s): "
+                              f"{COGGING_MIN_STEPS} samples per cogging period need steps >= 12 x periods + 1",
+                              f"Use steps >= {need}, or fewer periods. {COGGING_STEPS_HINT}.", "steps")
     if offer["id"] == "force_vs_position" and out["dx"] == 0 and out["dy"] == 0:
         raise OptionError("force_vs_position: step x and step y cannot both be zero", "Give a non-zero step.", "dy")
     return out
