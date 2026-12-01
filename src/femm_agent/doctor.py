@@ -122,6 +122,14 @@ def check_optional(module: str, purpose: str) -> Check:
     return Check(module, PASS, f"{module} {ver}")
 
 
+def check_required(module: str, purpose: str) -> Check:
+    """A core dependency (pyproject `dependencies`): missing is FAIL, not WARN."""
+    if importlib.util.find_spec(module) is None:
+        return Check(module, FAIL, f"not installed (core dependency: {purpose})",
+                     "pip install -e . in the repo venv (or rerun scripts/install.ps1 / install.sh)")
+    return check_optional(module, purpose)
+
+
 def check_writable(name: str, d: Path, env: str) -> Check:
     probe = d / f".doctor-{os.getpid()}.tmp"
     try:
@@ -189,7 +197,7 @@ def run_checks() -> list[Check]:
         _guard("femm install", check_femm_install),
         _guard("femm executables", check_executables, install),
         _guard("default port", check_port),
-        _guard("numpy", check_optional, "numpy", "experiments, bulk arrays, field maps"),
+        _guard("numpy", check_required, "numpy", "experiments, bulk arrays, field maps"),
         _guard("matplotlib", check_optional, "matplotlib", "plots in experiments and reports"),
         _guard("pypdf", check_optional, "pypdf", "femm_manual_section when pdftotext is absent"),
         _guard("state dir", lambda: check_writable("state dir", star.state_dir(), "FEMM_AGENT_HOME")),

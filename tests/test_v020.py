@@ -428,3 +428,11 @@ def test_parametric_template_errors_are_per_case(tmp_path):
     assert r["summary"]["errors"][0]["error"] == "KeyError: \"'a'\""     # single braces
     r = ex.parametric(fake, cases[1:], outs, template="d = {{'a': 1}}", out_dir=tmp_path)
     assert not r["summary"]["errors"]                                   # doubled braces are literal
+
+
+def test_doctor_numpy_is_a_core_dependency():
+    from femm_agent import doctor
+
+    assert doctor.check_required("surely_not_a_module_xyz", "t").status == doctor.FAIL
+    assert doctor.check_required("json", "t").status == doctor.PASS
+    assert next(c for c in doctor.run_checks() if c.name == "numpy").status == doctor.PASS
