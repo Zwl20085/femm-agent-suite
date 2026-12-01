@@ -7,9 +7,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import benchmarks, experiments, experiments_core
+from .. import benchmarks, experiments, experiments_core, templates
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, run_tool
+from ._common import ToolContext, ToolInputError, envelope, run_tool
 
 MAX_ROWS_INLINE = 120
 
@@ -281,6 +281,57 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                 p = s.work_dir / p
             p.parent.mkdir(parents=True, exist_ok=True)
             meta = benchmarks.BUILDERS[kind](s.link, p.as_posix(), **(params or {}))
+            s.physics = "magnetics"
+            s.document = p.as_posix()
+            s.solved = False
+            return meta
+        return run_tool(ctx, session, go)
+
+    @mcp.tool()
+    def femm_template_list() -> dict:
+        """List the parametric model templates (offline, no FEMM needed): name, family ('pm-machine',
+        'actuator', 'conductor'), title and a one-line summary. Templates: ccore, coilgun, spm,
+        round_wire (the validated benchmarks) and ipm (interior-PM, flat or V magnets), spm_outer
+        (outer-rotor surface PM). Next: femm_template_describe(name) for the parameters, then
+        femm_template_build(name, params)."""
+        return envelope(templates.list_templates)
+
+    @mcp.tool()
+    def femm_template_describe(name: str) -> dict:
+        """Parameter schema of one template (offline): units of the model, and per parameter its name,
+        type (float / int / str / choice / bool), unit (mm, in, deg, A, Hz; '1' = dimensionless or a
+        count; '-' = name, choice or flag), default, min / max (inclusive unless exclusive_min) or
+        choices, nullable (null allowed, meaning in the description), one-line description and display
+        group (stator, rotor, magnets, winding, materials, mesh, ...). Also `aliases` (e.g. pole_pairs
+        -> poles) and what the build returns. Pass only the parameters you want to change to
+        femm_template_build; the rest keep their defaults."""
+        return envelope(lambda: templates.describe(name))
+
+    @mcp.tool()
+    def femm_template_build(name: str, params: dict | None = None, path: str | None = None,
+                            session: str = "main") -> dict:
+        """Build a model from a template in a new magnetics document, save it to `path` (default
+        <work_dir>/<name>.fem) and return its metadata: groups, circuits, rotate_groups / torque_groups,
+        air_gap_boundary and rotor_method (use them in the experiments), radii, the winding (slot
+        phases, kw1), d_axis_angle_deg / theta0_deg (0 for the machine templates: d-axis on phase A at
+        rotor angle 0, so drive={"poles": 2p, "theta0_deg": 0, ...}) and analytic `estimate` values
+        with their tolerance. `params` are checked first (unknown names, types, ranges, geometry that
+        does not fit, infeasible windings) and refused without touching FEMM; the result echoes the full
+        `parameters` used. Lengths are in the template's units (mm; coilgun inches).
+        Example: femm_template_build("ipm", {"layout": "flat", "poles": 6, "slots": 36, "magnet_w": 10}).
+        The model is not solved: femm_solve, then femm_health_check (for ipm pass no rotor groups:
+        torque comes from the air-gap element, femm_gap_results / experiments method='age')."""
+        pre = envelope(lambda: templates.validate(name, params))
+        if not pre["ok"]:
+            return {"ok": False, "session": session, **{k: v for k, v in pre.items() if k != "ok"}}
+        full = pre["result"]
+
+        def go(s: Session) -> Any:
+            p = Path(path) if path else s.work_dir / f"{name}.fem"
+            if not p.is_absolute():
+                p = s.work_dir / p
+            p.parent.mkdir(parents=True, exist_ok=True)
+            meta = templates.build(s.link, name, p.as_posix(), **full)
             s.physics = "magnetics"
             s.document = p.as_posix()
             s.solved = False
