@@ -389,7 +389,9 @@ def test_f10c_idle_connections_are_closed(tmp_path, monkeypatch):
     from femm_agent.studio import app as studio_app
     from femm_agent.studio import server as server_mod
 
-    monkeypatch.setattr(server_mod.Handler, "timeout", 0.5, raising=False)
+    # the handler has a finite per-connection timeout (None before the fix: an idle connection never closed)
+    assert server_mod.Handler.timeout is not None and 0 < server_mod.Handler.timeout <= 60
+    monkeypatch.setattr(server_mod.Handler, "timeout", 0.5)            # shortened to test the behaviour
     st = studio_app.Studio(tmp_path / "s", engine_factory=lambda cwd: None, femm_available=lambda: True)
     srv = server_mod.make_server(st, 0)
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -404,7 +406,6 @@ def test_f10c_idle_connections_are_closed(tmp_path, monkeypatch):
             data = None                                                  # before the fix: still open after 5 s
         assert data == b"" and _t.time() - t0 < 3
         c.close()
-        assert server_mod.CONNECTION_TIMEOUT_S == 30.0
     finally:
         srv.shutdown()
         srv.server_close()
