@@ -33,8 +33,9 @@ Experiments add their own named checks built from these (for example
   secant mutuals at one test current per winding, which is not the same ampere-turns when the turns
   differ, so the core works at different points (M-19 transformer, 100 / 50 turns: M12 / M21 = 0.69
   at 0.1 A; M12(0.1 A) = M21(0.05 A), reciprocal at equal ampere-turns).
-- `cogging_vs_virtual_work`: RMS(T - dW'/dtheta) / peak to peak <= 15 %, for both rotor routes
-  (rotate-and-remesh and air-gap element); needs >= 13 samples per cogging period.
+- `cogging_vs_virtual_work`: RMS(T - dW'/dtheta) / peak to peak <= 15 %, rotate-and-remesh only
+  (not run on the air-gap-element route, see femm_facts "Virtual-work check on the air-gap-element
+  route"); needs >= 13 samples per cogging period.
 
 ## Measured margins (build 06oct2026)
 

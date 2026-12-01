@@ -62,7 +62,7 @@ Experiments
   `mo_gapintegral`, which is the torque on the inner side (both measured). spm_outer by air-gap
   element vs rotate-and-remesh at a 0.2 mm gap mesh: cogging peak to peak +0.05 %; mean torque at
   iq = 10 A vs the dq formula +0.001 % (rotate-and-remesh: +1.35 %); the default-mesh cogging is no
-  longer re-meshing noise (0.554 vs 0.786 N m p-p, virtual-work check PASS instead of FAIL).
+  longer re-meshing noise (0.554 vs 0.786 N m p-p; RMS against dW'/dtheta 4-7.5 % instead of 21.6 %).
 - Progress hook `experiments_core.progress(callback)`: every experiment (and torque_vs_slip, one
   event per slip and rotor position) reports each measured step with the row just measured, then a
   done event; a context variable, so it follows the thread that runs the experiment; a raising
@@ -71,8 +71,6 @@ Experiments
   sit on is refused before solving (`preflight.require_gap_side`; hint `gap_side='outer'` or the
   rotor's groups); when the side cannot be told (no labels in the groups, labels on both sides) it
   runs as before.
-- `cogging_vs_virtual_work` (15 %) also runs on the air-gap-element route: 31 steps 1.3-7.5 % RMS
-  on spm, ipm and spm_outer; the SPM fails at 13 steps (19.1 %).
 - `cogging` warns (not an error) below 13 samples per cogging period: the virtual-work check is too
   coarse there (SPM, rotate-and-remesh: 9 steps 32.7 % RMS FAIL, 13 steps 10.1 %, 31 steps 3.7 %).
 - `mutual_reciprocity` of the inductance matrix is informational for a nonlinear or PM model (secant

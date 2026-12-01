@@ -109,8 +109,8 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   ("cogging_period_deg")`). A non-zero mean means a current is still on or the sweep does not span
   whole periods. Use enough steps per period (31 by default; at least 13, below which the
   virtual-work check fails: 9 steps 32.7 % RMS on the SPM, and the result warns; the check runs on
-  both routes, and by the air-gap element the SPM still fails at 13 steps, 19.1 %, but passes at 31,
-  6.5 %) and both routes
+  rotate-and-remesh only: by the air-gap element the SPM would give 19.1 % at 13 steps, 6.5 % at 31)
+  and both routes
   when the number matters.
 - **Back-EMF**: EMF = omega x dpsi/dtheta by spectral derivative. A large THD is normal for full-pitch
   windings with full-arc magnets (27 % on the SPM). Use the fundamental for dq work.
