@@ -197,7 +197,7 @@ def register(mcp, ctx: ToolContext) -> None:
             p = guide.facts_path()
             if p is None:
                 raise ToolInputError("femm5-facts.md not found (neither packaged nor in a repo checkout)",
-                                     "Reinstall femm-agent-suite from a wheel, or use femm_manual_section / femm_api_get.")
+                                     "Reinstall: pip install --force-reinstall femm-studio, or use femm_manual_section / femm_api_get.")
             text = p.read_text(encoding="utf-8")
             if not query:
                 return {"file": p.name, "text": text}

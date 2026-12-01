@@ -12,7 +12,7 @@ def main() -> None:
     argv = sys.argv[1:]
     if "--version" in argv:
         from . import __version__
-        print(f"femm-agent-suite {__version__}")
+        print(f"femm-studio {__version__}")
         sys.exit(0)
     if "--doctor" in argv:
         from . import doctor

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install femm-agent-suite for Claude Code on macOS / Linux: venv + package, MCP registration, skills.
+# Install FEMM Agent Suite from this clone for Claude Code on macOS / Linux: venv + editable package
+# (distribution femm-studio), MCP registration, skills. Without a clone: pip install femm-studio.
 #   ./scripts/install.sh                      # user-wide MCP server "femm" + skills
 #   FEMM_DIR=~/.local/opt/femm-qt/bin ./scripts/install.sh
 set -euo pipefail
@@ -8,6 +9,8 @@ cd "$repo"
 scope="${SCOPE:-user}"
 [ -d .venv ] || python3 -m venv .venv
 .venv/bin/python -m pip install --quiet --upgrade pip
+# before 0.3.0 the distribution was called femm-agent-suite; drop it so one copy provides femm_agent
+.venv/bin/python -m pip uninstall --quiet --yes femm-agent-suite >/dev/null 2>&1 || true
 .venv/bin/python -m pip install --quiet -e ".[plots]"
 py="$repo/.venv/bin/python"
 

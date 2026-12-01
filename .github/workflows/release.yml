@@ -1,0 +1,90 @@
+name: release
+# Publishes the `femm-studio` distribution with PyPI Trusted Publishing (OIDC, no stored token).
+#   - publishing a GitHub release whose tag is v<version> (e.g. v0.3.0) -> PyPI
+#   - "Run workflow" (workflow_dispatch) on any branch                  -> TestPyPI
+# One-time setup on pypi.org / test.pypi.org and the per-release steps: docs/releasing.md.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Clean job: offline tests, version guard, sdist + wheel, twine check. Nothing here can publish.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Guard - the release tag equals the pyproject version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'EOF'
+          import os, re, sys, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          init = re.search(r'__version__\s*=\s*"([^"]+)"', Path("src/femm_agent/__init__.py").read_text(encoding="utf-8")).group(1)
+          print(f"pyproject {version}, femm_agent.__version__ {init}, event {os.environ['EVENT']}, tag {os.environ.get('TAG') or '-'}")
+          if init != version:
+              sys.exit(f"femm_agent.__version__ {init} != pyproject version {version}")
+          if os.environ["EVENT"] == "release" and os.environ["TAG"] != f"v{version}":
+              sys.exit(f"release tag {os.environ['TAG']!r} != 'v{version}' (pyproject version)")
+          EOF
+      - name: Offline tests
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/femm-studio
+    permissions:
+      id-token: write   # mandatory for Trusted Publishing; nothing else is granted
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/femm-studio
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true

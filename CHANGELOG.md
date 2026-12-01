@@ -130,6 +130,13 @@ Fixes
 
 Build and tests
 
+- Published on PyPI as `femm-studio` (`pip install femm-studio`); only the distribution name
+  changed: the import package stays `femm_agent`, the MCP server `femm`, the console scripts
+  `femm-mcp` and `femm-studio`. PyPI metadata (licence expression, classifiers, project URLs), the
+  long description is README.md with absolute GitHub links (hatch-fancy-pypi-readme, build-time
+  only), the sdist leaves out the video and GIFs, `--version` / `--doctor` name `femm-studio`.
+  `.github/workflows/release.yml` publishes with Trusted Publishing on a GitHub release (tag must
+  equal the version; TestPyPI by manual run); owner steps in `docs/releasing.md`.
 - numpy is a core dependency (the experiments import it unconditionally); the `plots` / `dev`
   extras keep matplotlib; the `dev` extra adds pypdf (the manual-section tool and its live test).
 - Offline: `test_winding.py`, `test_templates.py`, `test_templates2.py`, `test_gap_side.py`,

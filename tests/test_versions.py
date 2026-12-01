@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from femm_agent import __version__
 from femm_agent.server import build_server
 from femm_agent.sessions import SessionManager
@@ -14,6 +16,37 @@ def test_versions_agree():
     py = re.search(r'(?m)^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8")).group(1)
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     assert py == plugin == __version__
+
+
+def test_distribution_name_and_entry_points():
+    """PyPI distribution `femm-studio`; import package, console scripts and MCP server name unchanged."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'(?m)^name\s*=\s*"femm-studio"$', text)
+    assert 'femm-mcp = "femm_agent.server:main"' in text
+    assert 'femm-studio = "femm_agent.studio:cli"' in text
+    code = "\n".join(line.split("#")[0] for line in re.sub(r"https://[^\s\"']+", "", text).splitlines())
+    assert "femm-agent-suite" not in code, "old distribution name left in pyproject (outside URLs and comments)"
+    assert "mcpServers" in (ROOT / ".mcp.json").read_text(encoding="utf-8")
+    assert '"femm"' in (ROOT / ".mcp.json").read_text(encoding="utf-8")
+
+
+def test_pypi_long_description_has_no_relative_links():
+    """The hatch-fancy-pypi-readme substitutions make every README link and image absolute for PyPI."""
+    tomllib = pytest.importorskip("tomllib")  # Python >= 3.11
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    hook = cfg["tool"]["hatch"]["metadata"]["hooks"]["fancy-pypi-readme"]
+    assert [f["path"] for f in hook["fragments"]] == ["README.md"]
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert text.splitlines()[0].startswith("<!-- mcp-name: io.github.Zwl20085/")
+    for sub in hook["substitutions"]:
+        text = re.sub(sub["pattern"], sub["replacement"], text)
+    targets = re.findall(r'<(?:img|a)\s[^>]*?(?:src|href)="([^"]+)"', text)
+    targets += re.findall(r"\]\(([^)\s]+)\)", text)
+    assert targets
+    relative = [t for t in targets if not t.startswith(("https://", "http://", "mailto:"))]
+    assert not relative, relative
+    images = re.findall(r'<img\s[^>]*?src="([^"]+)"', text)
+    assert all(not i.startswith("https://github.com/Zwl20085/femm-agent-suite/blob/") for i in images), images
 
 
 def test_changelog_top_heading_is_this_version():

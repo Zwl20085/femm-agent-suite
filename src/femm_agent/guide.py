@@ -34,7 +34,7 @@ def skills_root() -> Traversable:
     if _has_skills(repo):
         return repo
     raise FileNotFoundError("femm skills not found: neither packaged femm_agent/skills nor a repo checkout "
-                            "(.claude/skills) - reinstall femm-agent-suite from a wheel built with the skills")
+                            "(.claude/skills) - reinstall: pip install --force-reinstall femm-studio")
 
 
 def facts_path() -> Path | None:

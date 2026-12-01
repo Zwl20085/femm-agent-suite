@@ -1,22 +1,41 @@
 [build-system]
-requires = ["hatchling"]
+# hatch-fancy-pypi-readme is build-time only: it turns the README's relative links and images into
+# absolute GitHub URLs for the PyPI page (see [tool.hatch.metadata.hooks.fancy-pypi-readme] below).
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
-name = "femm-agent-suite"
+# Distribution name on PyPI. The import package stays `femm_agent`, the MCP server name `femm`,
+# the console scripts `femm-mcp` and `femm-studio`, the GitHub repository `femm-agent-suite`.
+name = "femm-studio"
 version = "0.3.0"
-description = "All-in-one FEMM 5 agent toolkit: MCP server, physics checks, experiments and Claude skills for 2D magnetic, electrostatic, thermal and current-flow FEA"
-readme = "README.md"
-license = { text = "MIT" }
+description = "Parametric FEMM 5 models, experiments and physics checks for 2D magnetics, electrostatics, heat flow and current flow, from Python, a local web GUI (FEMM Studio) or an AI agent over MCP"
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Zwl20085" }]
 requires-python = ">=3.10"
 dependencies = ["mcp>=1.10", "numpy>=1.24"]
-keywords = ["femm", "fea", "magnetics", "electric-machines", "mcp", "claude", "agents"]
+keywords = [
+  "femm", "fem", "fea", "finite-element", "magnetics", "electromagnetics", "electric-machines",
+  "motor-design", "electrostatics", "heat-transfer", "mcp", "model-context-protocol", "claude",
+]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Education",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
   "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Physics",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
 ]
 
 [project.optional-dependencies]
@@ -25,12 +44,50 @@ plots = ["matplotlib>=3.7"]
 
 [project.urls]
 Homepage = "https://github.com/Zwl20085/femm-agent-suite"
+Documentation = "https://github.com/Zwl20085/femm-agent-suite#readme"
 Repository = "https://github.com/Zwl20085/femm-agent-suite"
 Issues = "https://github.com/Zwl20085/femm-agent-suite/issues"
+Changelog = "https://github.com/Zwl20085/femm-agent-suite/blob/main/CHANGELOG.md"
 
 [project.scripts]
 femm-mcp = "femm_agent.server:main"
 femm-studio = "femm_agent.studio:cli"
+
+# PyPI does not resolve relative links or images. The long description is README.md with every
+# relative link rewritten to github.com/.../blob/main/, every relative image to
+# raw.githubusercontent.com/.../main/ and every in-page anchor to the GitHub README. README.md stays
+# the single source (including line 1's `mcp-name:` marker that the MCP registry checks on PyPI).
+# Substitutions run in order; an image is made absolute before the generic link rule sees it.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# HTML images: <img src="docs/...">
+pattern = '(<img\s[^>]*?src=")(?![a-zA-Z][a-zA-Z0-9+.-]*:|/|#)([^"]+)"'
+replacement = '\1https://raw.githubusercontent.com/Zwl20085/femm-agent-suite/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# HTML links: <a href="docs/...">
+pattern = '(<a\s[^>]*?href=")(?![a-zA-Z][a-zA-Z0-9+.-]*:|/|#)([^"]+)"'
+replacement = '\1https://github.com/Zwl20085/femm-agent-suite/blob/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# Markdown images: ![alt](docs/...)
+pattern = '(!\[[^\]]*\]\()(?![a-zA-Z][a-zA-Z0-9+.-]*:|/|#)([^)\s]+)\)'
+replacement = '\1https://raw.githubusercontent.com/Zwl20085/femm-agent-suite/main/\2)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# Markdown links: [text](docs/...)
+pattern = '(\]\()(?![a-zA-Z][a-zA-Z0-9+.-]*:|/|#)([^)\s]+)\)'
+replacement = '\1https://github.com/Zwl20085/femm-agent-suite/blob/main/\2)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# In-page anchors: [Install](#install) -> the GitHub README section (PyPI adds no heading ids)
+pattern = '\]\(#([^)\s]+)\)'
+replacement = '](https://github.com/Zwl20085/femm-agent-suite#\1)'
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/femm_agent"]
@@ -41,6 +98,15 @@ packages = ["src/femm_agent"]
 "data" = "femm_agent/data"
 ".claude/skills" = "femm_agent/skills"
 "docs/femm5-facts.md" = "femm_agent/docs/femm5-facts.md"
+
+# The sdist is an allowlist: what building the wheel and running the offline tests need, plus the
+# docs and examples. The video sources, the MP4 and every GIF (about 19 MB) stay on GitHub only.
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src", "data", "tests", "examples", "scripts", "docs",
+  "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE",
+]
+exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__"]
 
 [tool.hatch.build.targets.sdist.force-include]
 ".claude/skills" = ".claude/skills"

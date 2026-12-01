@@ -4,9 +4,9 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-FEMM Agent Suite (repo `femm-agent-suite`, Python package `femm_agent`, MCP server name `femm`,
-console script `femm-mcp`): an MCP server plus a family of Claude skills (`.claude/skills/`) that
-let an agent drive **FEMM 5** (Finite Element Method Magnetics, femm-qt, by David Meeker; MIT app +
+FEMM Agent Suite (repo `femm-agent-suite`, PyPI distribution `femm-studio`, Python package
+`femm_agent`, MCP server name `femm`, console scripts `femm-mcp` and `femm-studio`): an MCP server
+plus a family of Claude skills (`.claude/skills/`) that let an agent drive **FEMM 5** (Finite Element Method Magnetics, femm-qt, by David Meeker; MIT app +
 GPL solvers; Windows / macOS / Linux) across all four physics (magnetics, electrostatics, heat
 flow, current flow), and judge whether a result is physically sane. Target: FEMM 5.0 build
 06Oct2026 or newer. The skills are the operating manual for *using* the tools; this file is for
@@ -21,7 +21,12 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"   # dev install (Pyt
 .venv\Scripts\python -m femm_agent                             # run the MCP server (stdio)
 .venv\Scripts\python -m femm_agent --doctor [--json]           # environment diagnosis (also --version)
 .venv\Scripts\python -m femm_agent --studio [--port N] [--no-browser]   # FEMM Studio web GUI (also femm-studio)
+python -m build; python -m twine check --strict dist/*         # sdist + wheel (in a throwaway venv)
 ```
+
+Releases go to PyPI as `femm-studio` from `.github/workflows/release.yml` (Trusted Publishing on a
+GitHub release); the steps are in `docs/releasing.md`. The PyPI page is README.md with its relative
+links made absolute at build time (hatch-fancy-pypi-readme substitutions in pyproject.toml).
 
 Live tests need `FEMM_DIR` (or a default install) and stay marked `@pytest.mark.live` so CI is
 FEMM-free; `tests/live/test_live_v020.py` re-measures the facts settled in 0.2.0.
