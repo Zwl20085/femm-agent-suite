@@ -27,7 +27,7 @@ from typing import Any, Callable, Sequence
 import numpy as np
 
 from . import estimate, femfile, performance
-from .experiments_core import (BI_TORQUE, ExperimentInputError, Run, as_complex, as_float, check_gap_side, _flat)
+from .experiments_core import BI_TORQUE, ExperimentInputError, Run, as_float, check_gap_side
 
 MAP_FORMAT = "femm-agent dq map 2"     # 2: identity (meta_json) inside the .npz; maps of format 1 are refused
 DEFAULT_MAX_SOLVES = 2000
@@ -189,7 +189,6 @@ def measure_map(run: Run, rotor: Rotor, *, circuits: Sequence[str], pole_pairs: 
                     acc[(i_d, i_q)][k].append(r[k])
                 run.step({"solve": run.ops.solves, "id_A": i_d, "iq_A": i_q, "angle_deg": ang, "torque_Nm": r["torque"],
                           "psi_d_Wb": r["psi_d"], "psi_q_Wb": r["psi_q"]}, total)
-                run.ops.close_post()
     finally:
         rotor.restore()
     mean = {pt: {k: float(np.mean(v)) for k, v in d.items()} for pt, d in acc.items()}
@@ -473,7 +472,7 @@ def waveform_sums(run: Run, rotor: Rotor, *, circuits: Sequence[str], pole_pairs
                 rotor.set(ang)
                 r = solve_dq(run, rotor, circuits, pole_pairs, theta0_deg, i_d, i_q, run.flux_scale)
                 if geo is None:
-                    el = np.asarray([as_float(x) for x in _flat(ops.call("mo_getallelements"))]).reshape(-1, 7)
+                    el = ops.real_array("mo_getallelements").reshape(-1, 7)
                     is_iron, fill = _iron_elements(run)
                     if len(is_iron) != len(el):
                         raise ExperimentInputError("element count mismatch between the .ans file and the live mesh",
@@ -484,7 +483,7 @@ def waveform_sums(run: Run, rotor: Rotor, *, circuits: Sequence[str], pole_pairs
                            "group": el[:, 6].astype(int), "iron": is_iron, "fill": fill}
                     geo["rotor"] = np.isin(geo["group"], list(rotor_groups))
                     out["geometry"] = geo
-                b = np.asarray([as_complex(x).real for x in _flat(ops.call("mo_getallb"))]).reshape(-1, 2)
+                b = ops.real_array("mo_getallb").reshape(-1, 2)     # real part, as as_complex(x).real was
                 if bx is None:
                     bx = np.zeros((len(b), steps))
                     by = np.zeros((len(b), steps))
@@ -494,19 +493,21 @@ def waveform_sums(run: Run, rotor: Rotor, *, circuits: Sequence[str], pole_pairs
                 pqs.append(r["psi_q"])
                 run.step({"solve": run.ops.solves, "loss_point_id_A": i_d, "loss_point_iq_A": i_q, "angle_deg": ang, "torque_Nm": r["torque"],
                           "psi_d_Wb": r["psi_d"], "psi_q_Wb": r["psi_q"]}, total_steps)
-                ops.close_post()
             rec: dict[str, Any] = {"id_A": i_d, "iq_A": i_q, "torque_mean_Nm": float(np.mean(tq)),
                                    "torque_pp_Nm": float(np.ptp(tq)), "psi_d_mean_Wb": float(np.mean(pds)),
                                    "psi_q_mean_Wb": float(np.mean(pqs))}
+            # one transform of every element's waveform, shared by the loss sums and B1 below
+            fx_all, fy_all = np.fft.rfft(bx, axis=1), np.fft.rfft(by, axis=1)
             for part, sel in (("stator", geo["iron"] & ~geo["rotor"]), ("rotor", geo["iron"] & geo["rotor"])):
                 if not sel.any():
                     rec[part] = {"H": 0.0, "E": 0.0, "X": 0.0, "per_order": [], "volume_m3": 0.0}
                     continue
-                s = performance.harmonic_sums(bx[sel], by[sel], geo["volume"][sel], geo["fill"][sel])
+                s = performance.harmonic_sums(bx[sel], by[sel], geo["volume"][sel], geo["fill"][sel],
+                                              spectra=(fx_all[sel], fy_all[sel]))
                 rec[part] = {"H": s["H"], "E": s["E"], "X": s["X"], "per_order": s["per_order"].tolist(),
                              "volume_m3": float(np.sum(geo["volume"][sel]))}
             # fundamental amplitude and peak |B| per iron element (for maps and hand estimates)
-            f1 = np.fft.rfft(bx, axis=1)[:, 1] * 2 / steps, np.fft.rfft(by, axis=1)[:, 1] * 2 / steps
+            f1 = fx_all[:, 1] * 2 / steps, fy_all[:, 1] * 2 / steps
             rec["B1_element"] = np.hypot(np.abs(f1[0]), np.abs(f1[1]))
             rec["Bpeak_element"] = np.max(np.hypot(bx, by), axis=1)
             out["points"].append(rec)
