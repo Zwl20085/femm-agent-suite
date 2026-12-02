@@ -645,15 +645,19 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
         raise FemmLinkError(f"{exe.name} started but never listened on port {port}")
     link = FemmLink(host="127.0.0.1", port=port, sock=sock, proc=proc, headless=headless)
     try:
-        link.raw("setcurrentdirectory(" + encode_arg((cwd or os.getcwd()).replace("\\", "/")) + ")")
+        # a fresh engine answers at once; a short timeout keeps a non-FEMM listener on the port from
+        # hanging the launch (measured: an engine whose port is held exits with code 1, and a connect
+        # made just before it exits reaches the holder, which never answers)
+        link.raw("setcurrentdirectory(" + encode_arg((cwd or os.getcwd()).replace("\\", "/")) + ")", timeout=15)
     except (FemmError, FemmLinkError) as e:
         # e.g. "femm-qt is already connected to another client": we reached an engine that is not ours
+        exited = proc.poll() is not None
         link.close(quit_engine=False)
         try:
             proc.kill()
         except Exception:
             pass
-        if "already connected" in str(e):
+        if "already connected" in str(e) or exited:
             raise _PortTaken(str(e)) from None
         raise
     if headless:
