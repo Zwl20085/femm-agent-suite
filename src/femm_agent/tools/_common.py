@@ -35,7 +35,14 @@ NEXT_STEPS: tuple[str, ...] = (
 
 # message fragment (lower case) -> next action. First match wins; used for ToolInputError without an
 # explicit hint, for unrecognised FEMM errors and for plain ValueErrors from the engineering layer.
+TIMEOUT_HINT = ("The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again "
+                "check femm_session_list for a stuck engine and femm_session_close it.")
+
 MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
+    ("still busy with an earlier call that timed out",
+     "The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and retry the "
+     "same tool (it answers once that call ends), or call femm_session_close to stop the engine (unsaved work is "
+     "lost) and start again."),
     ("no circuits", "Add one with femm_add_circuit(name=...), then put coil labels in it with "
                     "femm_set_block_prop(x=, y=, material=, circuit=<name>, turns=<N>)."),
     ("needs gap_boundary", "Pass gap_boundary=<name of the periodic air-gap boundary from "
@@ -174,8 +181,15 @@ def hint_for(err: Exception, session: Session | None = None) -> str:
     msg = str(err)
     low = msg.lower()
     if isinstance(err, FemmLinkError):
+        if getattr(err, "hint", None):
+            return err.hint
         if "not found" in low:
             return "Install FEMM 5 from https://www.femm.info or set FEMM_DIR to its bin folder, then call femm_status."
+        table = message_hint(msg)
+        if table:
+            return table
+        if "did not answer" in low:
+            return TIMEOUT_HINT
         return "The engine is gone. Call femm_session_open to start a new one (unsaved work is lost)."
     if "materials library" in low:
         return "Material name not in the FEMM 5 library (names changed since 4.2). Call femm_material_search with a partial name."
@@ -203,8 +217,7 @@ def hint_for(err: Exception, session: Session | None = None) -> str:
     if "mesh" in low or "triang" in low or "tangle" in low:
         return "Meshing failed: look for overlapping segments, unclosed regions or labels outside regions (femm_geometry_summary helps)."
     if "did not answer" in low or "timeout" in low:
-        return ("The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again "
-                "check femm_session_list for a stuck engine and femm_session_close it.")
+        return TIMEOUT_HINT
     table = message_hint(msg)
     if table:
         return table

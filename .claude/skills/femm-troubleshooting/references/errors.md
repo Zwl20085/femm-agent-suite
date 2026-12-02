@@ -57,6 +57,7 @@ value errors from the engineering modules; the first fragment found in the messa
 <!-- BEGIN GENERATED: message-hints (scripts/sync_agent_docs.py; edit the source, not this table) -->
 | Message contains (lower case) | Hint (next action) |
 |---|---|
+| `still busy with an earlier call that timed out` | The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and retry the same tool (it answers once that call ends), or call femm_session_close to stop the engine (unsaved work is lost) and start again. |
 | `no circuits` | Add one with femm_add_circuit(name=...), then put coil labels in it with femm_set_block_prop(x=, y=, material=, circuit=<name>, turns=<N>). |
 | `needs gap_boundary` | Pass gap_boundary=<name of the periodic air-gap boundary from femm_geometry_summary().boundaries>, or use method='rotate'. |
 | `no boundary named` | List them: femm_geometry_summary() and read result.boundaries; pass one of those names exactly. |

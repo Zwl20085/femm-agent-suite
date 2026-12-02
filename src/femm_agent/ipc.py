@@ -35,6 +35,11 @@ from typing import Any, Sequence
 from .config import FemmInstall, find_femm
 
 DEFAULT_PORT = 48015
+MAX_PORT = 65535
+BUSY_HINT = ("The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and "
+             "retry the same tool (it answers once that call ends), or call femm_session_close to stop the engine "
+             "(unsaved work is lost) and start again.")
+PORT_HINT = "Pass a port between 1024 and 65535, or leave port unset so the operating system picks a free one."
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _COMPLEX_RE = re.compile(r"^[0-9eE.+\-*Ii ]+$")  # e.g. 1+I*2, I*2.5, -I*3, 1.5+2I
 
@@ -49,7 +54,12 @@ class FemmError(Exception):
 
 
 class FemmLinkError(Exception):
-    """Transport problem: nothing listening, connection lost, timeout."""
+    """Transport problem: nothing listening, connection lost, timeout. ``hint`` (optional) is the next
+    action when the message alone does not say it (``tools._common.hint_for`` uses it first)."""
+
+    def __init__(self, message: str = "", hint: str | None = None):
+        super().__init__(message)
+        self.hint = hint
 
 
 # ----------------------------------------------------------------------------- encoding
@@ -307,18 +317,33 @@ class FemmLink:
                 pass
 
     # -- transport -------------------------------------------------------------------------
-    def _recv_reply(self) -> bytes:
+    RECV_SIZE = 65536
+    DRAIN_GRACE = 0.05      # s to wait for the rest of a multi-line reply that may still be in flight
+    # s to wait after a single-line reply of at least RECV_SIZE bytes. 0 = the non-blocking read only:
+    # FEMM writes a reply at once, and on build 06Oct2026 the non-blocking read caught the tail of a
+    # 65535-byte first line in 600 of 600 tries, while any wait costs a whole Windows timer tick
+    # (about 15 ms per bulk reply measured with 5 ms asked).
+    LARGE_GRACE = 0.0
+
+    def _recv_reply(self, drain: bool = True) -> bytes:
         """Bytes of one reply, up to and including its terminating newline (lock held).
 
         Every reply ends with ``\\n``; a reply whose value is a string containing newlines (measured:
-        ``"a"+chr(10)+"b"`` comes back as ``a\\nb\\n``) is one reply with several lines. Chunks are
-        collected in a list and only the NEW chunk is searched (the old ``buf += chunk`` /
-        ``b"\\n" in buf`` loop was quadratic in the reply size). Receiving stops when a chunk ENDS
-        with a newline, so the tail of a multi-line reply that arrives in the same or a following
-        segment is consumed with it instead of being read as the next command's reply."""
+        ``"a"+chr(10)+"b"`` comes back as ``a\\nb\\n``) is one reply with several lines, and the
+        protocol has no length prefix. Chunks are collected in a list and only the NEW chunk is
+        searched (the old ``buf += chunk`` / ``b"\\n" in buf`` loop was quadratic in the reply size).
+        Receiving stops when a chunk ENDS with a newline. Then, with ``drain``, whatever else is
+        already in the socket buffer is consumed (a non-blocking read; nothing can be queued for a
+        later call, since only one request is outstanding). When the reply may continue, the drain
+        also waits up to ``DRAIN_GRACE`` (50 ms) for fragments still in flight after a reply that
+        already has several lines. A first line of exactly 65535 bytes plus its newline fills a whole
+        receive and looks complete; its tail is picked up by the non-blocking read (``LARGE_GRACE``).
+        Single-line replies - every ordinary command and every bulk getter - never wait. A tail that
+        arrives later, after a segment boundary that falls exactly on an embedded newline, cannot be
+        told from the next reply (no length prefix); FEMM's own getters never return such strings."""
         parts: list[bytes] = []
         while True:
-            chunk = self.sock.recv(65536)
+            chunk = self.sock.recv(self.RECV_SIZE)
             if not chunk:
                 self.sock = None
                 raise FemmLinkError("connection to FEMM lost (engine exited?)")
@@ -326,19 +351,27 @@ class FemmLink:
             if chunk.endswith(b"\n"):
                 break
         data = parts[0] if len(parts) == 1 else b"".join(parts)
-        if data.count(b"\n", 0, len(data) - 1):
-            self._drain_tail()                 # multi-line reply: pick up fragments still in flight
+        if drain:
+            if data.count(b"\n", 0, len(data) - 1):
+                grace = self.DRAIN_GRACE
+            elif len(data) >= self.RECV_SIZE:
+                grace = self.LARGE_GRACE          # 0: non-blocking, see above
+            else:
+                grace = 0.0
+            self._drain_tail(grace)
         return data
 
-    def _drain_tail(self, grace: float = 0.05) -> None:
+    def _drain_tail(self, grace: float) -> None:
+        """Consume bytes already received (``grace`` 0: non-blocking) or arriving within ``grace`` s
+        of the last fragment (each fragment restarts the wait)."""
         old = self.sock.gettimeout()
         self.sock.settimeout(grace)
         try:
             while True:
-                chunk = self.sock.recv(65536)
+                chunk = self.sock.recv(self.RECV_SIZE)
                 if not chunk:
                     break
-        except (socket.timeout, BlockingIOError):
+        except (socket.timeout, BlockingIOError, InterruptedError):
             pass
         finally:
             if self.sock is not None:
@@ -391,11 +424,12 @@ class FemmLink:
         than the new call would have waited anyway."""
         try:
             while self._stale_replies:
-                self._recv_reply()
+                # no drain between owed replies: the next one may already be in the buffer
+                self._recv_reply(drain=self._stale_replies == 1)
                 self._stale_replies -= 1
         except socket.timeout as e:
             raise FemmLinkError(f"FEMM is still busy with an earlier call that timed out; {line[:80]} not sent "
-                                f"(waited {self.sock.gettimeout()} s)") from e
+                                f"(waited {self.sock.gettimeout()} s)", hint=BUSY_HINT) from e
         except OSError as e:
             self.sock = None
             raise FemmLinkError(f"socket error talking to FEMM: {e}") from e
@@ -442,13 +476,24 @@ def _try_connect(host: str, port: int, timeout: float) -> socket.socket | None:
         return None
 
 
+def _check_port(port: Any) -> int:
+    try:
+        p = int(port)
+    except (TypeError, ValueError):
+        raise FemmLinkError(f"port must be an integer, got {port!r}", hint=PORT_HINT) from None
+    if not 0 < p <= MAX_PORT:
+        raise FemmLinkError(f"port {p} is outside 1..{MAX_PORT}", hint=PORT_HINT)
+    return p
+
+
 def port_is_free(port: int, host: str = "127.0.0.1") -> bool:
     """True when ``host:port`` can be bound now. A bind test answers at once (about 30 us); the
     former connect test waited out its 0.2 s timeout for every free port on Windows, where a
     connect to a closed loopback port is retried instead of refused (measured: 41 s for 200 ports)."""
+    port = _check_port(port)
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        s.bind((host, int(port)))
+        s.bind((host, port))
         return True
     except OSError:
         return False
@@ -470,10 +515,14 @@ def pick_free_port(start: int | None = None, count: int = 200) -> int:
     once on a fresh port when that happens."""
     if start is None:
         return os_free_port()
-    for p in range(int(start), int(start) + int(count)):
+    first = _check_port(start)
+    last = min(first + max(int(count), 1) - 1, MAX_PORT)        # the range is clamped at 65535
+    for p in range(first, last + 1):
         if port_is_free(p):
             return p
-    raise FemmLinkError("no free TCP port for a new FEMM instance")
+    raise FemmLinkError(f"no free TCP port in {first}..{last} for a new FEMM instance",
+                        hint="Close unused sessions (femm_session_list / femm_session_close) or leave port unset "
+                             "so the operating system picks one.")
 
 
 # ----------------------------------------------------------------------------- engine lifetime
@@ -585,14 +634,26 @@ def connect(port: int = DEFAULT_PORT, host: str = "127.0.0.1", timeout: float = 
     return link
 
 
+_LAUNCH_LOCK = threading.Lock()     # port choice + start + handshake, one launch at a time in this process
+AUTO_PORT_ATTEMPTS = 3              # an auto-picked port is tried this many times (fresh port each time)
+
+
 def launch(install: FemmInstall | None = None, headless: bool = True, port: int | None = None,
            cwd: str | None = None, startup_timeout: float = 30.0) -> FemmLink:
     """Start femm_headless (or femm_gui) on a free port and connect to it.
 
-    ``port=None``: 48015 when free, else a port chosen by the OS; ``port=0``: a port chosen by the
-    OS. In both cases, if another process takes the port between the check and the engine's bind
-    (the engine then exits, or the connection reaches another engine), the launch is retried once on
-    a fresh port. An explicit port is used as given (error when it is taken).
+    ``port=None`` or ``0``: a port chosen by the operating system (auto). FEMM's own default, 48015,
+    is left alone: a batch run (``femm_headless -run``) and a femm_gui the user opens listen there,
+    and two servers starting at once both found it free. An explicit port is used as given (error
+    when it is taken).
+
+    Launches are serialised in this process (``_LAUNCH_LOCK`` covers port choice, start and the
+    first exchange), so parallel threads never start two engines on one port. With an auto port,
+    any failure before the engine answered its first request (it exited, never listened, the
+    connection was reset or refused, another client was first) is retried on a fresh port, up to
+    ``AUTO_PORT_ATTEMPTS`` tries. A process is killed only when this call started it AND nothing else
+    can be using it (it never accepted our connection, or did not answer us); an engine that is
+    alive but serves another client is left to exit when that client disconnects.
 
     Engine lifetime: a headless engine started here is closed at normal interpreter exit (atexit)
     and, on Windows, belongs to a kill-on-close job object, so it dies with this process even when
@@ -604,21 +665,28 @@ def launch(install: FemmInstall | None = None, headless: bool = True, port: int 
         raise FemmLinkError("FEMM 5 not found. Install it (https://www.femm.info) or set FEMM_DIR to its bin folder.")
     exe = install.headless if headless else (install.gui or install.headless)
     auto = port is None or port == 0
-    if port is None:
-        port = DEFAULT_PORT if port_is_free(DEFAULT_PORT) else os_free_port()
-    elif port == 0:
-        port = os_free_port()
-    elif not port_is_free(port):
-        raise FemmLinkError(f"port {port} is already in use")
-    try:
-        return _launch_on(exe, headless, int(port), cwd, startup_timeout)
-    except _PortTaken as e:
+    with _LAUNCH_LOCK:
         if not auto:
-            raise FemmLinkError(f"port {port} was taken by another process while {exe.name} started ({e})") from None
-        return _launch_on(exe, headless, os_free_port(), cwd, startup_timeout)
+            port = _check_port(port)
+            if not port_is_free(port):
+                raise FemmLinkError(f"port {port} is already in use",
+                                    hint="Pick another port, or leave port unset so the operating system picks one.")
+            try:
+                return _launch_on(exe, headless, port, cwd, startup_timeout)
+            except _PortTaken as e:
+                raise FemmLinkError(f"port {port} was taken by another process while {exe.name} started ({e})",
+                                    hint="Pick another port, or leave port unset.") from None
+        last: Exception | None = None
+        for _ in range(AUTO_PORT_ATTEMPTS):
+            try:
+                return _launch_on(exe, headless, os_free_port(), cwd, startup_timeout)
+            except _PortTaken as e:
+                last = e
+        raise FemmLinkError(f"{exe.name} could not be started on a free port after {AUTO_PORT_ATTEMPTS} tries: {last}")
 
 
 def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout: float) -> FemmLink:
+    """One start on ``port``. Raises ``_PortTaken`` for any failure that a fresh port may cure."""
     kwargs: dict[str, Any] = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -641,25 +709,73 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
         if time.time() - t_try < 0.02:       # refused at once (POSIX): do not spin
             time.sleep(0.02)
     if sock is None:
-        proc.kill()
+        _kill_own(proc)                       # ours, and it never accepted anybody
         raise FemmLinkError(f"{exe.name} started but never listened on port {port}")
     link = FemmLink(host="127.0.0.1", port=port, sock=sock, proc=proc, headless=headless)
     try:
         # a fresh engine answers at once; a short timeout keeps a non-FEMM listener on the port from
         # hanging the launch (measured: an engine whose port is held exits with code 1, and a connect
         # made just before it exits reaches the holder, which never answers)
-        link.raw("setcurrentdirectory(" + encode_arg((cwd or os.getcwd()).replace("\\", "/")) + ")", timeout=15)
+        _handshake(link, proc, "setcurrentdirectory(" + encode_arg((cwd or os.getcwd()).replace("\\", "/")) + ")", 15.0)
     except (FemmError, FemmLinkError) as e:
-        # e.g. "femm-qt is already connected to another client": we reached an engine that is not ours
-        exited = proc.poll() is not None
-        link.close(quit_engine=False)
-        try:
-            proc.kill()
-        except Exception:
-            pass
-        if "already connected" in str(e) or exited:
-            raise _PortTaken(str(e)) from None
-        raise
+        # reset / refused / "already connected to another client" / no answer: we may have reached an
+        # engine that is not ours, or ours may be serving someone who connected first
+        link.proc = None                      # close() must not wait for or kill it: decided below
+        link.close(quit_engine=False, wait_lock=1.0)
+        time.sleep(0.05)
+        if proc.poll() is None:
+            if "already connected" in str(e) or _reset(e):
+                # our engine is alive and another client got it first: killing it would break that client;
+                # it exits by itself when that client disconnects (measured engine behaviour)
+                pass
+            else:
+                _kill_own(proc)               # ours, alive, and it did not answer us: nobody is using it
+        raise _PortTaken(f"no answer from {exe.name} on port {port}: {e}") from None
     if headless:
         _track(link)
     return link
+
+
+def _handshake(link: FemmLink, proc, line: str, timeout: float) -> None:
+    """The first exchange on a fresh connection: like ``link.raw(line)``, but while it waits it also
+    watches the process we started, so a connection that reached another listener (our engine
+    exited because the port was held) fails within 0.1 s of that exit instead of after ``timeout``."""
+    deadline = time.time() + timeout
+    old = link.sock.gettimeout()
+    with link.lock:
+        link.sock.settimeout(0.1)
+        try:
+            link.sock.sendall((line.replace("\\", "\\\\") + "\n").encode("utf-8"))
+            link.journal.append(line)
+            link.stats["calls"] += 1
+            while True:
+                try:
+                    data = link._recv_reply()
+                    break
+                except socket.timeout:
+                    if proc.poll() is not None:
+                        raise FemmLinkError("the engine exited before answering: the connection reached another "
+                                            "listener on its port") from None
+                    if time.time() > deadline:
+                        raise FemmLinkError(f"FEMM did not answer within {timeout} s: {line[:80]}") from None
+        except OSError as e:
+            raise FemmLinkError(f"socket error talking to FEMM: {e}") from e
+        finally:
+            if link.sock is not None:
+                link.sock.settimeout(old)
+    reply = data[: data.index(b"\n")].decode("utf-8", errors="replace").rstrip("\r")
+    if reply.startswith("error:"):
+        raise FemmError(reply[6:].strip(), command=line)
+
+
+def _reset(e: Exception) -> bool:
+    low = str(e).lower()
+    return any(k in low for k in ("10053", "10054", "reset", "aborted", "lost", "broken pipe", "10061", "refused"))
+
+
+def _kill_own(proc: subprocess.Popen) -> None:
+    try:
+        proc.kill()
+        proc.wait(timeout=5)
+    except Exception:
+        pass

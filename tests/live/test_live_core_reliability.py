@@ -87,6 +87,47 @@ def test_launch_retries_when_the_chosen_port_is_taken(femm_install, tmp_path, mo
         held.close()
 
 
+def test_first_line_exactly_filling_the_receive_buffer(femm_install, tmp_path):
+    """'"x"*65535+chr(10)+"y"': the first line + newline is one whole 65536-byte receive; the tail
+    must not be read as the next call's reply (it was: the next 1+1 returned 'y')."""
+    lk = ipc.launch(femm_install, port=0, cwd=str(tmp_path))
+    try:
+        for k in range(40):
+            n = (65535, 65534, 131071, 65536 * 3 - 1)[k % 4]
+            assert lk.raw_text('"x"*%d+chr(10)+"y"' % n) == "x" * n
+            assert lk.raw_text("1+1") == "2", (k, n)
+    finally:
+        lk.close()
+
+
+def test_parallel_auto_launches_each_get_their_own_engine(femm_install, tmp_path):
+    """Threads launching at once (the reviewer's race: both chose 48015, the loser's handshake was reset
+    and it killed the engine the other link used). Each link must reach its own, live engine."""
+    for _trial in range(3):
+        links: list = [None] * 3
+        barrier = threading.Barrier(3)
+
+        def go(k):
+            barrier.wait()
+            try:
+                links[k] = ipc.launch(femm_install, port=None, cwd=str(tmp_path))
+            except Exception as e:      # noqa: BLE001
+                links[k] = e
+
+        ts = [threading.Thread(target=go, args=(k,)) for k in range(3)]
+        [t.start() for t in ts]
+        [t.join(120) for t in ts]
+        try:
+            assert all(isinstance(lk, ipc.FemmLink) for lk in links), links
+            assert len({lk.port for lk in links}) == 3 and ipc.DEFAULT_PORT not in {lk.port for lk in links}
+            for lk in links:
+                assert lk.proc.poll() is None and lk.raw("1+1", timeout=10) == 2
+        finally:
+            for lk in links:
+                if isinstance(lk, ipc.FemmLink):
+                    lk.close()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="kill-on-close job object is Windows only")
 @pytest.mark.parametrize("when", ["startup", "solve"])
 def test_engine_dies_with_a_hard_killed_parent(femm_install, tmp_path, when):

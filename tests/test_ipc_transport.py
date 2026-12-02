@@ -145,3 +145,45 @@ def test_close_does_not_wait_forever_for_a_call_in_flight():
     assert time.time() - t0 < 3
     assert err and isinstance(err[0], ipc.FemmLinkError)
     assert not link.connected
+
+
+# --- review 2: exact receive-buffer boundary, cost of the drain, port range ------------------------------------
+
+def test_first_line_exactly_filling_the_receive_buffer_does_not_desync():
+    # '"x"*65535+chr(10)+"y"': the first line plus its newline is exactly one 65536-byte recv chunk, so the
+    # chunk ends with a newline although the reply goes on; the next call must still get its own reply
+    first = b"x" * 65535 + b"\n"
+    assert len(first) == FemmLink.RECV_SIZE
+    # FEMM writes a reply at once (one piece); the receive stops after the first line, the tail is
+    # already in the socket buffer and must be drained (live: tests/live/test_live_core_reliability.py)
+    for pieces in ([(first + b"y\n", 0)], [(first + b"y\n" + b"z" * 70000 + b"\n", 0)]):
+        eng = ScriptedEngine([pieces, [(b"2\n", 0)]])
+        link = _link(eng)
+        assert link.raw_text('"x"*65535+chr(10)+"y"', timeout=5) == "x" * 65535
+        assert link.raw("1+1", timeout=5) == 2, len(pieces)
+
+
+def test_single_line_replies_pay_no_drain_wait():
+    n = 400
+    eng = ScriptedEngine([[(b"2\n", 0)]] * n)
+    link = _link(eng)
+    t0 = time.perf_counter()
+    for _ in range(n):
+        link.raw_text("1+1", timeout=5)
+    per_call = (time.perf_counter() - t0) / n
+    assert per_call < FemmLink.DRAIN_GRACE / 5, per_call        # never the 50 ms grace on a plain reply
+
+
+@pytest.mark.parametrize("start", [65500, 65535])
+def test_pick_free_port_range_is_clamped_at_65535(start):
+    p = ipc.pick_free_port(start, count=200)
+    assert start <= p <= 65535
+
+
+@pytest.mark.parametrize("bad", [0, 65536, 70000, -1, "x"])
+def test_out_of_range_ports_are_a_link_error_with_a_hint(bad):
+    with pytest.raises(ipc.FemmLinkError) as e:
+        ipc.port_is_free(bad)
+    assert e.value.hint and "65535" in e.value.hint
+    with pytest.raises(ipc.FemmLinkError):
+        ipc.pick_free_port(bad)
