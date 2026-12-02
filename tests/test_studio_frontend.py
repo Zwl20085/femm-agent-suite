@@ -1,6 +1,7 @@
 """The page's static structure (docs/dev/studio-architecture.md): every parameter group a backend uses has a tab in
 groups.js, every module the page imports is served, the HTML carries nothing the CSP would refuse, and the
 files stay small. Behaviour of the pure modules is tested by tests/js/*.test.js."""
+import base64
 import json
 import re
 import shutil
@@ -23,7 +24,10 @@ def _group_tab_keys() -> list[str]:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    prog = (f"import {{ GROUP_TAB }} from {json.dumps((JS / 'groups.js').as_uri())};\n"
+    # imported as a data: URL, so node reads the file as an ES module wherever it is installed (a site-packages
+    # copy has no package.json saying "type": "module"); groups.js imports nothing
+    src = base64.b64encode((JS / "groups.js").read_bytes()).decode()
+    prog = (f"import {{ GROUP_TAB }} from {json.dumps('data:text/javascript;base64,' + src)};\n"
             "console.log(JSON.stringify(Object.keys(GROUP_TAB)));\n")
     out = subprocess.run([node, "--input-type=module", "-e", prog], capture_output=True, text=True, check=True).stdout
     return json.loads(out)

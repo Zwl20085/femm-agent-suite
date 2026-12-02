@@ -251,13 +251,17 @@ def test_cogging_steps_minimum_rule_matches_the_server():
 
 def test_page_offer_minimum_follows_periods():
     """Run the page's own optValue / dynMin / hintText (js/offers.js) under node."""
+    import base64
     import shutil
     import subprocess
 
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
-    mod = (Path(studio_app.__file__).parent / "static" / "js" / "offers.js").resolve().as_uri()
+    # a data: URL, so node reads the file as an ES module wherever it is installed (a site-packages copy has no
+    # package.json saying "type": "module"); offers.js imports nothing
+    src = (Path(studio_app.__file__).parent / "static" / "js" / "offers.js").read_bytes()
+    mod = "data:text/javascript;base64," + base64.b64encode(src).decode()
     cog = _cogging_offer()
     prog = (f"import {{ dynMin, hintText }} from {json.dumps(mod)};\n"
             f"const o = {json.dumps(cog)};\n"
