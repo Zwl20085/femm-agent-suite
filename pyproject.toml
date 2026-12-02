@@ -99,12 +99,14 @@ packages = ["src/femm_agent"]
 ".claude/skills" = "femm_agent/skills"
 "docs/femm5-facts.md" = "femm_agent/docs/femm5-facts.md"
 
-# The sdist is an allowlist: what building the wheel and running the offline tests need, plus the
-# docs and examples. The video sources, the MP4 and every GIF (about 19 MB) stay on GitHub only.
+# The sdist is an allowlist: what building the wheel and running the offline tests need (the tests
+# read .claude-plugin/plugin.json, .mcp.json and CLAUDE.md), plus the docs and examples. The video
+# sources, the MP4 and every GIF (about 19 MB) stay on GitHub only; link tests skip those targets
+# only in an unpacked sdist.
 [tool.hatch.build.targets.sdist]
 only-include = [
-  "src", "data", "tests", "examples", "scripts", "docs",
-  "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "server.json",
+  "src", "data", "tests", "examples", "scripts", "docs", ".claude-plugin", "video/README.md",
+  "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "server.json", ".mcp.json", "CLAUDE.md",
 ]
 exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__"]
 

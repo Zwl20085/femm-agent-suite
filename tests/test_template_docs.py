@@ -9,6 +9,10 @@ import pytest
 from femm_agent import templates
 
 ROOT = Path(__file__).resolve().parents[1]
+# An unpacked sdist (PKG-INFO at the root) leaves out the GIFs and MP4s by design (pyproject.toml
+# `exclude`); only there may a link to such a file be missing.
+IS_SDIST = (ROOT / "PKG-INFO").is_file() and not (ROOT / ".git").exists()
+SDIST_EXCLUDED_MEDIA = (".gif", ".mp4")
 
 
 def _gen():
@@ -77,5 +81,7 @@ def test_relative_links_and_images_resolve(doc):
             continue
         rel = unquote(target.split("#")[0])
         if rel and not (doc.parent / rel).exists():
+            if IS_SDIST and rel.lower().endswith(SDIST_EXCLUDED_MEDIA):
+                continue
             missing.append(target)
     assert not missing, f"{doc.relative_to(ROOT)}: broken relative links {missing}"
