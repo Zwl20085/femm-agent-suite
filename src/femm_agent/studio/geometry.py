@@ -37,40 +37,153 @@ def _r(v: float) -> float:
     return round(float(v), 5)
 
 
-def planar_graph(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> tuple[list[tuple[float, float]], set]:
-    """Vertices (model nodes first, then interior arc samples) and undirected edges {(i, j), i < j}."""
-    verts = [(float(x), float(y)) for x, y in model.points()]
-    edges: set[tuple[int, int]] = set()
+def _bname(names: list, v: Any) -> str | None:
+    try:
+        i = int(v)
+    except (TypeError, ValueError):
+        return None
+    return names[i - 1] if 0 < i <= len(names) else None
 
-    def add(a: int, b: int) -> None:
-        if a != b:
-            edges.add((a, b) if a < b else (b, a))
 
-    n = len(verts)
+def primitives(model: femfile.FemmFile) -> list[dict[str, Any]]:
+    """Every segment and arc of the model once: ``{"a", "b", "angle" (0 for a segment), "boundary"}``
+    (node indices into ``model.points()``; rows with bad indices are skipped)."""
+    n = len(model.points())
+    names = [b.get("BdryName") for b in model.boundaries()]
+    out: list[dict[str, Any]] = []
     for r in model.geometry.get("NumSegments", []):
         try:
             a, b = int(r[0]), int(r[1])
         except (ValueError, IndexError):
             continue
         if 0 <= a < n and 0 <= b < n:
-            add(a, b)
+            out.append({"a": a, "b": b, "angle": 0.0, "boundary": _bname(names, r[3]) if len(r) > 3 else None})
     for r in model.geometry.get("NumArcSegments", []):
         try:
             a, b, ang = int(r[0]), int(r[1]), float(r[2])
         except (ValueError, IndexError):
             continue
-        if not (0 <= a < n and 0 <= b < n):
+        if 0 <= a < n and 0 <= b < n:
+            out.append({"a": a, "b": b, "angle": ang, "boundary": _bname(names, r[4]) if len(r) > 4 else None})
+    return out
+
+
+def _tolerance(verts: list[tuple[float, float]]) -> float:
+    """Distance under which a node counts as lying on an edge: 1e-7 of the drawing's extent."""
+    if not verts:
+        return 1e-9
+    xs = [v[0] for v in verts]
+    ys = [v[1] for v in verts]
+    return max(max(xs) - min(xs), max(ys) - min(ys), 1e-6) * 1e-7
+
+
+def _on_segment(P, a: int, b: int, tol: float) -> list[tuple[float, int]]:
+    """Nodes strictly inside segment a-b (T-junctions), as (fraction along a->b, node index)."""
+    import numpy as np
+
+    pa, pb = P[a], P[b]
+    d = pb - pa
+    L2 = float(d @ d)
+    if L2 == 0.0:
+        return []
+    lo, hi = np.minimum(pa, pb) - tol, np.maximum(pa, pb) + tol
+    cand = np.nonzero((P[:, 0] >= lo[0]) & (P[:, 0] <= hi[0]) & (P[:, 1] >= lo[1]) & (P[:, 1] <= hi[1]))[0]
+    out = []
+    L = math.sqrt(L2)
+    for i in cand:
+        if i == a or i == b:
             continue
-        k = max(2, int(math.ceil(abs(ang) / max(arc_step_deg, 0.1))))
-        samples = femfile._arc_samples(verts[a], verts[b], ang, k)
+        w = P[i] - pa
+        t = float(w @ d) / L2
+        dist = abs(float(w[0] * d[1] - w[1] * d[0])) / L
+        if dist <= tol and tol / L < t < 1.0 - tol / L:
+            out.append((t, int(i)))
+    return sorted(out)
+
+
+def _on_arc(P, a: int, b: int, ang: float, tol: float) -> tuple[tuple[float, float, float], list[tuple[float, int]]]:
+    """Centre/radius of the arc and the nodes strictly inside it, as (swept angle in degrees from a, node)."""
+    import numpy as np
+
+    cx, cy, r = femfile.arc_center(P[a], P[b], ang)
+    r = abs(r)
+    if not (math.isfinite(cx) and math.isfinite(cy) and r > 0):
+        return (cx, cy, r), []
+    dist = np.hypot(P[:, 0] - cx, P[:, 1] - cy)
+    cand = np.nonzero(np.abs(dist - r) <= tol)[0]
+    a0 = math.atan2(P[a][1] - cy, P[a][0] - cx)
+    sweep = abs(ang)
+    sgn = 1.0 if ang >= 0 else -1.0
+    eps = math.degrees(tol / r)
+    out = []
+    for i in cand:
+        if i == a or i == b:
+            continue
+        phi = (sgn * math.degrees(math.atan2(P[i][1] - cy, P[i][0] - cx) - a0)) % 360.0
+        if eps < phi < sweep - eps:
+            out.append((phi, int(i)))
+    return (cx, cy, r), sorted(out)
+
+
+def planar_graph(model: femfile.FemmFile, arc_step_deg: float = 3.0,
+                 prims: list[dict[str, Any]] | None = None) -> tuple[list[tuple[float, float]], set]:
+    """Vertices (model nodes first, then interior arc samples) and undirected edges {(i, j), i < j}.
+
+    A node lying inside a segment or an arc (a T-junction: another edge ends there) splits that edge,
+    as FEMM's mesher does; without the split the half-edge walk would merge the regions on either side."""
+    import numpy as np
+
+    verts = [(float(x), float(y)) for x, y in model.points()]
+    edges: set[tuple[int, int]] = set()
+    if prims is None:
+        prims = primitives(model)
+    P = np.asarray(verts, dtype=float).reshape(-1, 2)
+    tol = _tolerance(verts)
+
+    def add(a: int, b: int) -> None:
+        if a != b:
+            edges.add((a, b) if a < b else (b, a))
+
+    for e in prims:
+        a, b, ang = e["a"], e["b"], e["angle"]
+        if not ang:
+            chain = [a] + [i for _, i in _on_segment(P, a, b, tol)] + [b]
+            for u, v in zip(chain, chain[1:]):
+                add(u, v)
+            continue
+        (cx, cy, r), inner = _on_arc(P, a, b, ang, tol)
+        sgn = 1.0 if ang >= 0 else -1.0
+        cuts = [(0.0, a)] + inner + [(abs(ang), b)]
+        a0 = math.atan2(verts[a][1] - cy, verts[a][0] - cx)
         chain = [a]
-        for p in samples[1:-1]:
-            verts.append((float(p[0]), float(p[1])))
-            chain.append(len(verts) - 1)
-        chain.append(b)
+        for (p0, _), (p1, j) in zip(cuts, cuts[1:]):
+            k = max(1 if inner else 2, int(math.ceil((p1 - p0) / max(arc_step_deg, 0.1))))
+            for s in range(1, k):
+                th = a0 + sgn * math.radians(p0 + (p1 - p0) * s / k)
+                verts.append((cx + r * math.cos(th), cy + r * math.sin(th)))
+                chain.append(len(verts) - 1)
+            chain.append(j)
         for u, v in zip(chain, chain[1:]):
             add(u, v)
     return verts, edges
+
+
+def boundary_polylines(model: femfile.FemmFile, arc_step_deg: float = 3.0,
+                       prims: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Polylines of the edges that carry a boundary condition: {"pts", "boundary"}."""
+    pts = model.points()
+    out = []
+    for e in prims if prims is not None else primitives(model):
+        if not e["boundary"]:
+            continue
+        a, b, ang = pts[e["a"]], pts[e["b"]], e["angle"]
+        if ang:
+            k = max(2, int(math.ceil(abs(ang) / max(arc_step_deg, 0.1))))
+            poly = femfile._arc_samples(a, b, ang, k)
+        else:
+            poly = [a, b]
+        out.append({"pts": [[_r(x), _r(y)] for x, y in poly], "boundary": e["boundary"]})
+    return out
 
 
 def faces(verts: list[tuple[float, float]], edges: set) -> list[dict[str, Any]]:
@@ -133,8 +246,6 @@ def preview_geometry(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> dict
     ``units``, ``materials`` {name: class}, ``closed_outlines`` (bounded faces) and ``counts``."""
     import numpy as np
 
-    from ..animation import model_edges
-
     mats = {m.get("BlockName"): m for m in model.materials()}
     labels = []
     for i, lab in enumerate(model.block_labels()):
@@ -146,7 +257,8 @@ def preview_geometry(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> dict
             if "magdir_formula" in lab:
                 d["magdir_formula"] = lab["magdir_formula"]
         labels.append(d)
-    verts, edges = planar_graph(model, arc_step_deg)
+    prims = primitives(model)                  # one walk over segments and arcs for faces and boundaries
+    verts, edges = planar_graph(model, arc_step_deg, prims)
     fcs = faces(verts, edges)
     fcs.sort(key=lambda f: -f["area"])
     if labels and fcs:
@@ -175,9 +287,8 @@ def preview_geometry(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> dict
         out_faces.append({"pts": [[_r(verts[i][0]), _r(verts[i][1])] for i in f["loop"]], "area": f["area"],
                           "label": li, "class": lab["class"] if lab else None,
                           "material": lab["material"] if lab else None, "circuit": lab["circuit"] if lab else None,
-                          "turns": lab["turns"] if lab else None})
-    bdry = [{"pts": [[_r(x), _r(y)] for x, y in e["pts"]], "boundary": e["boundary"]}
-            for e in model_edges(model, arc_step_deg) if e["boundary"]]
+                          "turns": lab["turns"] if lab else None, "group": lab["group"] if lab else None})
+    bdry = boundary_polylines(model, arc_step_deg, prims)
     bb = model.bounding_box()
     used = {lab["material"] for lab in labels}
     return {

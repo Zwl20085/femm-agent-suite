@@ -282,6 +282,31 @@ def test_geometry_faces_of_fixture():
     json.dumps(g)
 
 
+def test_geometry_splits_edges_at_t_junctions():
+    """A divider ending mid-edge (on a segment, and on an arc) splits that edge as FEMM's mesher does:
+    four regions, each owning one label (unsplit, the walk merged them into fewer faces)."""
+    from femm_agent import femfile
+
+    m = femfile.parse_file(FIX / "tjunction.fem")
+    verts, edges = geometry.planar_graph(m)
+    assert (0, 4) in edges and (1, 4) in edges and (0, 1) not in edges      # bottom edge split at node 4
+    assert (3, 5) in edges and (2, 5) in edges and (2, 3) not in edges      # top edge split at node 5
+    g = geometry.preview_geometry(m)
+    assert g["closed_outlines"] == 4 and g["counts"]["unlabelled_faces"] == 0
+    assert sorted(f["label"] for f in g["faces"]) == [0, 1, 2, 3]
+    areas = sorted(round(f["area"], 1) for f in g["faces"])
+    assert areas[2:] == [100.0, 100.0] and 76 < areas[0] <= areas[1] < 78.6   # quarter discs (sampled arcs)
+    # the arc stays one boundary polyline from node 2 to node 3 through the apex (10, 20)
+    assert len(g["boundaries"]) == 1 and g["boundaries"][0]["boundary"] == "A=0"
+    pts = g["boundaries"][0]["pts"]
+    assert pts[0] == [20.0, 10.0] and pts[-1] == [0.0, 10.0] and any(abs(p[0] - 10) < 1e-6 and abs(p[1] - 20) < 1e-6 for p in pts)
+    # templates' own drawings have no T-junction: the same faces as before the split was added
+    # (spm_age: 21 faces, the unlabelled one is the air-gap element band, which carries no label)
+    for name, faces, unlabelled in (("ccore.fem", 12, 0), ("spm_age.fem", 21, 1)):
+        c = geometry.preview_geometry(femfile.parse_file(FIX / name))["counts"]
+        assert (c["faces"], c["unlabelled_faces"]) == (faces, unlabelled), name
+
+
 # ============================================================================= jobs
 
 def test_job_lifecycle_and_sse(studio):
