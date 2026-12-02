@@ -872,7 +872,14 @@ iq 0..i_max), 3 rotor positions per point, air-gap element, Studio default limit
   |---|---|---|---|---|---|---|---|---|
   | ipm (V) | 12 A / 170 V | 0.309 ohm | 3566 rpm | 5152 rpm | 4.434 N m | 1700 W | 96.3 % | 478 / 380 s |
   | spm (age) | 11 A / 72 V | 0.130 ohm | 4005 rpm | 4627 rpm | 1.572 N m | 662 W | 95.8 % | 370 / 93 s |
-  | spm_outer | Studio defaults | (est.) | 3979 rpm | 4211 rpm | 1.600 N m | | 93.8 % | 370 / 282 s |
+  | spm_outer | 3 A / 260 V (Studio defaults) | 0.613 ohm | 3979 rpm | 4211 rpm | 1.600 N m | 663 W | 93.8 % | 370 / 236 s |
+
+  spm_outer iron-loss cross-check (e): model 40.4 W vs hand estimate 25 W at 331.6 Hz (ratio 1.62, inside
+  the factor 2 stated beforehand; both are estimates; B1 tooth / yoke 1.60 / 0.53 T).
+- **Iron-loss sums on a 1/N sector are full-machine values** (element volumes are multiplied by N).
+  Measured on the spm benchmark (air-gap element), full machine vs sector: stator hysteresis and eddy
+  sums differ by 0.08 % / 0.12 % (sector 2) and 0.23 % / 0.28 % (sector 4) of the stator sum, psi_pm by
+  0.007 % / 0.010 %; tolerance 3 %, fixed before the run (tests/live/test_live_efficiency_map.py).
 
   All three have a finite maximum speed (psi_pm / Ld well above i_max). The verdict is CHECK by
   design: `efficiency_is_an_estimate` is informational and `doubts` lists the neglected losses.
