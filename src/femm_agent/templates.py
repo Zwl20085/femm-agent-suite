@@ -823,13 +823,47 @@ def validate(name: str, params: dict | None = None) -> dict[str, Any]:
     return out
 
 
+def mesh_check(name: str, params: dict | None = None) -> dict[str, Any]:
+    """Pre-solve mesh size check (no FEMM): ``mesh_estimate.estimate`` plus ``warning`` (a sentence,
+    or None) when the estimated element count is above ``mesh_estimate.LARGE_MESH``. Validates
+    ``params`` first (TemplateInputError as in :func:`validate`). Never refuses a valid model."""
+    from . import mesh_estimate
+
+    est = mesh_estimate.estimate(name, params)
+    est["warning"] = None
+    if est["large"]:
+        top = est["regions"][0] if est["regions"] else None
+        where = ""
+        if top:
+            where = f"; most of them in the {top['material']} region at ({top['x']:.4g}, {top['y']:.4g})"
+            if top.get("narrowest") is not None:
+                where += f", which narrows to {top['narrowest']:.3g} against a mesh size of {top['mesh_size']:.3g}"
+        est["warning"] = (f"about {est['elements']:,} mesh elements estimated (warning above "
+                          f"{mesh_estimate.LARGE_MESH:,}{where}). Measured on FEMM 5: a magnetostatic solve takes "
+                          "about 5 s at 150k elements and 25-40 s at 0.8-1.2M, a time-harmonic one about 2 min at "
+                          "100k, and a sweep repeats it per step. A thin air gap, a small mesh size or a large or "
+                          "many-pole machine does this; check the parameters if it is not intended. The estimate "
+                          f"is within about a factor {mesh_estimate.SPREAD:g} of FEMM's count.")
+    return est
+
+
 def build(link, name: str, path: str, **params: Any) -> dict[str, Any]:
     """Validate ``params`` for template ``name``, build the model through ``link`` (a FemmLink),
-    save it to ``path`` and return the builder metadata plus ``template`` and ``parameters``."""
+    save it to ``path`` and return the builder metadata plus ``template``, ``parameters`` and
+    ``mesh_estimate`` (:func:`mesh_check`: estimated elements, threshold, warning; a ``warnings``
+    list carries the warning when there is one)."""
     t = _get(name)
     full = validate(name, params)
     meta = t.builder(link, path, **full)
     meta["template"] = t.name
     meta["family"] = t.family
     meta["parameters"] = full
+    try:
+        chk = mesh_check(name, full)
+    except Exception as e:            # the estimate must never stop a build
+        meta["mesh_estimate"] = {"elements": None, "warning": None, "error": f"{type(e).__name__}: {e}"}
+    else:
+        meta["mesh_estimate"] = {k: chk[k] for k in ("elements", "threshold", "large", "warning", "regions")}
+        if chk["warning"]:
+            meta.setdefault("warnings", []).append(chk["warning"])
     return meta

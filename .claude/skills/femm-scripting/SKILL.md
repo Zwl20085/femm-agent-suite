@@ -99,7 +99,9 @@ engine would listen on 48015 even while batch-running, so the tool always passes
 
 - `femm_run_lua(path)`: unchanged FEMM 4.2 Lua 4 script via the bundled `femm-lua` launcher
   (`femm-lua -h -p <port> script.lua`), its own engine, stdout and exit code returned. Verified on
-  Windows.
+  Windows. `args` reach the script's `arg` table as plain text: on Windows the tool starts `lua4.exe`
+  the way the .bat would, without cmd.exe; if a future .bat no longer matches, it falls back to
+  cmd.exe and refuses `& | < > ^ % ! " ( )` and line breaks in the path and arguments.
 - `femm_journal(save=True)`: the exact lines this session sent (refused ones prefixed `#! ` with the
   error), saved as `<work_dir>/scripts/journal.py` for `femm_run_script(path=...)`.
 - `femm_export_pyfemm_script(path)`: the journal as a standalone pyFEMM script

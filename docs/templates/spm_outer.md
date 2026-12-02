@@ -118,7 +118,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | psi_pm FEM / estimate; gap B1 FEM / estimate | 0.969; 0.978 | tolerance 20 %; 15 % | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | dq map (7 x 7, gap_side outer): dq vs FEM torque; symmetry; integrability | 0.24 %; 0.34 %; 0.0084 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

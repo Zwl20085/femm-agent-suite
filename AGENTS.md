@@ -93,6 +93,10 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   templates_induction.py: cage induction motor (slip frequency,
                         |                   bars in no circuit); templates_devices.py: inductor_ei,
                         |                   transformer (shell/core), axisymmetric plunger solenoid
+                        |-- mesh_estimate.py  pre-solve element-count estimate: replays a builder into a
+                        |                   geometry recorder, faces via studio/geometry.py, area / perimeter /
+                        |                   thin-gap terms fitted to FEMM counts; templates.mesh_check, and
+                        |                   templates.build adds meta["mesh_estimate"] (warning above 200k)
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- diagnostics.py live health check on the loaded solution (RULE_NAMES, not_applicable)
                         |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries; cached

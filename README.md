@@ -40,7 +40,13 @@ sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
 
 **1. FEMM Studio, a local web page.** Pick a template, edit its parameters, watch the geometry
 update, run the solve and experiments, read the results with a PASS / CHECK / FAIL badge on each
-number, and compare a run with an earlier one.
+number, and compare a run with an earlier one. Three resizable panes (parameters, views, run and
+results); hovering a parameter group highlights the regions it shapes; a live chart per experiment;
+the field map, plots and rotation GIF in a light or dark theme; a warning under the form when the
+parameters would make a very large mesh; "Load these parameters into the form" to repeat a job; a
+Python snippet (`reproduce.py`) that reruns the job with the package API. Nothing leaves your
+machine: the server listens on 127.0.0.1 with a per-launch token. Details:
+[`docs/studio.md`](docs/studio.md).
 
 ```powershell
 pip install femm-studio               # after installing FEMM 5
@@ -48,10 +54,11 @@ femm-studio                           # or: python -m femm_agent --studio   (ope
 ```
 
 <div align="center">
-<img src="docs/images/studio_demo.gif" width="800" alt="FEMM Studio: choosing the surface-PM template, changing slot_depth, the preview updating, running cogging with a live chart, results with verdict badges, the field map">
-<br><sub>Recorded in Chrome on FEMM Studio 0.3.0: the 12-slot / 4-pole SPM, slot_depth changed from 12 to
-18 mm, cogging over one period (31 static solves; the whole job took 11.5 s), results with their verdicts.
-Details: <a href="docs/studio.md">docs/studio.md</a>.</sub>
+<img src="docs/images/studio_demo.gif" width="800" alt="FEMM Studio: switching to the surface-PM template, changing slot_depth with the preview updating, running cogging with a live chart, results with verdict badges, and comparing the job with an earlier run">
+<br><sub>FEMM Studio 0.3.0 driven by a script in headless Edge (960 x 620 viewport, scaled to 800 px): the
+12-slot / 4-pole SPM, slot_depth changed from 12 to 18 mm, cogging over one period (31 static solves;
+the job took 9.1 s), results with their verdicts, and the comparison with an earlier run at the
+defaults (cogging peak to peak 0.3824 -> 0.4792 N m).</sub>
 </div>
 
 **2. Python.** The same templates and experiments as a library.
@@ -80,8 +87,8 @@ Code skills use the plugin or the clone installer ([Install](#install)).
 The server also offers the skills, `docs/femm5-facts.md` and the template schemas as MCP resources
 (`femm://skills`, `femm://facts/index`, `femm://templates`, ...) and three prompts (build and verify
 a device, audit a `.fem` / `.ans` file, port a FEMM 4.2 script). For clients where the full tool
-list is too heavy, `femm-mcp --profile compact` registers a core subset and reaches every other FEMM
-command through `femm_call`; the default profile has all the tools.
+list is too heavy, `femm-mcp --profile compact` registers 54 core tools and reaches every other FEMM
+command through `femm_call`; the default profile has all 98.
 
 > *Build the ipm template with V magnets, compute Ld and Lq at id = -5 A, iq = 5 A, run the
 > torque-angle curve at 10 A and check the mean torque against the dq formula.*
@@ -193,7 +200,8 @@ femm_agent  -- templates (parameter schema, validate, build), experiments, healt
    |-- sessions.py      named FEMM engines: port, pid, physics, open document, solved flag, work dir
    |     `-- ipc.py     FemmLink: TCP 127.0.0.1, one MicroPython line per request, reply parsing,
    |                    timeouts, journal of every line sent (no pyFEMM import needed)
-   |-- server.py        MCP server: 12 tool groups, 98 tools, envelope {ok, result | error{message, hint}}
+   |-- server.py        MCP server: 12 tool groups, 98 tools, envelope {ok, result | error{message, hint}};
+   |                    skills, facts and template schemas as resources; 3 prompts; compact profile
    |-- studio/          local web page (127.0.0.1 only, per-launch token), jobs and live progress
    |-- catalog.py       data/commands.json: 677 commands, arguments, returns, code tables
    |-- materials.py     data/materials/*.json + the installed .dat libraries, 4.2 rename map
@@ -286,10 +294,17 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
   reports that as informational (CHECK), not as a failure. Secant mutual inductances of a nonlinear
   core are not reciprocal at one test current per winding (the reciprocity check is then
   informational); use a linear core for inductance matrices.
+- **Large meshes are slow, not refused.** A 0.02 mm air gap, a small mesh size or hundreds of
+  poles are valid parameters but can mean hundreds of thousands of elements (measured: 148k on the
+  SPM with a 0.02 mm gap, 835k on the outer-rotor SPM with 1000 poles; the IPM with a 0.02 mm gap
+  did not finish one solve in 15 minutes). Every template build estimates the element count first
+  and warns above 200k (`mesh_estimate` in the metadata, under the form in the Studio); the
+  estimate is within a factor 1.85 of FEMM's count on the measured cases.
 - A health rule can be inapplicable by design: `round_wire`'s A = 0 circle is the return conductor,
   not a truncated open boundary, so the template declares `outer_boundary_far_enough` not
   applicable (`health_not_applicable`) and the health check lists it with that reason instead of a
-  FAIL (`femm_health_check(not_applicable={rule: reason})` does the same for your own models).
+  FAIL (`femm_health_check(not_applicable={rule: reason})` does the same for your own models, and
+  `femm_report` reuses it).
 
 ## Install
 
@@ -419,6 +434,11 @@ proving a 12-slot / 4-pole motor, the validation table, the skills and the insta
 <br><sub><a href="docs/video/femm-agent-suite-intro.mp4">Watch the full video (MP4, 1080p, 9.9 MB)</a>. Sources and re-render notes in <a href="video/README.md">video/</a>.</sub>
 </div>
 
+The video was recorded for an earlier version, before FEMM Studio and `pip install femm-studio`.
+Numbers that differ now: the tool count, 88 (now 98), and the SPM mean torque at iq = 10 A, 1.415 N m, 0.9 %
+from the dq formula (now 1.425 N m, 0.2 %, after the sweep mean stopped counting the end point
+twice); its build label is written "06oct2026" (FEMM 5 build 06Oct2026).
+
 ## FEMM 5 facts you will hit
 
 - **Material names changed.** `M-19 Steel` is `M-19 14 mil`, `Pure Iron` is `ARMCO Pure Iron`,
@@ -445,6 +465,7 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m femm_agent        # run the MCP server on stdio
 .venv\Scripts\python scripts\make_gallery.py        # rebuild docs/images/gallery (needs FEMM 5)
 .venv\Scripts\python scripts\gen_template_docs.py   # rebuild docs/templates from the registry
+.venv\Scripts\python scripts\sync_agent_docs.py     # regenerate the generated tables in the skills
 ```
 
 `tests/test_tool_names.py` fails if this README or any skill names a `femm_*` tool that is not
@@ -455,14 +476,16 @@ a link or image is broken, or the gallery exceeds its size budget. Repository la
 |---|---|
 | `src/femm_agent/` | server, IPC, sessions, tool groups, templates, Studio, engineering layer |
 | `data/` | `commands.json` (677 commands), `commands_summary.md`, parsed material libraries |
-| `docs/` | `femm5-facts.md` (verified FEMM 5 behaviour), `studio.md`, `templates/`, `images/gallery/` |
+| `docs/` | `femm5-facts.md` (verified FEMM 5 behaviour), `studio.md`, `templates/`, `images/gallery/`, `dev/` (contributor playbooks), `releasing.md` |
 | `.claude/skills/` | the eleven skills |
 | `examples/` | end-to-end C-core and SPM scripts, one script per new template |
 | `scripts/` | installers, gallery and template-page generators |
 | `tests/` | offline tests; `tests/live/` needs FEMM 5 |
 
-Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Only document behaviour observed on a real
-FEMM 5, and mark the rest unverified.
+Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Coding agents (and people) changing the code
+start with [`AGENTS.md`](AGENTS.md): the module map, the invariants every tool keeps, and which
+playbook in [`docs/dev/`](docs/dev/) to read before touching a template, a tool, the Studio, the docs
+or a release. Only document behaviour observed on a real FEMM 5, and mark the rest unverified.
 
 ## Support the project
 

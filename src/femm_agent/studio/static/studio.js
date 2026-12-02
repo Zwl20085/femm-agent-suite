@@ -278,6 +278,7 @@
     $("#template-units").textContent = "lengths in " + S.schema.units;
     buildForm();
     S.preview = null;
+    meshWarning(null);
     renderOffers([]);
     schedule(0);
   }
@@ -476,6 +477,7 @@
       if (!(f && fieldError(f, v.error))) showMsg($("#form-error"), v.error);
       else showMsg($("#form-error"), null);
       S.preview = null;
+      meshWarning(null);
       renderOffers([]);
       geoState("parameters not valid: preview not updated");
       updateRunButton();
@@ -493,6 +495,7 @@
     if (seq !== S.previewSeq) return;
     if (!r.ok) {
       S.preview = null;
+      meshWarning(null);
       renderOffers([]);
       if (r.doctor) { renderDoctor(r.doctor); geoOverlay(doctorBox()); }
       else geoOverlay(el("div", { class: "box" }, el("strong", { text: r.error.message }), el("p", { class: "muted", text: r.error.hint || "" })));
@@ -501,6 +504,7 @@
       return;
     }
     S.preview = r.result;
+    meshWarning(r.result.meta);
     drawGeometry(r.result.geometry, S.lastTpl !== tpl);
     S.lastTpl = tpl;
     renderOffers(r.result.offers);
@@ -508,6 +512,14 @@
     const ms = Math.round(performance.now() - t0);
     geoState(r.result.cached ? `preview (cached, ${ms} ms)` : `preview built in ${ms} ms`);
     updateRunButton();
+  }
+
+  // templates.mesh_check: a large estimated mesh is shown under the form before anything runs (never refused)
+  function meshWarning(meta) {
+    const est = meta && meta.mesh_estimate;
+    const node = $("#form-warning");
+    if (!est || !est.warning) { showMsg(node, null); return; }
+    showMsg(node, { message: `Large mesh: ${est.warning}` });
   }
 
   function doctorBox() {
@@ -810,6 +822,29 @@
   }
 
   // ------------------------------------------------------------------ experiments offered
+  // current value of another option of the same offer (typed value, else its default)
+  function optValue(o, key, name) {
+    if (name in S.offerOpts[key]) return Number(S.offerOpts[key][name]);
+    const d = o.options.find((x) => x.name === name);
+    return d ? Number(d.default) : NaN;
+  }
+
+  // the minimum of an option; op.min_rule (offers.COGGING_MIN_RULE) makes it follow another option:
+  // max(floor, ceil(per x value - 1e-9) + plus), the rule the server enforces
+  function dynMin(o, key, op) {
+    const r = op.min_rule;
+    if (!r) return op.min;
+    const x = optValue(o, key, r.option);
+    if (!Number.isFinite(x)) return op.min;
+    return Math.max(r.floor, Math.ceil(r.per * x - 1e-9) + r.plus);
+  }
+
+  function hintText(o, key, op, lo) {
+    if (!op.min_rule) return `${op.label}: ${op.hint}`;
+    const x = optValue(o, key, op.min_rule.option);
+    return `${op.label}: at least ${lo} for ${op.min_rule.option} = ${x}; ${op.hint}`;
+  }
+
   function renderOffers(list) {
     const box = $("#offers");
     box.textContent = "";
@@ -828,6 +863,7 @@
       wrap.append(el("label", { for: "o-" + o.id }, cb, el("span", {}, el("span", { class: "title", text: o.title }), el("br"), el("span", { class: "odesc", text: o.description }))));
       const opts = el("div", { class: "opts" });
       S.offerOpts[key] = S.offerOpts[key] || {};
+      const checks = [];        // one per number field; every edit in this offer re-runs them all
       for (const op of o.options) {
         const id = `o-${o.id}-${op.name}`;
         const cur = op.name in S.offerOpts[key] ? S.offerOpts[key][op.name] : op.default;
@@ -847,21 +883,32 @@
         } else {
           input = el("input", { type: "number", id, step: op.type === "int" ? "1" : "any", min: op.min, max: op.max, class: "num" });
           input.value = cur;
-          input.addEventListener("input", () => {
+          let hintNode = null;
+          // write=false: show the state of the field without storing a value the user did not type
+          const check = (write) => {
+            const lo = dynMin(o, key, op);
+            if (lo !== undefined) input.min = lo;
             const v = Number(input.value);
             const bad = input.value.trim() === "" || !Number.isFinite(v) || (op.type === "int" && !Number.isInteger(v)) ||
-              (op.min !== undefined && v < op.min) || (op.max !== undefined && v > op.max);
+              (lo !== undefined && v < lo) || (op.max !== undefined && v > op.max);
             input.setAttribute("aria-invalid", bad ? "true" : "false");
-            input.title = bad ? `${op.label}: ${op.min} to ${op.max} ${op.unit}` : "";
-            if (!bad) S.offerOpts[key][op.name] = v; else delete S.offerOpts[key][op.name];
-            updateRunButton();
-          });
+            input.title = bad ? `${op.label}: ${lo} to ${op.max} ${op.unit}` : "";
+            if (write) { if (!bad) S.offerOpts[key][op.name] = v; else delete S.offerOpts[key][op.name]; }
+            if (hintNode) hintNode.textContent = hintText(o, key, op, lo);
+          };
+          input.addEventListener("input", () => { check(true); checks.forEach((c) => c.fn !== check && c.fn(false)); updateRunButton(); });
+          checks.push({ fn: check, hint: (n) => { hintNode = n; } });
         }
         const hintId = op.hint ? id + "-hint" : null;
         if (hintId) input.setAttribute("aria-describedby", hintId);
         opts.append(el("div", { class: "opt" }, el("label", { for: id, text: op.label }), input, el("span", { class: "unit", text: op.unit === "-" || op.unit === "1" ? "" : op.unit })));
-        if (op.hint) opts.append(el("div", { class: "ohint small muted", id: hintId, text: `${op.label}: ${op.hint}` }));
+        if (op.hint) {
+          const n = el("div", { class: "ohint small muted", id: hintId, text: `${op.label}: ${op.hint}` });
+          opts.append(n);
+          if (op.type !== "bool" && op.type !== "choice") checks[checks.length - 1].hint(n);
+        }
       }
+      checks.forEach((c) => c.fn(false));
       if (o.options.length) wrap.append(opts);
       box.append(wrap);
     }

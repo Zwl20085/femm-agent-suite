@@ -11,12 +11,14 @@ stored anywhere. The workflow
 
 - builds in a clean job: version guard (a release tag must be `v` + the `pyproject.toml` version, and
   `femm_agent.__version__` must equal it), the offline tests, `python -m build`,
-  `twine check --strict`;
+  `twine check --strict`, then the offline tests again from the unpacked sdist in a fresh venv;
 - on a **published GitHub release** uploads the sdist and wheel to **PyPI** (environment `pypi`);
 - on **Run workflow** (`workflow_dispatch`, any branch) uploads them to **TestPyPI** (environment
   `testpypi`, `skip-existing`, so a re-run with an unchanged version is a no-op).
 
 Only the two publish jobs get `id-token: write`; everything else runs with `contents: read`.
+Independently, `.github/workflows/tests.yml` runs the offline tests on every push and pull request
+(Windows and Ubuntu, Python 3.10 and 3.12) and, in its `sdist` job, from an unpacked sdist.
 
 ## One-time setup (repository owner)
 
@@ -49,9 +51,11 @@ project; nothing else has to be configured.
 
 1. Merge the release into `main` (the PyPI page loads its images from
    `raw.githubusercontent.com/Zwl20085/femm-agent-suite/main/...`, so they must be on `main`).
-2. The version is in `pyproject.toml`, `src/femm_agent/__init__.py`, `.claude-plugin/plugin.json`
-   (kept equal by `tests/test_versions.py`) and twice in `server.json` (`tests/test_packaging.py`);
-   the top `CHANGELOG.md` heading is `## X.Y.Z (YYYY-MM-DD)`.
+2. The version is written five times: `pyproject.toml`, `src/femm_agent/__init__.py`,
+   `.claude-plugin/plugin.json` (kept equal by `tests/test_versions.py`) and twice in `server.json`
+   (`tests/test_packaging.py`); the top `CHANGELOG.md` heading is `## X.Y.Z (YYYY-MM-DD)`. The
+   release workflow's guard checks only the first two against the tag, so run the offline tests
+   after a bump.
 3. Optional dry run: Actions > release > Run workflow on `main`. Check
    <https://test.pypi.org/project/femm-studio/> and, in a fresh virtual environment,
    `pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ femm-studio`
@@ -72,9 +76,17 @@ one on pypi.org if necessary).
 
 ```bash
 python -m venv /tmp/femm-build && /tmp/femm-build/bin/pip install build twine "readme_renderer[md]"
+git archive --format=tar --prefix=femm-export/ HEAD | tar -x -C /tmp  # committed files only
+cd /tmp/femm-export
 /tmp/femm-build/bin/python -m build                       # dist/femm_studio-X.Y.Z.tar.gz + .whl
 /tmp/femm-build/bin/python -m twine check --strict dist/*
 ```
+
+Build from an export of the commit (as above, or a fresh clone) rather than a working checkout, so
+that what is published is exactly what is committed. Today the sdist allowlist and the wheel's
+explicit paths already keep untracked files out (measured for 0.3.0: a build from a checkout with
+two untracked notes in `docs/` gave the same 245 sdist and 99 wheel files as the export), but an
+export does not depend on keeping those lists right.
 
 The PyPI long description is `README.md` with its relative links and images rewritten to absolute
 GitHub URLs at build time (the `hatch-fancy-pypi-readme` substitutions in `pyproject.toml`;

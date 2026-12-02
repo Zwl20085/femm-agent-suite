@@ -136,7 +136,7 @@ All of them come back as `ok: false` with `error.message` and `error.hint` and n
 | `femm_call` | FEMM error + "Catalog warnings: ..." | the warnings usually name the wrong argument |
 | `femm_eval` | expression must be a single line | `femm_run_script(code=...)` |
 | `femm_run_script` | script not found; give code or path; result_var must be an identifier; batch script exceeded N s; unknown mode | |
-| `femm_run_lua` | script not found; femm-lua launcher not found in the FEMM bin folder | port the script to MicroPython |
+| `femm_run_lua` | script not found; femm-lua launcher not found in the FEMM bin folder; femm-lua.bat goes through cmd.exe, which would interpret ... (unrecognised .bat only) | port the script to MicroPython; rename the script or pass the arguments in a file |
 | experiment tools | experiments need a magnetics model / no document is open | open or create a magnetics model, or `femm_build_benchmark` |
 | experiment tools (`ExperimentInputError` / `PreflightError`: plain message, no traceback) | method='age' needs gap_boundary; boundary ... is not a (anti)periodic air gap (BdryFormat 6/7); no boundary named ... in the model; method must be 'rotate' or 'age'; dx and dy cannot both be zero; no circuits in the model; setup command ... not allowed (pre-processor commands only); element count mismatch between the .ans file and the live mesh | pass the AGE name exactly as defined; use a BdryFormat 6/7 boundary; give a nonzero step; add circuits; use `mi_`/`ei_`/`hi_`/`ci_` setup commands; re-solve |
 | `femm_build_benchmark` | unknown benchmark | ccore, coilgun, round_wire, spm |

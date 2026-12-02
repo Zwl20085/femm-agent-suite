@@ -71,7 +71,10 @@ highlight nothing. Ctrl+Enter (Cmd+Enter) runs when the Run button would.
   old size); it always refits when the new drawing no longer overlaps the view, and on a template
   change. It updates about half a second after a valid change; identical parameter sets come from
   a cache (keyed by a hash of the full parameter set). The preview graph splits a segment or arc at
-  any node lying inside it (a T-junction), as FEMM's mesher does.
+  any node lying inside it (a T-junction), as FEMM's mesher does. The preview metadata carries the
+  pre-solve element estimate (`templates.mesh_check`); above 200k estimated elements a warning
+  under the parameter form says so, with the region responsible, before anything runs. It never
+  blocks the run.
 * *Run*: progress of the job (stages build, solve, health, field, then each experiment), and one
   live chart per experiment, fed point by point over Server-Sent Events from the experiments'
   progress hook (`experiments_core.progress`). With several experiments a switcher above the chart

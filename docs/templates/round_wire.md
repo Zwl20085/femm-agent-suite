@@ -66,7 +66,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | L_dc | 0.509 uH | 0.5105 uH | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | 1/2 Re(V conj I) vs block-integral total losses | 0.00 % | identity | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

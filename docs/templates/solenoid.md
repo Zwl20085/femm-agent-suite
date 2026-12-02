@@ -93,7 +93,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | WST vs virtual work over 2.0 -> 0.4 mm, 0.2 mm steps | 3.64 % RMS of the peak (28.99 N) | 5 % RMS | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 | force along the stroke | 2.46, 2.92, 3.50, 4.34, 5.55, 7.40, 10.48, 16.31, 28.99 N | rising | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

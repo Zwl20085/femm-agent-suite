@@ -125,6 +125,22 @@ def test_run_lua(tools, tmp_path):
     assert r["exit_code"] == 0 and "lua ok" in r["stdout"]
 
 
+def test_run_lua_args_reach_no_shell(tools, tmp_path):
+    """A script in a folder with a space runs; cmd.exe metacharacters in the arguments arrive in the
+    script's `arg` table as plain text and run nothing."""
+    d = tmp_path / "with space"
+    d.mkdir()
+    p = d / "args test.lua"
+    p.write_text('newdocument(0)\nfor i = 1, getn(arg) do print("arg" .. i .. "=" .. arg[i]) end\n')
+    pwned = tmp_path / "pwned.txt"
+    hostile = f"& echo pwned > {pwned}"
+    r = tools.ok("femm_run_lua", path=str(p), args=["plain", hostile, "a|b", "100%", "!x!"])
+    assert r["exit_code"] == 0, r
+    for i, a in enumerate(["plain", hostile, "a|b", "100%", "!x!"], 1):
+        assert f"arg{i}={a}" in r["stdout"], r["stdout"]
+    assert not pwned.exists()
+
+
 def test_pyfemm_export_replays(server, tools, femm_install, tmp_path):
     """The exported pyFEMM script rebuilds and solves the C-core without the agent."""
     if femm_install.pyfemm_dir is None:

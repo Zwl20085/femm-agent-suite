@@ -84,6 +84,24 @@ Experiments
   still computed and listed, with `ok: null` and the reason (unknown names are an input error).
   Templates return it as `health_not_applicable`; round_wire's A = 0 circle is its return
   conductor, so its `outer_boundary_far_enough` (10.4 %, FAIL before) is not applicable there.
+  `femm_report` takes the same argument for its health section and, without it, reuses the map the
+  last `femm_health_check` on the same model was given (`health_not_applicable` in its result says
+  which); a report on round_wire no longer lists that rule as a FAIL.
+- Pre-solve mesh size estimate (`mesh_estimate.py`, `templates.mesh_check`): the builder is replayed
+  into a geometry recorder and the drawing's faces get area, perimeter and thin-gap terms fitted to
+  FEMM 5 element counts (26 cases, estimate / actual 0.55-1.50; `docs/femm5-facts.md`, "Mesh size
+  estimate"). `templates.build` adds `mesh_estimate` to the metadata (so `femm_template_build`
+  returns it) and, above 200k estimated elements, a `warning` that is also in `warnings`; the Studio
+  shows it under the form before a run. Nothing is refused: thin gaps, small mesh sizes and many
+  poles remain valid parameters.
+- Studio: the cogging `steps` field's minimum and hint follow `periods` (13 samples per period,
+  `offers.COGGING_MIN_RULE`, the rule the server enforces) instead of a fixed 13.
+- `femm_run_lua` no longer passes the script path and arguments through `cmd /c femm-lua.bat`, where
+  an argument such as `& echo pwned > f` ran a second command (measured). On Windows it starts the
+  bundled `lua4.exe` with the preamble the .bat builds (no shell; arguments arrive as text in the
+  script's `arg` table); if the installed .bat does not have the known shape it falls back to cmd.exe
+  and refuses the characters cmd.exe interprets. The POSIX launcher was already called with an
+  argument list.
 - `mutual_reciprocity` of the inductance matrix is informational for a model with nonlinear B-H
   data (secant mutuals at one test current per winding are not the same ampere-turns;
   M12(0.1 A) = M21(0.05 A) on the M-19 transformer) and stays a hard 3 % check for linear models,

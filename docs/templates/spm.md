@@ -117,7 +117,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | 1/2 and 1/4 sectors vs full machine (flux linkage, EMF, torque) | within 0.05 % (inductance 0.12 %) | scale rule x N / x 1 | docs/femm5-facts.md, "Sector models" |
 | dq map (rotor_method age, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.43 %; 0.051 %; 0.015 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

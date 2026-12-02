@@ -77,7 +77,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | force at 1 mm; WST vs virtual work over 1-3 mm | -9.74 N; 1.6 % RMS | 2 B^2 A / 2 mu0 = -9.21 N | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | inductance | 7.47 mH | 4.81 mH without fringing and leakage (a reference, not a target) | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

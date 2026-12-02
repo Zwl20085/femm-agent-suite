@@ -43,6 +43,10 @@ def cogging_min_steps(periods: float) -> int:
     return max(COGGING_MIN_STEPS, math.ceil((COGGING_MIN_STEPS - 1) * periods - 1e-9) + 1)
 
 
+# cogging_min_steps as data for the page (studio.js dynMin): min = max(floor, ceil(per x <option> - 1e-9) + plus)
+COGGING_MIN_RULE = {"option": "periods", "per": COGGING_MIN_STEPS - 1, "plus": 1, "floor": COGGING_MIN_STEPS}
+
+
 class OptionError(ValueError):
     """Bad experiment option from the page (shown next to the option)."""
 
@@ -122,7 +126,7 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
             out.append({"id": "cogging", "title": "Cogging torque",
                         "description": "Zero-current torque over one cogging period with its harmonics.",
                         "options": [_opt("steps", "steps", "int", 31, "1", min=COGGING_MIN_STEPS, max=STEP_LIMIT,
-                                         hint=COGGING_STEPS_HINT),
+                                         hint=COGGING_STEPS_HINT, min_rule=COGGING_MIN_RULE),
                                     _opt("periods", "periods", "float", 1.0, "1", min=0.25, max=4.0)],
                         "chart": {"x": "angle_deg", "y": "cogging_torque_Nm", "xlabel": "rotor angle (deg mech)",
                                   "ylabel": "cogging torque (N*m)"}, "default": True})

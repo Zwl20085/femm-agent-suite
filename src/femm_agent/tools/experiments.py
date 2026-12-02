@@ -491,10 +491,12 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         rotor angle 0, so drive={"poles": 2p, "theta0_deg": 0, ...}) and analytic `estimate` values
         with their tolerance. `params` are checked first (unknown names, types, ranges, geometry that
         does not fit, infeasible windings) and refused without touching FEMM; the result echoes the full
-        `parameters` used. Lengths are in the template's units (mm; coilgun inches).
+        `parameters` used and `mesh_estimate` (element count; above 200k a `warning`: relay it before
+        solving). Lengths are in the template's units (mm; coilgun inches).
         Example: femm_template_build("ipm", {"layout": "flat", "poles": 6, "slots": 36, "magnet_w": 10}).
         The model is not solved: femm_solve, then femm_health_check (for ipm pass no rotor groups:
-        torque comes from the air-gap element, femm_gap_results / experiments method='age')."""
+        torque comes from the air-gap element, femm_gap_results / experiments method='age'; pass
+        `health_not_applicable` as not_applicable=)."""
         pre = envelope(lambda: templates.validate(name, params))
         if not pre["ok"]:
             return {"ok": False, "session": session, **{k: v for k, v in pre.items() if k != "ok"}}

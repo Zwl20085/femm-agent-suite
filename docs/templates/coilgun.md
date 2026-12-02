@@ -74,7 +74,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | thick-solenoid centre field (no slug) | 0.2305 T | closed form 0.2289 T (+0.7 %) | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | WST force vs virtual work along z | 5 % RMS |  | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|
