@@ -7,8 +7,8 @@ Sources, in priority order per physics:
    added in the FEMM GUI are found;
 2. ``data/materials/<physics>.json`` (parsed from the seed libraries shipped with FEMM 5).
 
-FEMM 5 renamed many magnetic materials (``M-19 Steel`` -> ``M-19 14 mil``). :data:`LEGACY_MAP`
-and :func:`suggest` turn a failed ``mi_getmaterial`` into concrete alternatives.
+FEMM 5 renamed many magnetic materials (``M-19 Steel`` -> ``M-19 14 mil``). :func:`legacy_map`
+(from ``name_index.json``) and :func:`suggest` turn a failed ``mi_getmaterial`` into concrete alternatives.
 """
 from __future__ import annotations
 
@@ -22,28 +22,11 @@ from typing import Any
 from .catalog import data_dir
 from .config import PHYSICS, FemmInstall
 
-# FEMM 4.2 favourites -> FEMM 5 names (checked against matlib.dat build 06Oct2026 at load time;
-# entries whose target is missing are dropped). Regex rules below cover NdFeB/SmCo MGOe grades.
-_LEGACY_RAW: dict[str, str] = {
-    "M-19 Steel": "M-19 14 mil", "M-15 Steel": "M-15 14 mil", "M-22 Steel": "M-22 14 mil",
-    "M-27 Steel": "M-27 14 mil", "M-36 Steel": "M-36 14 mil", "M-43 Steel": "M-43 18 mil",
-    "M-45 Steel": "M-45 18 mil", "M-47 Steel": "M-47 18 mil", "M-50 Steel": "M-50",
-    "M-14 Steel": "M-14",
-    "Pure Iron": "ARMCO Pure Iron", "Iron": "ARMCO Pure Iron",
-    "1006 Steel": "1006 Steel (hot rolled)", "1008 Steel": "1008 Steel (hot rolled)",
-    "1010 Steel": "1010 Steel (hot rolled)", "1018 Steel": "1018 Steel (hot rolled)",
-    "1020 Steel": "1020 Steel (hot rolled)", "1030 Steel": "1030 Steel (hot rolled)",
-    "1117 Steel": "1117 Steel (hot rolled)", "1004 Steel": "1004 Steel (hot rolled)",
-    "416 Stainless Steel": "416 stainless steel, annealed",
-    "Alnico 5": "Cast Alnico 5 (LNG40)", "Alnico 8": "Cast Alnico 8 (LNGT38)",
-    "Ceramic 8": "Ceramic 8A",
-    "Hiperco-50": "CoFe 49Co-2V, magnetic anneal", "Hiperco 50": "CoFe 49Co-2V, magnetic anneal",
-    "Silicon Core Iron": "3% Si strip, oriented",
-    "Air": "Air", "Copper": "Copper",
-    "Aluminum, 1100": "Aluminum, 1100", "Aluminum, 6061-T6": "Aluminum, 6061-T6",
-    "304 Stainless Steel": "304 Stainless Steel", "316 Stainless Steel": "316 Stainless Steel",
-}
-
+# FEMM 4.2 favourites -> FEMM 5 names live in ONE place: data/materials/name_index.json,
+# "fem42_legacy_map" (checked against matlib.dat build 06Oct2026 at load time; entries whose target
+# is missing are dropped), plus "fem42_favourites" (candidates with notes). The skills' rename
+# tables are generated from it (scripts/sync_agent_docs.py). Regex rules below cover NdFeB/SmCo
+# MGOe grades.
 _NDFEB_RE = re.compile(r"^\s*(?:sintered\s+)?ndfeb\s*(\d+(?:\.\d+)?)\s*(?:mgoe)?\s*$", re.I)
 _SMCO_RE = re.compile(r"^\s*smco\s*(\d+(?:\.\d+)?)\s*(?:mgoe)?\s*$", re.I)
 
@@ -286,7 +269,7 @@ class MaterialLibrary:
     @property
     def legacy_map(self) -> dict[str, str]:
         names = set(self.names("magnetics"))
-        out = {k: v for k, v in _LEGACY_RAW.items() if v in names}
+        out = {k: v for k, v in (self.index.get("fem42_legacy_map") or {}).items() if v in names}
         for k, v in (self.index.get("fem42_favourites") or {}).items():
             cands = [c for c in v.get("fem5_candidates", []) if c in names]
             if cands and k not in out:
