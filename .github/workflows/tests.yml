@@ -18,7 +18,7 @@ jobs:
 
   sdist:
     # The offline tests must also pass from an unpacked sdist (what downstream packagers run): build
-    # it, unpack it, install it editable (the tests read data/ through the src layout) and run pytest.
+    # it, unpack it, install it normally (what users get) and run pytest in the unpacked tree.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,5 +32,5 @@ jobs:
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/unpacked"
           cd "$RUNNER_TEMP"/unpacked/*/
-          python -m pip install -e ".[dev]"
+          python -m pip install ".[dev]"
           python -m pytest -q
