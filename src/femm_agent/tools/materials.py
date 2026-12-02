@@ -1,7 +1,9 @@
 """Material tools: library search, load from library (with FEMM 4.2 rename help), custom materials."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import ipc
 from ..config import PHYSICS
@@ -52,7 +54,7 @@ def load_materials(ctx: ToolContext, s: Session, names: list[str], fallback: boo
 def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_material_search(query: str = "", physics: str = "magnetics", folder: str | None = None,
-                             limit: int = 15) -> dict:
+                             limit: Annotated[int, Field(description="Maximum number of results.")] = 15) -> dict:
         """Fuzzy search of the FEMM 5 material library (no engine needed). Matches names and
         folders: 'M-19', 'silicon iron', 'N42', 'NdFeB', 'AWG 18', 'stainless', 'pure iron'.
         FEMM 4.2 names ('M-19 Steel', 'NdFeB 32 MGOe') are mapped to their FEMM 5 equivalents
@@ -77,7 +79,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(run)
 
     @mcp.tool()
-    def femm_material_get(name: str, physics: str = "magnetics", include_curve: bool = False) -> dict:
+    def femm_material_get(name: Annotated[str, Field(description="Exact library name (use femm_material_search to find it).")], physics: Annotated[str, Field(description="magnetics | electrostatics | heatflow | currentflow.")] = "magnetics", include_curve: bool = False) -> dict:
         """Full library record of one material (all keys of the .dat block: Mu_x, H_c, Sigma in MS/m,
         d_lam in mm, LamFill, LamType, WireD, ...). include_curve=True adds the B-H (or T-k) points.
         On a miss, returns suggestions (and the FEMM 4.2 -> 5 rename if known)."""
@@ -108,7 +110,7 @@ def register(mcp, ctx: ToolContext) -> None:
                         need="document")
 
     @mcp.tool()
-    def femm_material_add(name: str, mu_x: float = 1.0, mu_y: float | None = None, h_c: float = 0.0, j: Any = 0.0,
+    def femm_material_add(name: Annotated[str, Field(description="Name of the new material in the model.")], mu_x: float = 1.0, mu_y: float | None = None, h_c: float = 0.0, j: Any = 0.0,
                           sigma: float = 0.0, lam_d: float = 0.0, phi_hmax: float = 0.0, lam_fill: float = 1.0,
                           lam_type: int = 0, phi_hx: float = 0.0, phi_hy: float = 0.0, n_strands: int = 0,
                           wire_d: float = 0.0, eps_x: float = 1.0, eps_y: float | None = None, qv: float = 0.0,
@@ -176,7 +178,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_material_modify(name: str, changes: dict[str, Any], session: str = "main") -> dict:
+    def femm_material_modify(name: str, changes: Annotated[dict[str, Any], Field(description="Property key -> new value, e.g. {\"mu_x\": 2000, \"sigma\": 0}; keys per physics in the tool description.")], session: str = "main") -> dict:
         """Change properties of a material already in the model (xi_modifymaterial), e.g.
         {"mu_x": 2000, "sigma": 0} or {"name": "M19-hot"}. Keys per physics:
         magnetics name mu_x mu_y h_c j sigma lam_d phi_hmax lam_fill lam_type phi_hx phi_hy n_strands wire_d;

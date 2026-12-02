@@ -8,7 +8,9 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import catalog, ipc
 from ..sessions import PHYSICS_BY_CODE, PHYSICS_BY_EXT, Session
@@ -121,7 +123,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run)
 
     @mcp.tool()
-    def femm_eval(expression: str, session: str = "main") -> dict:
+    def femm_eval(expression: Annotated[str, Field(description="One line of MicroPython (no newline).")], session: str = "main") -> dict:
         """Evaluate ONE LINE of MicroPython inside FEMM and return its value (tab-separated reply
         parsed to numbers/lists). Statements return null; expressions return their value. A
         newline is rejected: for multi-line code use femm_run_script. Examples:
@@ -137,7 +139,7 @@ def register(mcp, ctx: ToolContext) -> None:
 
     @mcp.tool()
     def femm_run_script(code: str | None = None, path: str | None = None, mode: str = "inprocess",
-                        result_var: str = "result", args: list[str] | None = None, timeout: float = 600.0,
+                        result_var: str = "result", args: list[str] | None = None, timeout: Annotated[float, Field(description="Seconds before the script is abandoned.")] = 600.0,
                         session: str = "main") -> dict:
         """Run a multi-line MicroPython script with FEMM's commands as globals (mi_addnode(...) etc.,
         no `femm.` prefix). Give `code` or `path` (.py).
@@ -219,7 +221,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(bad_mode)
 
     @mcp.tool()
-    def femm_run_lua(path: str, args: list[str] | None = None, headless: bool = True, timeout: float = 600.0) -> dict:
+    def femm_run_lua(path: Annotated[str, Field(description="The .lua script to run.")], args: list[str] | None = None, headless: Annotated[bool, Field(description="Run femm-lua without a window (-h).")] = True, timeout: Annotated[float, Field(description="Seconds before the run is abandoned.")] = 600.0) -> dict:
         """Run a legacy FEMM 4.2 Lua script unchanged with FEMM 5's bundled Lua 4 interpreter
         (bin/femm-lua.bat on Windows: `femm-lua -h -p <free port> script.lua args`). It spawns its
         own engine (not a session) and exits when done. VERIFIED on Windows with a small
@@ -274,7 +276,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run)
 
     @mcp.tool()
-    def femm_export_pyfemm_script(path: str | None = None, headless: bool = True, session: str = "main") -> dict:
+    def femm_export_pyfemm_script(path: str | None = None, headless: Annotated[bool, Field(description="Write femm.openfemm(1) (no window) instead of openfemm(0).")] = True, session: str = "main") -> dict:
         """Write the session journal as a standalone pyFEMM script (import femm; femm.openfemm(1);
         femm.mi_...(); femm.closefemm()) so the user can re-run the whole model without the agent.
         Default path: <work_dir>/scripts/<session>_pyfemm.py. femm_eval expressions that are not

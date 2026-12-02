@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from ..config import DOC_EXTENSIONS, NEWDOCUMENT_CODES, PHYSICS
 from ..sessions import PHYSICS_BY_EXT, Session
@@ -109,7 +111,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run)
 
     @mcp.tool()
-    def femm_open(path: str, session: str = "main") -> dict:
+    def femm_open(path: Annotated[str, Field(description="Model or solution file; relative paths resolve in the session work dir.")], session: str = "main") -> dict:
         """Open a FEMM model (.fem/.fee/.feh/.fec) or a solution (.ans/.res/.anh/.anc).
         Relative paths resolve against the session work dir; use forward slashes. Opening a
         solution makes the post-processor tools (femm_point_values, ...) available directly."""

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import estimate_meta, health, units
 from ._common import ToolContext, ToolInputError, envelope, record_estimate
@@ -15,7 +17,7 @@ def _doc(fn) -> str:
 def register(mcp: Any, ctx: ToolContext) -> None:
 
     @mcp.tool()
-    def femm_estimate(name: str | None = None, args: dict | None = None, fem_value: float | None = None,
+    def femm_estimate(name: str | None = None, args: Annotated[dict | None, Field(description="Formula arguments by name, SI units (femm_estimate() lists them).")] = None, fem_value: float | None = None,
                       session: str | None = None) -> dict:
         """Analytic sanity references in SI units (m, A, T, H, N, N*m). Call with no name to list every
         formula with its argument names, unit and expected FEM agreement. Examples:
@@ -84,7 +86,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return envelope(go)
 
     @mcp.tool()
-    def femm_check_rule(rule: str, args: dict | None = None) -> dict:
+    def femm_check_rule(rule: str, args: Annotated[dict | None, Field(description="Rule arguments by name (femm_check_rule('list') lists them).")] = None) -> dict:
         """Run one pure physics rule on numbers you already have (no FEMM call, SI units). rule="list" lists them.
         Names include energy_consistency, power_balance_ac (alias power_balance), force_consistency. Examples:
         femm_check_rule("energy_consistency", {"energy":0.0149,"flux_linkages":[0.0149],"currents":[2]});

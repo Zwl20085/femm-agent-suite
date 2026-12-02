@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import diagnostics, experiments, femfile, reporting
 from ..sessions import Session
@@ -53,7 +55,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return run_tool(ctx, session, go, need="solution")
 
     @mcp.tool()
-    def femm_report(title: str = "FEMM analysis report", include: list[str] | None = None,
+    def femm_report(title: Annotated[str, Field(description="Report title.")] = "FEMM analysis report", include: list[str] | None = None,
                     experiment_files: list[str] | None = None, zoom: list[float] | None = None,
                     notes: str | None = None, session: str = "main") -> dict:
         """Write report.md + report.json (+ figures/field_B.png) to <work_dir>/reports/<YYYYMMDD-HHMMSS>/. Needs a
@@ -116,7 +118,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return run_tool(ctx, session, go)
 
     @mcp.tool()
-    def femm_compare_results(a: str, b: str, rtol: float = 0.02, label_a: str = "A", label_b: str = "B") -> dict:
+    def femm_compare_results(a: str, b: Annotated[str, Field(description="Second result: path to an experiment .json file, or JSON text.")], rtol: float = 0.02, label_a: Annotated[str, Field(description="Name of result a in the comparison.")] = "A", label_b: Annotated[str, Field(description="Name of result b in the comparison.")] = "B") -> dict:
         """A/B comparison of two experiment results (paths to the experiment .json files, or JSON
         text): every numeric summary value and every common numeric column (rows matched on the first
         column, e.g. angle). Use it to compare mesh refinements, the rotate vs air-gap-element
@@ -126,7 +128,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return envelope(lambda: reporting.compare_results(a, b, rtol, label_a, label_b))
 
     @mcp.tool()
-    def femm_file_summary(path: str, arrays: bool = False) -> dict:
+    def femm_file_summary(path: Annotated[str, Field(description="FEMM model or solution file (absolute path).")], arrays: bool = False) -> dict:
         """Parse a FEMM text file offline (no engine): .fem/.fee/.feh/.fec models or .ans/.res/.anh/.anc
         solutions. Returns problem definition, materials (with use counts, nonlinear/magnet flags),
         boundaries (type names, segment counts), circuits (net turns), groups, counts, bounding box,
@@ -152,7 +154,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                               angles: list[float] | None = None, method: str = "rotate",
                               gap_boundary: str | None = None, center: list[float] | None = None,
                               torque_groups: list[int] | None = None, zero_currents: bool = False,
-                              fps: float = 8.0, b_max: float | None = None, levels: int = 20,
+                              fps: Annotated[float, Field(description="GIF frames per second.")] = 8.0, b_max: float | None = None, levels: int = 20,
                               png_frames: bool = False, zoom: list[float] | None = None,
                               gap_side: str = "inner", session: str = "main") -> dict:
         """Rotor-rotation GIF of the open planar magnetics model: |B| colour map with a FIXED colour
@@ -183,7 +185,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return run_tool(ctx, session, go, need="document")
 
     @mcp.tool()
-    def femm_plot_field(path: str | None = None, zoom: list[float] | None = None, save_arrays: bool = False,
+    def femm_plot_field(path: Annotated[str | None, Field(description="PNG to write (default <work_dir>/field_B.png).")] = None, zoom: list[float] | None = None, save_arrays: bool = False,
                         session: str = "main") -> dict:
         """|B| colour map of the loaded magnetics solution rendered from the bulk mesh arrays (works
         headless, no GUI screenshot). `zoom` = [xmin, xmax, ymin, ymax] in problem units; default file

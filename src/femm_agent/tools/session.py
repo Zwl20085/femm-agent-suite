@@ -4,7 +4,9 @@ from __future__ import annotations
 import logging
 import math
 import time
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import __version__, catalog, ipc, star
 from ..config import femm_version
@@ -206,7 +208,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(lambda: ctx.sessions.list())
 
     @mcp.tool()
-    def femm_selftest(keep_session: bool = False, tolerance_pct: float = 3.0) -> dict:
+    def femm_selftest(keep_session: Annotated[bool, Field(description="Keep the 'selftest' session open afterwards (default: closed).")] = False, tolerance_pct: Annotated[float, Field(description="Allowed error of the centre field against the formula, %.")] = 3.0) -> dict:
         """End-to-end check of the install with a known answer (~1-2 s). In a separate session
         "selftest" it builds an axisymmetric thick solenoid (a=10 mm, b=12 mm, L=100 mm, 500 turns,
         1 A), solves, and compares |B| at the centre with the analytic formula
