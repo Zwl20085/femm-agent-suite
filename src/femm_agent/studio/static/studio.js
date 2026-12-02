@@ -842,7 +842,7 @@
   function hintText(o, key, op, lo) {
     if (!op.min_rule) return `${op.label}: ${op.hint}`;
     const x = optValue(o, key, op.min_rule.option);
-    return `${op.label}: at least ${lo} for ${x} ${op.min_rule.option}; ${op.hint}`;
+    return `${op.label}: at least ${lo} for ${op.min_rule.option} = ${x}; ${op.hint}`;
   }
 
   function renderOffers(list) {
