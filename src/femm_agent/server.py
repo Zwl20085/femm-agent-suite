@@ -71,12 +71,7 @@ def _strip_titles(schema: Any) -> Any:
         return [_strip_titles(x) for x in schema]
     if not isinstance(schema, dict):
         return schema
-    any_of = schema.get("anyOf")
-    if (isinstance(any_of, list) and len(any_of) == 2 and {"type": "null"} in any_of):
-        other = next(x for x in any_of if x != {"type": "null"})
-        if isinstance(other, dict) and isinstance(other.get("type"), str) and set(other) <= {"type"}:
-            # {"anyOf": [{"type": "number"}, {"type": "null"}]} -> {"type": ["number", "null"]} (same meaning)
-            schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, "type": [other["type"], "null"]}
+
     out = {}
     for k, v in schema.items():
         if k == "title" and isinstance(v, str):
@@ -90,7 +85,7 @@ def _strip_titles(schema: Any) -> Any:
 
 class _LeanToolList:
     """The MCP server with a leaner ``tools/list``: descriptions dedented (``inspect.cleandoc``) and the
-    generated schema titles dropped, and a nullable scalar written as {"type": [T, "null"]}. Only the advertised list changes: argument validation still uses
+    generated schema titles dropped (``anyOf`` with null is kept as every FastMCP / MCPServer emits it). Only the advertised list changes: argument validation still uses
     the full schema each tool was registered with. ``list_tools`` is a public method on both mcp 2.x
     MCPServer and 1.x FastMCP, and both serve ``tools/list`` through it. Mixed in front of the server class
     in :func:`_make_server`."""

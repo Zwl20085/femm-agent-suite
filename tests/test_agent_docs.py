@@ -396,5 +396,5 @@ def test_tools_list_size_ceiling(tmp_path):
     """Ratchet: tools/list is sent on every turn. Lower the ceilings when the schemas shrink."""
     mcp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path))
     comp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path), profile="compact")
-    assert _tools_list_bytes(mcp) <= 95_500
-    assert _tools_list_bytes(comp) <= 58_000
+    assert _tools_list_bytes(mcp) <= 97_200
+    assert _tools_list_bytes(comp) <= 59_000
