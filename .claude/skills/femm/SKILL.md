@@ -1,6 +1,6 @@
 ---
 name: femm
-description: Entry point for any FEMM 5 (femm-qt) or 2D finite-element request in magnetics, electrostatics, heat flow or current flow - actuators, solenoids, inductors, electric machines, capacitors, busbars, heat sinks. Routes to the right femm-* skill, states the safety rules for driving FEMM through the femm MCP tools (femm_*), and gives a phase-by-phase tool map. Use it first whenever the user mentions FEMM, pyFEMM, a .fem/.fee/.feh/.fec/.ans file, David Meeker's FEMM, or asks which FEMM tool or skill to use. Also use it for task phrases such as cogging torque, back-EMF, inductance vs current, force vs gap, capacitance of a geometry, torque too high or a result that looks wrong, 2D FEA, finite element magnetics, or magnetostatic analysis.
+description: Entry point for any FEMM 5 (femm-qt) or 2D finite-element task in magnetics, electrostatics, heat flow or current flow: routes to the right femm-* skill and states the safety rules for the femm MCP tools (femm_*). Use it first when the user mentions FEMM, pyFEMM, a .fem/.fee/.feh/.fec/.ans file, cogging torque, back-EMF, inductance, force vs gap, capacitance, 2D FEA, magnetostatic analysis or a result that looks wrong.
 ---
 
 # FEMM agent suite: start here
@@ -102,7 +102,8 @@ One line per tool with when and why: `references/tool-map.md`. What changed from
 which habits now break): `references/femm5-vs-42.md`. Known-answer tasks that check the
 toolchain and your own reasoning: `references/self-check.md`.
 
-Never call a `femm_*` name that is not in the table. Any FEMM command without a curated tool is
+Never call a `femm_*` name that is not in the table (or, when the server runs with `--profile
+compact`, not in your tool list). Any FEMM command without a curated tool is
 reachable with `femm_call` (checked against the 677-command catalog; find it with
 `femm_api_search`).
 

@@ -1,6 +1,6 @@
 ---
 name: femm-magnetics
-description: The build, solve, read, verify loop for FEMM 5 magnetics through the femm MCP tools (femm_*) - magnetostatic and time-harmonic (AC) problems, planar or axisymmetric: problem definition, geometry, materials, block labels, boundaries (the 12-argument mi_addboundprop types, A=0, mi_makeABC open boundary, periodic, the air-gap element / sliding band), circuits and turns, meshing, solving and reading B, flux linkage, inductance, force, torque and losses, plus the feedback ladder that decides whether the result is normal. Use for any FEMM magnetic model - solenoid, C-core, actuator, inductor, transformer, magnet, motor - or when the user asks whether a FEMM magnetic result can be trusted.
+description: The build, solve, read, verify loop for FEMM 5 magnetics with the femm MCP tools: magnetostatic and time-harmonic (AC), planar or axisymmetric; boundaries, open boundary, periodic and air-gap element, circuits and turns, meshing, B, flux linkage, inductance, force, torque, losses, and the feedback ladder. Use for any FEMM magnetic model - solenoid, C-core, actuator, inductor, transformer, magnet, motor.
 ---
 
 # FEMM magnetics: the loop and the ladder

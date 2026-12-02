@@ -1,6 +1,6 @@
 ---
 name: femm-postprocess
-description: Reading FEMM 5 results through the femm MCP tools (femm_*) - point values with the 14-value magnetic layout (and 8 / 7 / 15 for electrostatics, heat, current flow), block integral and line integral codes (energy, coenergy, losses, Lorentz and weighted-stress-tensor force and torque), circuit and conductor results, bulk mesh arrays and area-weighted field statistics, air-gap element results, contour plots, field maps, screenshots, reports and A/B comparison of results. Use when the user wants B, H, J, flux, flux linkage, inductance, force, torque, losses, temperature, charge or current out of a solved FEMM model, a plot or report of it, or a comparison between two runs.
+description: Reading FEMM 5 results with the femm MCP tools: point values, block and line integral codes, circuit and conductor results, bulk mesh arrays, field statistics, air-gap element results, field maps, rotor animations, reports and A/B comparisons. Use when the user wants B, H, J, flux linkage, inductance, force, torque, losses, temperature, charge or current out of a solved model, a plot or report of it, or two runs compared.
 ---
 
 # FEMM post-processing: getting numbers and pictures out

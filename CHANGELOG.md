@@ -267,6 +267,24 @@ Agent documentation
   files exist and none is orphaned; estimate registry parity and the counts in prose; the skills
   badge; every template in femm-machine-design and the examples README; rename targets exist in the
   material data; the hand-written hint table quotes the code; skill frontmatter.
+- `AGENTS.md` is the vendor-neutral developer guide (names, commands, module map, invariants, a task
+  router); `CLAUDE.md` imports it (`@AGENTS.md`) and keeps only Claude Code notes. Playbooks in
+  `docs/dev/`: adding-a-template, adding-tools-and-checks (with the FEMM 5 facts the design rests on),
+  studio-architecture, docs-and-skills. The sdist carries `AGENTS.md`.
+- `femm_doctor` reports the skills as PASS when the packaged skills are intact (served by
+  `femm_guide` and the resources) instead of warning that none is installed for Claude Code.
+- `femm_facts()` without a query returns a section index (heading, slug, lines, hint) instead of the
+  whole 69 kB file; `femm_facts(full=True)` returns the file.
+- MCP resources `femm://skills`, `femm://skills/{topic}`, `femm://skills/{topic}/{reference}`,
+  `femm://facts/index`, `femm://facts/{section}`, `femm://templates`, `femm://templates/{name}` and
+  three prompts (`build_and_verify_device`, `audit_fem_model`, `port_femm42_script`); measured with a
+  stdio client on mcp 2.3.0 and 1.30.0.
+- `femm-mcp --profile compact` (also `python -m femm_agent --profile compact`) registers 48 core tools;
+  every other FEMM command stays reachable through `femm_call`. The default profile is unchanged (98).
+- Every tool parameter is documented (docstring or `Field(description=...)`); the experiment tool
+  descriptions are a short contract with per-parameter descriptions, the physics detail is in the
+  femm-experiments skill. Skill descriptions are at most 450 characters, with their trigger phrases
+  checked by a test.
 
 ## 0.2.1 (2026-11-09)
 

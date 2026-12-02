@@ -1,6 +1,6 @@
 ---
 name: femm-machine-design
-description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark, femm_template_list, femm_template_describe, femm_template_build) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing, parametric templates for interior-PM (flat or V magnets) and outer-rotor surface-PM machines with star-of-slots windings, a squirrel-cage induction motor, a gapped EI inductor, a shell- or core-type transformer and a plunger solenoid. Use when the user wants to design or sanity-check a surface-PM or interior-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
+description: Hand sizing of electric machines and magnetic actuators, and turning it into a FEMM 5 model with femm_estimate and the parametric templates: slots and poles, winding factor, magnet load line, Carter factor, gap flux density, back-EMF constant, dq torque; SPM, IPM, outer-rotor, induction motor, inductor, transformer and solenoid templates. Use to design or sanity-check a motor or actuator or get a parametrised FEMM model fast.
 ---
 
 # Machine design: numbers by hand, then a FEMM model

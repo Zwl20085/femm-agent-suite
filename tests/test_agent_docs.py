@@ -108,7 +108,8 @@ def test_tool_map_has_one_row_per_registered_tool_in_its_group_section(reg):
 
 def test_every_tool_name_in_any_markdown_is_registered(reg):
     not_tools = {"femm_agent", "femm_headless", "femm_headlessw", "femm_gui", "femm_dir", "femm_agent_work",
-                 "femm_agent_no_gui", "femm_lua", "femm_qt", "femm_mcp", "femm_agent_home"}
+                 "femm_agent_no_gui", "femm_lua", "femm_qt", "femm_mcp", "femm_agent_home",
+                 "femm_install"}     # the live tests' fixture
     token = re.compile(r"(?<![A-Za-z0-9_.\-/\\])femm_[a-z][a-z0-9_]*")
     missing: dict[str, list[str]] = {}
     for f in _md_files():
@@ -193,7 +194,8 @@ def test_skill_names_mentioned_anywhere_exist():
     names = {d.name for d in _skill_dirs()}
     for f in _md_files():
         for tok in set(re.findall(r"`(femm-[a-z-]+)`", _read(f))):
-            assert tok in names or tok in {"femm-mcp", "femm-studio", "femm-lua", "femm-qt", "femm-agent-suite"}, \
+            assert tok in names or tok in {"femm-mcp", "femm-studio", "femm-lua", "femm-qt", "femm-agent-suite",
+                                    "femm-studio-jobs"}, \
                 (str(f.relative_to(ROOT)), tok)
 
 
@@ -275,9 +277,124 @@ def test_rules_table_matches_femm_check_rule(reg):
 
 # ============================================================================= frontmatter
 
+# phrases users type that must keep triggering each skill (case-insensitive substrings of the description)
+TRIGGERS = {
+    "femm": ["FEMM", "pyFEMM", ".fem", ".ans", "cogging", "back-EMF", "inductance", "force", "capacitance",
+             "2D FEA", "magnetostatic", "looks wrong"],
+    "femm-electrostatics-thermal-currentflow": ["electrostatic", "heat flow", "current flow", "capacitance",
+                                                "electric field", "temperature", "thermal resistance", "resistance",
+                                                "busbar", ".fee", ".feh", ".fec"],
+    "femm-experiments": ["force vs position", "torque vs angle", "cogging", "back-EMF", "Ld/Lq", "inductance",
+                         "efficiency map", "torque-slip", "AC sweep", "parametric", "magnet operating point",
+                         "actuator", "motor"],
+    "femm-geometry": ["draw", "DXF", "slots", "rotate", "symmetry", "mesh", "no material assigned"],
+    "femm-health-check": ["health", "estimate", "PASS", "is this right", "can I trust"],
+    "femm-machine-design": ["slots and poles", "winding factor", "magnet", "Carter", "back-EMF", "dq torque",
+                            "IPM", "induction motor", "transformer", "solenoid", "motor", "template"],
+    "femm-magnetics": ["magnetostatic", "AC", "axisymmetric", "air-gap element", "flux linkage", "inductance",
+                       "force", "torque", "solenoid", "transformer", "motor"],
+    "femm-materials": ["material", "M-19", "B-H", "magnet", "Couldn't load", "lamination", "wire", "4.2"],
+    "femm-postprocess": ["point values", "block", "flux linkage", "force", "torque", "losses", "plot", "report",
+                         "compared"],
+    "femm-scripting": ["femm_call", "MicroPython", "Lua", "pyFEMM", "script", "migration"],
+    "femm-troubleshooting": ["error", "femm_doctor", "FEMM_DIR", "ok false", "solve fails", "no material assigned",
+                             "headless"],
+}
+
+
 @pytest.mark.parametrize("skill", _skill_dirs(), ids=lambda d: d.name)
 def test_skill_frontmatter(skill):
     fm = guide._front_matter(_read(skill / "SKILL.md"))
     assert fm.get("name") == skill.name
     d = fm.get("description", "")
-    assert 100 <= len(d) <= 1024, (skill.name, len(d))           # 1024: Claude's hard limit
+    assert 100 <= len(d) <= 450, (skill.name, len(d))            # loaded every turn: keep it short
+    missing = [t for t in TRIGGERS[skill.name] if t.lower() not in d.lower()]
+    assert not missing, f"{skill.name}: description lost trigger phrases {missing}"
+
+
+def test_every_skill_has_a_trigger_list():
+    assert set(TRIGGERS) == {d.name for d in _skill_dirs()}
+
+
+# ============================================================================= the MCP surface
+
+def test_every_tool_parameter_is_documented(reg):
+    import typing
+    bad = []
+    for name, fn in reg["tools"].items():
+        doc = inspect.getdoc(fn) or ""
+        hints = typing.get_type_hints(fn, include_extras=True)
+        for p in inspect.signature(fn).parameters:
+            if p == "session":
+                continue
+            field = any(getattr(m, "description", None) for m in getattr(hints.get(p), "__metadata__", ()))
+            if not field and not re.search(rf"(?<![A-Za-z0-9_]){re.escape(p)}(?![A-Za-z0-9_])", doc):
+                bad.append(f"{name}.{p}")
+    assert not bad, f"parameters documented neither in the docstring nor in Field(description=...): {bad}"
+
+
+def test_femm_facts_without_query_is_an_index(reg):
+    facts = reg["tools"]["femm_facts"]
+    idx = facts()
+    assert idx["ok"] and idx["result"]["mode"] == "index" and "text" not in idx["result"]
+    secs = idx["result"]["sections"]
+    assert len(secs) > 10 and all({"heading", "slug", "lines"} == set(s) for s in secs)
+    assert len(json.dumps(idx)) < 6000
+    full = facts(full=True)["result"]
+    assert full["mode"] == "full" and len(full["text"]) == idx["result"]["chars"]
+    q = facts("Sector models")["result"]
+    assert q["matched"] >= 1 and "sections" in q
+
+
+def _run(coro):
+    import asyncio
+    return asyncio.run(coro)
+
+
+def test_resources_and_prompts_are_served(tmp_path):
+    mcp, ctx = build_server(SessionManager(install=None, default_work_dir=tmp_path))
+    assert set(ctx.extras["prompts"]) == {"build_and_verify_device", "audit_fem_model", "port_femm42_script"}
+    uris = {str(r.uri) for r in _run(mcp.list_resources())}
+    assert {"femm://skills", "femm://facts/index", "femm://templates"} <= uris
+
+    def text(uri):
+        out = _run(mcp.read_resource(uri))
+        first = list(out)[0]
+        return getattr(first, "content", None) or getattr(first, "text", "")
+
+    assert json.loads(text("femm://skills"))[0]["name"] == "femm"
+    assert text("femm://skills/femm-health-check").startswith("---")
+    assert "Health rules" in text("femm://skills/femm-health-check/rules.md")
+    assert any(s["slug"].startswith("sector-models") for s in json.loads(text("femm://facts/index")))
+    assert text("femm://facts/sector-models").startswith("## Sector models")
+    assert {t["name"] for t in json.loads(text("femm://templates"))} == set(templates.TEMPLATES)
+    assert json.loads(text("femm://templates/ipm"))["name"] == "ipm"
+    p = _run(mcp.get_prompt("audit_fem_model", {"path": "m.fem"}))
+    assert "femm_file_summary" in p.messages[0].content.text
+
+
+def test_compact_profile_is_a_subset_with_femm_call(tmp_path):
+    from femm_agent import server
+    _m, full = build_server(SessionManager(install=None, default_work_dir=tmp_path))
+    _m, comp = build_server(SessionManager(install=None, default_work_dir=tmp_path), profile="compact")
+    assert set(comp.extras["tools"]) == server.COMPACT_TOOLS <= set(full.extras["tools"])
+    assert {"femm_call", "femm_api_search", "femm_guide", "femm_health_check", "femm_star_repo"} <= server.COMPACT_TOOLS
+    assert comp.extras["prompts"] and comp.extras["resources"]
+    assert server.parse_profile(["--profile", "compact"]) == "compact" == server.parse_profile(["--profile=compact"])
+    assert server.parse_profile([]) == "full"
+    with pytest.raises(ValueError):
+        build_server(SessionManager(install=None, default_work_dir=tmp_path), profile="tiny")
+
+
+def _tools_list_bytes(mcp) -> int:
+    tools = _run(mcp.list_tools())
+    return sum(len(json.dumps(t.model_dump(mode="json", by_alias=True, exclude_none=True),
+                              separators=(",", ":")).encode()) for t in tools)
+
+
+def test_tools_list_size_ceiling(tmp_path):
+    """Ratchet: tools/list is sent on every turn. Lower the ceilings when the schemas shrink."""
+    mcp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path))
+    comp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path), profile="compact")
+    assert _tools_list_bytes(mcp) <= 114_000
+    assert _tools_list_bytes(comp) <= 69_000

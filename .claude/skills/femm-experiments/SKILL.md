@@ -1,6 +1,6 @@
 ---
 name: femm-experiments
-description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_experiment_torque_vs_slip, femm_experiment_dq_map, femm_experiment_efficiency_map, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, PM flux-linkage maps, torque-speed envelopes and efficiency maps, AC impedance sweeps, induction motor torque-slip curves, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor, induction motor or PM motor in FEMM.
+description: Standard FEMM 5 magnetics experiments with the femm MCP tools and how to read them: force vs position, torque vs angle, cogging torque, back-EMF and THD, inductance, Ld/Lq, L(I), dq flux maps, torque-speed and efficiency maps, AC sweeps, induction motor torque-slip, parametric sweeps, magnet operating points. Use for any sweep or characterisation of an actuator, solenoid, inductor or motor in FEMM.
 ---
 
 # FEMM experiments: standard tests with built-in checks
@@ -174,6 +174,12 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   (or `loss_steps`): the doubt names the resolved harmonic orders. A `map_path` carries its model's
   signature, sector factor, circuits and poles and is refused on another model. On a 1/N sector every
   number is already full machine (iron-loss volumes x N too); `full_machine` says so.
+- **Iron-loss model.** At each of the loss_grid x loss_grid (id, iq) points one electrical period is
+  swept with `loss_steps` rotor positions (default >= 24 and >= 3 Q/p, hence `slots`); each element's
+  B harmonics give (kh f + ke f^2) |B_k|^2 per harmonic, and the sum is interpolated over id-iq.
+- **Air-gap element on an outer rotor.** With `gap_side="outer"` the experiments step the outer
+  angle (propnum 11) and report torque = -mo_gapintegral, because `mo_gapintegral` is the torque on
+  the inner side of the element (measured).
 - **Torque axis** is the electromagnetic torque (`torque_source` "dq" default, keeps P_in = P_mech + P_cu
   exactly; "fem" interpolates the FEM torque). Motoring only.
 

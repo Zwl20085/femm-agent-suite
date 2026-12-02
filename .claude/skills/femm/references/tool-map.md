@@ -139,7 +139,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_api_get` | Full catalog entry: arguments, return value, integer code tables, notes. |
 | `femm_manual_section` | Read the installed FEMM 5 manual by section number, heading or keyword. |
 | `femm_examples_list` | Example models and scripts shipped with FEMM 5, with headers. |
-| `femm_facts` | The project's verified FEMM 5 behaviour, optionally filtered by a word. Read before trusting FEMM 4.2 habits. |
+| `femm_facts` | The project's verified FEMM 5 behaviour: no args = section index, `query=` the sections that mention a word, `full=True` the whole file. Read before trusting FEMM 4.2 habits. |
 | `femm_guide` | The skills themselves, for clients that did not load them: no args = router skill + skill index; `topic=` one skill; `topic=` + `reference=` one reference file. Offline-safe. |
 
 ## Experiments and templates - magnetics, need a document (the builders need none)

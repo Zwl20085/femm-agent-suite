@@ -1,6 +1,6 @@
 ---
 name: femm-health-check
-description: Deciding whether a FEMM 5 result is physically sane through the femm MCP tools (femm_health_check, femm_check_rule, femm_estimate, femm_selftest) - what each health rule checks (mesh, solver precision, energy and coenergy identities, saturation, outer-boundary distance, torque and force action-reaction, AC power balance, flux conservation, magnet operating point), its tolerance, how to pass the right groups, how to compare against the 26 analytic estimates, and how to report PASS / FAIL / CHECK / not applicable. Use after every FEMM solve whose numbers will be reported, when a result looks suspicious, or when the user asks "is this right?" or "can I trust this FEMM result?".
+description: Deciding whether a FEMM 5 result is physically sane with femm_health_check, femm_check_rule and femm_estimate: what each health rule checks, its tolerance, the analytic estimates, how to report PASS / CHECK / FAIL. Use after every FEMM solve whose numbers will be reported, when a result looks suspicious, or when the user asks "is this right?" or "can I trust this FEMM result?".
 ---
 
 # FEMM health check: proving the answer is physics

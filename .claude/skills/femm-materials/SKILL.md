@@ -1,6 +1,6 @@
 ---
 name: femm-materials
-description: Choosing and defining materials in FEMM 5 through the femm MCP tools (femm_*) - searching the four FEMM 5 libraries (282 magnetic, 95 electrostatic, 136 thermal, 258 conduction materials), the FEMM 4.2 to FEMM 5 rename map (M-19 Steel -> M-19 14 mil, Pure Iron -> ARMCO Pure Iron, no NdFeB 32 MGOe), custom linear and nonlinear B-H materials, permanent magnets (H_c, magnetisation direction, grade conversion), lamination settings, magnet wire and litz, and the MS/m vs S/m conductivity pitfall. Use whenever a FEMM model needs a material, a material name fails with "Couldn't load ... from the materials library", or the user asks for steel, magnet, copper, insulation or thermal properties in FEMM.
+description: Choosing and defining materials in FEMM 5 with the femm MCP tools: searching the four libraries, the FEMM 4.2 to FEMM 5 rename map (M-19 Steel -> M-19 14 mil), custom linear and nonlinear B-H materials, permanent magnets, laminations, magnet wire, MS/m vs S/m. Use whenever a model needs a material, a name fails with "Couldn't load ... from the materials library", or steel, magnet, copper or thermal data is asked for.
 ---
 
 # FEMM materials: find the right name, then load it

@@ -77,6 +77,11 @@ claude mcp add femm -- femm-mcp      # MCP server "femm" for Claude Code (any MC
 
 The skills ship in the package and any client reads them with `femm_guide`; to install them as Claude
 Code skills use the plugin or the clone installer ([Install](#install)).
+The server also offers the skills, `docs/femm5-facts.md` and the template schemas as MCP resources
+(`femm://skills`, `femm://facts/index`, `femm://templates`, ...) and three prompts (build and verify
+a device, audit a `.fem` / `.ans` file, port a FEMM 4.2 script). For clients where the full tool
+list is too heavy, `femm-mcp --profile compact` registers a core subset and reaches every other FEMM
+command through `femm_call`; the default profile has all the tools.
 
 > *Build the ipm template with V magnets, compute Ld and Lq at id = -5 A, iq = 5 A, run the
 > torque-angle curve at 10 A and check the mean torque against the dq formula.*
