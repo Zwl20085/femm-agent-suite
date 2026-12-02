@@ -17,7 +17,8 @@ NOT_REPO_FILES = {
     "references/x.md": "placeholder for any skill reference file",
     "reproduce.py": "written into each Studio job folder at run time",
 }
-SEARCH = [ROOT / d for d in ("src", "tests", "scripts", "docs", "examples", ".claude")]
+# not .claude as a whole: .claude/worktrees holds whole copies of the repo
+SEARCH = [ROOT / d for d in ("src", "tests", "scripts", "docs", "examples", "data", ".claude/skills")]
 
 
 def _resolves(ref: str) -> bool:
