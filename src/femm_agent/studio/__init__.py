@@ -1,10 +1,13 @@
-"""FEMM Studio: an optional local web page for people (the agents use the MCP server).
+"""FEMM Studio: an optional local web GUI for people (the agents use the MCP server).
 
-``python -m femm_agent --studio [--port N] [--no-browser] [--work-dir DIR]`` or ``femm-studio``
-starts a standard-library HTTP server on 127.0.0.1, prints the address (with the per-launch token)
-and opens it in the browser. Pick a template, edit its parameters (validated as you type), see the
-geometry, run the solve, health check and the offered experiments with live progress, and read
-the results with their health verdicts. See docs/studio.md.
+``python -m femm_agent --studio [--port N] [--no-browser] [--backend femm5|mock] [--work-dir DIR]`` or
+``femm-studio`` starts a standard-library HTTP server on 127.0.0.1, prints the address (with the
+per-launch token) and opens it in the browser. The page walks a workflow ribbon (Model, Geometry,
+Setup, Calculation, Field, Output Data, Graphs, Report): pick a template, edit its parameters
+(validated as you type), see the geometry, run the solve, health check and the offered calculations
+with live progress, then probe the field, read the Output Data sheets and the graphs with their
+health verdicts. The solver sits behind a backend (``backends/``): ``femm5`` (default) drives FEMM 5,
+``mock`` is synthetic (no solver, made-up physics) for demos and offline tests. See docs/studio.md.
 """
 from __future__ import annotations
 
@@ -15,14 +18,20 @@ import webbrowser
 from pathlib import Path
 
 DEFAULT_PORT = 8765
+DEFAULT_BACKEND = "femm5"
 
 
 def _parser() -> argparse.ArgumentParser:
+    from .backends import REGISTRY
+
     ap = argparse.ArgumentParser(prog="femm-studio", description="FEMM Studio: local web GUI for the FEMM Agent Suite "
                                  "(binds 127.0.0.1 only).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT,
                     help=f"port on 127.0.0.1 (default {DEFAULT_PORT}; the next free one is used if it is taken; 0 = any)")
     ap.add_argument("--no-browser", action="store_true", help="print the address but do not open a browser")
+    ap.add_argument("--backend", choices=list(REGISTRY), default=DEFAULT_BACKEND,
+                    help=f"solver backend (default {DEFAULT_BACKEND}: FEMM 5; 'mock' is synthetic: no solver, "
+                         "made-up physics, for demos and tests)")
     ap.add_argument("--work-dir", default=None,
                     help="folder for job outputs (default $FEMM_AGENT_WORK/studio or ~/femm-agent-work/studio)")
     ap.add_argument("--verbose", action="store_true", help="log every HTTP request")
@@ -46,13 +55,15 @@ def main(argv: list[str] | None = None) -> int:
         server_main(rest)
         return 0
 
+    args = _parser().parse_args(argv)
+
     from .app import Studio
+    from .backends import make_backend
     from .server import make_server
 
-    args = _parser().parse_args(argv)
     work = Path(args.work_dir) if args.work_dir else Path(
         os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work")) / "studio"
-    studio = Studio(work)
+    studio = Studio(work, backend=make_backend(args.backend))
     server = None
     ports = [args.port] if args.port == 0 else list(range(args.port, args.port + 20)) + [0]
     for p in ports:
@@ -63,12 +74,13 @@ def main(argv: list[str] | None = None) -> int:
             continue
     if server is None:
         print("femm-studio: no free port on 127.0.0.1", file=sys.stderr)
+        studio.shutdown()
         return 1
-    print(f"FEMM Studio {_version()} at {server.url}")
+    print(f"FEMM Studio {_version()} ({studio.backend.label}) at {server.url}")
     print(f"  outputs: {studio.work_dir}")
-    if not studio.femm_available():
-        print("  FEMM 5 not found: the page loads and validates, preview/run show the diagnosis "
-              "(python -m femm_agent --doctor).")
+    if not studio.backend_available():
+        print(f"  {studio.backend.label} is not available: the page loads and validates, preview/run show the "
+              "diagnosis (python -m femm_agent --doctor).")
     print("  Ctrl+C to stop.", flush=True)
     launcher = None
     if not args.no_browser:

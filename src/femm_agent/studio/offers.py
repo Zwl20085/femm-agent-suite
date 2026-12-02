@@ -43,7 +43,7 @@ def cogging_min_steps(periods: float) -> int:
     return max(COGGING_MIN_STEPS, math.ceil((COGGING_MIN_STEPS - 1) * periods - 1e-9) + 1)
 
 
-# cogging_min_steps as data for the page (studio.js dynMin): min = max(floor, ceil(per x <option> - 1e-9) + plus)
+# cogging_min_steps as data for the page (static/js/offers.js dynMin): min = max(floor, ceil(per x <option> - 1e-9) + plus)
 COGGING_MIN_RULE = {"option": "periods", "per": COGGING_MIN_STEPS - 1, "plus": 1, "floor": COGGING_MIN_STEPS}
 
 

@@ -1,0 +1,28 @@
+/* Report and Animation views, and the image lightbox. */
+.report { max-width: 980px; }
+.rep-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 8px; }
+.rep-block { background: var(--panel); border: 1px solid var(--rule); border-radius: 7px; padding: 2px 12px 10px; margin-bottom: 10px; }
+.used-table tr.changed td { background: var(--accent-soft); }
+.used-table tr.changed td:first-child { color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.downloads { list-style: none; padding: 0; margin: 0; font-size: 12px; display: flex; flex-direction: column; gap: 1px; }
+.downloads .dir { color: var(--ink-3); font-size: 10.5px; }
+.downloads a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.downloads a:hover { text-decoration: underline; }
+.downloads .size { color: var(--ink-3); font-size: 10.5px; margin-left: 4px; }
+#estimates td:first-child, table.estimates td:first-child { overflow-wrap: anywhere; }
+table.estimates .num { white-space: normal; }
+
+.anim-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.anim-fig img { display: block; max-width: 100%; max-height: calc(100vh - 260px); border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+
+.lightbox { border: 1px solid var(--rule-2); border-radius: 8px; padding: 0; background: var(--panel); color: var(--ink);
+  width: min(96vw, 1400px); height: min(94vh, 1100px); max-width: 96vw; max-height: 94vh; }
+.lightbox[open] { display: flex; flex-direction: column; }
+.lightbox::backdrop { background: rgba(10, 12, 14, .6); }
+.lb-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--rule); flex: none; }
+.lb-actions { display: flex; gap: 4px; }
+.lb-actions button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.lb-body { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 10px; }
+.lb-body.fit { align-items: center; }
+.lb-body.fit img { max-width: 100%; max-height: 100%; }
+.lb-body img { background: var(--panel); }

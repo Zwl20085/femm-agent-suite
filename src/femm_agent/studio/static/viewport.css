@@ -1,0 +1,166 @@
+/* The integrated viewport: toolbar, field bar, stage layers (WebGL field, SVG geometry, screen marks, input
+   surface), colour modes, layer toggles, tooltip, context menu, probe chart, colour legend. Colour modes and layer
+   toggles are classes on svg.geo: mode-class | mode-material | mode-winding | mode-field, no-outlines, no-labels,
+   no-arrows, no-turns, no-bdry, mismatch. No transitions unless the user allows motion. */
+#c-viewport { padding-bottom: 6px; }
+.toolbar { display: flex; align-items: center; gap: 6px; flex: none; margin-bottom: 6px; flex-wrap: wrap; }
+.toolbar .geo-info { margin-left: 8px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-tools { display: inline-flex; gap: 0; margin-left: 6px; }
+.vp-tools .btn { border-radius: 0; margin-left: -1px; }
+.vp-tools .btn:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.vp-tools .btn:last-child { border-radius: 0 5px 5px 0; }
+.vp-tools .btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.vp-layers, .vp-finfo { position: relative; }
+.vp-layers > summary, .vp-finfo > summary { list-style: none; cursor: pointer; }
+.vp-layers > summary::-webkit-details-marker, .vp-finfo > summary::-webkit-details-marker { display: none; }
+.lay-panel, .fi-panel { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 250px; background: var(--panel);
+  border: 1px solid var(--rule-2); border-radius: 6px; box-shadow: 0 6px 22px rgba(0, 0, 0, .18); padding: 8px 10px; }
+.fi-panel { min-width: 420px; color: var(--ink-2); line-height: 1.55; }
+.lay-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12px; }
+.lay-row > span { flex: 1; }
+.lay-row input[type="range"] { width: 80px; }
+.lay-why { margin: 4px 0 0; max-width: 260px; }
+.vp-num, .vp-fieldbar input[type=number], .lay-row input[type=number] { width: 66px; flex: none; font: 12px var(--mono); }
+.vp-fieldbar select { width: auto; }
+.vp-fieldbar { font-size: 12px; gap: 12px; }
+.vp-fieldbar .chk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vp-fieldbar .man { display: inline-flex; align-items: center; gap: 3px; }
+
+.stage { position: relative; flex: 1; min-height: 240px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.stage > .vp-gl, .stage > .geo, .stage > .vp-marks, .stage > .vp-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage > .vp-gl[hidden] { display: none; }
+.geo, .vp-marks { pointer-events: none; }
+.vp-hit { cursor: grab; touch-action: none; outline: none; }
+.vp-hit:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.vp-hit.dragging { cursor: grabbing; }
+.overlay {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; z-index: 5;
+  background: color-mix(in srgb, var(--panel) 72%, transparent); color: var(--ink-2); padding: 20px;
+}
+.overlay .box { max-width: 520px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; text-align: left; }
+.vp-note { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: min(680px, 90%); z-index: 4; pointer-events: none;
+  background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--rule-2); border-radius: 5px; padding: 4px 10px; color: var(--ink-2); text-align: center; }
+
+.face { stroke: var(--face-line); stroke-width: .6; vector-effect: non-scaling-stroke; stroke-linejoin: round; fill: none; }
+.face.hover { stroke: var(--ink); stroke-width: 1.4; }
+.face.selected { stroke: var(--accent); stroke-width: 2.4; }
+.face.hid { display: none; }
+.c-unassigned { stroke-dasharray: 3 2; }
+.c-none { stroke-opacity: .5; }
+
+/* class mode */
+.mode-class .c-steel { fill: var(--m-steel); }
+.mode-class .c-magnet { fill: var(--m-magnet); }
+.mode-class .c-magnet.mag-out { fill: var(--m-magnet-out); }
+.mode-class .c-magnet.mag-in { fill: var(--m-magnet-in); }
+.mode-class .c-air { fill: var(--m-air); }
+.mode-class .c-nomesh { fill: var(--m-nomesh); }
+.mode-class .c-copper { fill: var(--m-copper); }
+.mode-class .c-copper.ph-0, .mode-winding .c-copper.ph-0 { fill: var(--ph-0); }
+.mode-class .c-copper.ph-1, .mode-winding .c-copper.ph-1 { fill: var(--ph-1); }
+.mode-class .c-copper.ph-2, .mode-winding .c-copper.ph-2 { fill: var(--ph-2); }
+.mode-class .c-copper.ph-3, .mode-winding .c-copper.ph-3 { fill: var(--ph-3); }
+.mode-class .c-copper.ph-4, .mode-winding .c-copper.ph-4 { fill: var(--ph-4); }
+.mode-class .neg, .mode-winding .neg { fill-opacity: .55; }
+/* material mode: one colour per material of the model */
+.mode-material .mat-0 { fill: var(--mat-0); } .mode-material .mat-1 { fill: var(--mat-1); }
+.mode-material .mat-2 { fill: var(--mat-2); } .mode-material .mat-3 { fill: var(--mat-3); }
+.mode-material .mat-4 { fill: var(--mat-4); } .mode-material .mat-5 { fill: var(--mat-5); }
+.mode-material .mat-6 { fill: var(--mat-6); } .mode-material .mat-7 { fill: var(--mat-7); }
+/* winding mode: conductors by phase, everything else greyed */
+.mode-winding .face { fill: var(--m-muted); }
+.mode-winding .c-air, .mode-winding .c-nomesh { fill: var(--panel); }
+.mode-winding .c-copper:not([class*="ph-"]) { fill: var(--m-copper); }
+.mode-winding .arrow { opacity: .25; }
+/* field mode: outlines over the WebGL field (the field draws the regions), stronger lines to read over colour */
+.mode-field .face { fill: none; stroke: color-mix(in srgb, var(--ink) 70%, transparent); stroke-width: .7; }
+.mode-field .face.selected { stroke: var(--accent); stroke-width: 2.4; }
+.mode-field .face.hover { stroke: var(--ink); stroke-width: 1.6; }
+.mismatch .l-faces, .mismatch .l-labels, .mismatch .l-arrows, .mismatch .l-turns { display: none; }
+/* layer toggles */
+.no-outlines .face:not(.selected):not(.hover) { stroke: none; }
+.no-labels .l-labels, .no-arrows .l-arrows, .no-turns .l-turns, .no-bdry .l-bdry { display: none; }
+
+.bdry { fill: none; stroke: var(--bdry); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.arrow { stroke: var(--arrow); stroke-width: 1.4; vector-effect: non-scaling-stroke; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mode-field.gl-on .arrow { stroke: #fff; stroke-width: 1.6; }
+.turns { fill: none; stroke: var(--arrow); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.turns-dot { fill: var(--arrow); }
+.mode-field.gl-on .turns { stroke: #fff; } .mode-field.gl-on .turns-dot { fill: #fff; }
+.lab { fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: .25em; text-anchor: middle; font-family: var(--sans); }
+.axisline { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; fill: none; }
+.scene.dim .face:not(.hl) { fill-opacity: .25; stroke-opacity: .35; }
+.scene.dim .face.hl { stroke: var(--accent); stroke-width: 1.6; }
+.scene.dim .bdry:not(.hl) { stroke-opacity: .3; }
+.scene.dim .bdry.hl { stroke-width: 3; }
+
+/* screen-space marks */
+.mk-probe { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
+.mk-pnum { font: 600 10px var(--sans); fill: var(--accent); }
+.mk-end { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.mk-measure, .mk-line { stroke: var(--ink); stroke-width: 1.6; }
+.mk-line { stroke: var(--accent); stroke-width: 2; }
+.mk-pending { stroke-dasharray: 5 4; }
+.mk-arc { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 7 4; }
+.mk-text { font: 11px var(--mono); fill: var(--ink); }
+.mk-plate { fill: color-mix(in srgb, var(--panel) 90%, transparent); stroke: var(--rule-2); stroke-width: 1; }
+.mk-big { font-size: 11.5px; }
+.mk-box { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+
+.vp-tip { position: absolute; z-index: 8; pointer-events: none; font-size: 11px; line-height: 1.45; color: var(--ink); max-width: 360px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--rule-2); border-radius: 5px; padding: 4px 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .14); white-space: nowrap; }
+.vp-tip > div:first-child { color: var(--ink-2); }
+
+.ctx-menu { position: absolute; z-index: 20; min-width: 220px; max-width: 320px; background: var(--panel); border: 1px solid var(--rule-2);
+  border-radius: 6px; box-shadow: 0 8px 26px rgba(0, 0, 0, .22); padding: 4px 0; display: flex; flex-direction: column; }
+.ctx-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0; padding: 4px 12px;
+  font: 12.5px var(--sans); color: var(--ink); cursor: pointer; }
+.ctx-item:focus, .ctx-item:hover:not([aria-disabled]) { background: var(--accent-soft); outline: none; }
+.ctx-item[aria-disabled] { color: var(--ink-3); cursor: default; }
+.ctx-why { font-size: 10.5px; color: var(--ink-3); }
+
+.probe-dock { position: absolute; z-index: 6; right: 8px; bottom: 8px; width: min(460px, calc(100% - 16px)); background: var(--panel);
+  border: 1px solid var(--rule-2); border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .16); padding: 6px 8px; }
+.pc-head { display: flex; align-items: center; gap: 8px; }
+.pc-head .grow { flex: 1; }
+.pc-keys { display: inline-flex; gap: 8px; }
+.pc-keys .key::before { content: ""; display: inline-block; width: 12px; height: 2px; margin-right: 4px; vertical-align: middle; background: currentColor; }
+.pc-chart { width: 100%; height: 170px; display: block; }
+.pc-chart .pc-grid { stroke: var(--chart-grid); stroke-width: 1; }
+.pc-chart .zero { stroke: var(--ink-3); stroke-width: 1; }
+.pc-chart .pc-tick, .pc-chart .pc-alabel { font: 9.5px var(--mono); fill: var(--ink-2); }
+.pc-chart .curve { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.pc-s0 { color: var(--chart-line); stroke: var(--chart-line); } .pc-s1 { color: var(--chart-line-2); stroke: var(--chart-line-2); }
+.pc-s2 { color: var(--ph-1); stroke: var(--ph-1); }
+.pc-note { margin: 2px 0 0; }
+
+.geo-scale { position: absolute; left: 8px; bottom: 6px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; z-index: 3;
+  font: 10.5px var(--mono); color: var(--ink-2); background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 3px 5px; border-radius: 3px; }
+.geo-scale .sbar { display: block; height: 6px; border: 1.5px solid var(--ink-2); border-top: 0; }
+.geo-axis { position: absolute; top: 6px; transform: translateX(6px); font: 10.5px var(--sans); color: var(--ink-2); pointer-events: none;
+  background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 0 4px; border-radius: 3px; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 2px 0; font-size: 11.5px; color: var(--ink-2); flex: none; }
+
+/* colour legend of the field */
+.vp-clegend { display: flex; align-items: center; gap: 12px; padding: 6px 2px 0; flex: none; flex-wrap: wrap; }
+.cscale { position: relative; width: 260px; padding-bottom: 14px; }
+.cbar { display: block; width: 100%; height: 12px; border: 1px solid var(--rule-2); border-radius: 2px; image-rendering: auto; }
+.cticks { position: absolute; left: 0; right: 0; top: 14px; height: 12px; }
+.cticks > span { position: absolute; transform: translateX(-50%); font: 10px var(--mono); color: var(--ink-2); white-space: nowrap; }
+.cticks > span::before { content: ""; position: absolute; left: 50%; top: -3px; height: 3px; border-left: 1px solid var(--ink-2); }
+.cnote { flex: 1; min-width: 200px; }
+
+@media (max-width: 900px) {
+  .fi-panel { min-width: 0; width: 86vw; }
+  .vp-tip { white-space: normal; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ctx-item, .vp-tools .btn { transition: background-color .12s ease; }
+}
+
+/* inspector Selection card: the pinned probes (the card is filled by panels/inspector.js from the viewport's store keys) */
+.probe-list { list-style: none; margin: 0; padding: 0; }
+.probe-list > li { border-top: 1px solid var(--rule); padding: 4px 0; }
+.probe-list .pl-head { display: flex; align-items: center; gap: 6px; }
+.probe-list .pl-head .mono { flex: 1; color: var(--ink-2); overflow-wrap: anywhere; }

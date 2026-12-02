@@ -94,7 +94,10 @@ raise `ToolInputError`. The envelope reports all of them as input errors:
 | `ArgumentError` | `femm_agent.ipc` | A value that cannot be sent to FEMM as inert data (the tool envelope reports an input error). |
 | `PerformanceInputError` | `femm_agent.performance` | Bad input to the performance calculation; |
 | `PreflightError` | `femm_agent.preflight` | Requested group/circuit absent; |
+| `BackendInputError` | `femm_agent.studio.backends.base` | Bad input from the page (a parameter, an option, an unknown template): shown with its hint. |
+| `MachineError` | `femm_agent.studio.backends.mock_model` | Mock backend parameters that cannot make a machine (the synthetic model of `--backend mock`). |
 | `OptionError` | `femm_agent.studio.offers` | Bad experiment option from the page (shown next to the option). |
+| `SchemaError` | `femm_agent.studio.protocol.schema` | A protocol object that breaks the schema. |
 | `TemplateInputError` | `femm_agent.templates` | Bad template name or parameters; |
 | `GeometryError` | `femm_agent.templates_pm` | Parameters that cannot be drawn (overlaps, negative widths); |
 | `ToolInputError` | `femm_agent.tools._common` | Bad input or wrong state detected by a tool before FEMM is called; |

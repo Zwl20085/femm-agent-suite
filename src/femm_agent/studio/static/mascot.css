@@ -1,0 +1,76 @@
+/* Pip, the dock mascot (art: js/shell/mascot.js). Pure CSS animation, one class per pose:
+   idle blinks, nap sleeps with a "z", queued taps a foot, working scurries, sweeping hop-steps,
+   done hops with sparkles, failed droops with a tear, cancelled is dizzy. prefers-reduced-motion: static poses. */
+.pip {
+  --pos: 0; position: absolute; bottom: 8px; width: 44px; height: 36px;
+  left: calc(var(--pos) * (100% - 36px) - 4px); transition: left .4s ease; pointer-events: none;
+}
+.pip-art { width: 100%; height: 100%; overflow: visible; display: block; }
+.pip-o { fill: #5b3418; } .pip-f { fill: #eba64c; } .pip-l { fill: #fde6bf; } .pip-p { fill: #f3a3a8; }
+.pip-e { fill: #24140a; } .pip-w { fill: #ffffff; } .pip-n { fill: #d9606c; } .pip-k { fill: #e0877a; }
+:root[data-theme="dark"] .pip-o { fill: #2a170a; }
+.pip-z { font: 700 5px var(--mono); fill: var(--accent); opacity: 0; }
+.pip-stars text { font: 700 5px var(--mono); fill: var(--check); }
+.pip-stars, .pip-spark, .pip-tear, .pip-eyes-shut, .pip-eyes-x, .pip-legs-b { opacity: 0; }
+.pip-figure, .pip-body, .pip-legs, .pip-stars, .pip-spark { transform-box: fill-box; transform-origin: 50% 100%; }
+.pip-stars { transform-origin: 50% 50%; }
+
+/* idle: breathe, blink now and then */
+.pose-idle .pip-body { animation: pip-breathe 3.2s ease-in-out infinite; }
+.pose-idle .pip-eyes-shut { animation: pip-blink 4.6s steps(1) infinite; }
+@keyframes pip-breathe { 50% { transform: scaleY(1.03); } }
+@keyframes pip-blink { 0%, 93% { opacity: 0; } 94%, 98% { opacity: 1; } }
+
+/* nap: eyes shut, slow breath, a "z" drifting up */
+.pose-nap .pip-eyes-shut { opacity: 1; }
+.pose-nap .pip-body { animation: pip-breathe 4.5s ease-in-out infinite; }
+.pose-nap .pip-z { animation: pip-z 2.6s ease-out infinite; }
+@keyframes pip-z { 0% { opacity: 0; transform: translate(0, 2px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(3px, -5px); } }
+
+/* queued: waits and taps a foot */
+.pose-queued .pip-legs-a { animation: pip-tap .6s steps(2) infinite; }
+.pose-queued .pip-eyes-shut { animation: pip-blink 3s steps(1) infinite; }
+@keyframes pip-tap { 50% { transform: translate(0.6px, -1px); } }
+
+/* working (build / solve / health / field): quick scurry, legs alternating */
+.pose-working .pip-legs-a { animation: pip-leg-a .26s steps(1) infinite; }
+.pose-working .pip-legs-b { animation: pip-leg-b .26s steps(1) infinite; }
+.pose-working .pip-figure { animation: pip-bob .26s steps(2) infinite; }
+@keyframes pip-leg-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes pip-leg-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes pip-bob { 50% { transform: translateY(-0.6px); } }
+
+/* sweeping (a calculation stepping through its points): hop-steps */
+.pose-sweeping .pip-legs-a { animation: pip-leg-a .7s steps(1) infinite; }
+.pose-sweeping .pip-legs-b { animation: pip-leg-b .7s steps(1) infinite; }
+.pose-sweeping .pip-figure { animation: pip-hop .7s ease-in-out infinite; }
+@keyframes pip-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-2.2px) rotate(-4deg); } 70% { transform: translateY(0) scaleY(.94); } }
+
+/* done: happy hops and sparkles */
+.pose-done .pip-figure { animation: pip-joy .9s ease-in-out infinite; }
+.pose-done .pip-spark { animation: pip-twinkle 1.2s ease-in-out infinite; }
+.pose-done .pip-spark.s2 { animation-delay: .4s; }
+.pose-done .pip-spark.s3 { animation-delay: .8s; }
+@keyframes pip-joy { 0%, 100% { transform: translateY(0) scaleY(1); } 15% { transform: translateY(0) scaleY(.9); } 45% { transform: translateY(-4px) scaleY(1.05); } }
+@keyframes pip-twinkle { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(1); } }
+
+/* failed: droops, one tear */
+.pose-failed .pip-figure { transform: translateY(1px) scaleY(.9); filter: saturate(.55); }
+.pose-failed .pip-eyes-shut { opacity: 1; }
+.pose-failed .pip-tear { animation: pip-tear 1.8s ease-in infinite; }
+@keyframes pip-tear { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(4px); } }
+
+/* cancelled: dizzy, x eyes, stars circling */
+.pose-cancelled .pip-eyes-x { opacity: 1; }
+.pose-cancelled .pip-figure { animation: pip-wobble 1s ease-in-out infinite; }
+.pose-cancelled .pip-stars { opacity: 1; animation: pip-spin 1.6s linear infinite; }
+@keyframes pip-wobble { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+@keyframes pip-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pip { transition: none; }
+  .pip * { animation: none !important; }
+  .pose-nap .pip-z, .pose-done .pip-spark, .pose-failed .pip-tear { opacity: 1; }
+  .pose-working .pip-legs-b, .pose-sweeping .pip-legs-b { opacity: 1; }
+  .pose-working .pip-legs-a, .pose-sweeping .pip-legs-a { opacity: 0; }
+}
