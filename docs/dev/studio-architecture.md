@@ -6,7 +6,7 @@ For an agent that is about to change `src/femm_agent/studio/`. User-facing descr
 
 | File | Role |
 |---|---|
-| `__init__.py` | CLI (`femm-studio`, `python -m femm_agent --studio`), port selection, `Launcher`, `open_browser`. `--mcp` runs the MCP server only; it takes the `femm-mcp` options (`--profile full|compact`) and refuses the Studio ones. |
+| `__init__.py` | CLI (`femm-studio`, `python -m femm_agent --studio`), port selection, `Launcher`, `open_browser`. `--mcp` runs the MCP server only; it takes the `femm-mcp` options (`--profile full` or `--profile compact`) and refuses the Studio ones. |
 | `server.py` | `StudioHTTPServer` and `Handler`: security checks, routing, static files, job files, SSE. |
 | `app.py` | `Studio`: `validate`, cached `preview`, job queue, the job pipeline `_run`, `compare` / `compare_jobs` (job vs job), dark image twins (`_dark_twins`), `public_meta`, `_jsonable`. |
 | `offers.py` | Pure. Which experiments a model gets, option checks, `call_spec`, snippet, headline numbers, estimate rows. |
