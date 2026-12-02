@@ -158,26 +158,6 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
   tolerance 25 %).
 - A job reopened from the queue draws its curve from the chart spec stored with the job, not from
   the template currently in the form.
-- Layout: draggable / keyboard splitters and hide buttons for the side panes (widths remembered per
-  browser); below 900 px the panes stack with the views pinned on top while editing. Parameter
-  groups collapse (mesh, domain, solver collapsed by default) and count changed / invalid fields;
-  compact rows keep the parameter key; Ctrl+Enter runs.
-- Geometry view: scale bar, r = 0 axis and r / z naming for axisymmetric models, cursor
-  coordinates (x, y and r, theta), hover readout cleared on leave, a stated refit rule, parameter
-  group hover highlighting the regions it shapes, magnets tinted by polarity (magnetisation against
-  the radius). The preview graph splits edges at T-junctions as FEMM's mesher does.
-- Run view: one live chart per experiment with a switcher; the flux-linkage and efficiency maps
-  show the (i_d, i_q) grid filling in, coloured by torque; a job without a sweep opens the field
-  map when it finishes; a notice when the form no longer matches the job on display.
-- Results: compare with a previous job (`GET /api/jobs/<b>/compare/<a>`, read-only, token and
-  job-id checks, no path input): parameters that differ, headline deltas each with the weaker
-  verdict of its two numbers, `reporting.compare_results` per common experiment with both curves,
-  both jobs' doubts. Click a plot, field map or animation to open it larger.
-- Dark theme: the field map and plots are shown dark (every job PNG gets a `name.dark.png` twin
-  from `plotting.py`'s new `theme="dark"`; downloads and reports stay light); one dark token block
-  in `studio.css`, the theme set before first paint by `theme.js`. The plot palette follows the
-  Studio tokens (chart blue, flux / copper orange) and `plot_field` draws outlines as one
-  LineCollection.
 
 Security
 
@@ -235,7 +215,36 @@ Fixes
 - Checked, not a bug: the ipm air-gap annulus has its `<No Mesh>` label (FEMM stores it as a
   `[NumHoles]` row, which block-label listings do not show); without it the solve fails.
 
-Reliability and speed (measured on FEMM 5 build 06Oct2026; `docs/femm5-facts.md`, "Core reliability")
+Build and tests
+
+- Published on PyPI as `femm-studio` (`pip install femm-studio`); only the distribution name
+  changed: the import package stays `femm_agent`, the MCP server `femm`, the console scripts
+  `femm-mcp` and `femm-studio`. PyPI metadata (licence expression, classifiers, project URLs), the
+  long description is README.md with absolute GitHub links (hatch-fancy-pypi-readme, build-time
+  only), the sdist leaves out the video and GIFs, `--version` / `--doctor` name `femm-studio`.
+  `.github/workflows/release.yml` publishes with Trusted Publishing on a GitHub release (tag must
+  equal the version; TestPyPI by manual run); owner steps in `docs/releasing.md`.
+  `femm-studio --mcp` runs the MCP stdio server only (as `femm-mcp`), so `uvx femm-studio --mcp`
+  works; `server.json` describes it for the MCP registry (not yet published there).
+- numpy is a core dependency (the experiments import it unconditionally); the `plots` / `dev`
+  extras keep matplotlib; the `dev` extra adds pypdf (the manual-section tool and its live test).
+- Offline: `test_winding.py`, `test_templates.py`, `test_templates2.py`, `test_gap_side.py`,
+  `test_progress.py`, `test_animation.py`, `test_studio.py`. Live: `test_live_templates.py`,
+  `test_live_templates2.py`, `test_live_spm_outer_age.py`, `test_live_studio.py` (a preview of every
+  template, one job per machine and per new template through the HTTP API).
+- Docs: README rewritten as a guide for engineers (three ways to use it, a gallery of the ten
+  templates, how the suite talks to FEMM, the verdict system, limits); `scripts/make_gallery.py`
+  builds `docs/images/gallery/` live (annotated geometry, |B| maps, rotation GIFs, curves,
+  `headlines.json`); `scripts/gen_template_docs.py` writes one page per template in `docs/templates/`
+  from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
+  `examples/templates/run_*.py` for the six new templates.
+
+Reliability, agent documentation and Studio UX (three review packages, integrated and tested together)
+
+Measured on FEMM 5 build 06Oct2026; transport and engine facts in `docs/femm5-facts.md` ("Core
+reliability"). No existing tolerance or computed result changed; the speed-ups are bit-identical.
+
+Reliability and speed
 
 - One request/reply exchange at a time per engine link (`FemmLink.lock`, re-entrant), and the
   session table is locked: parallel tool calls on one session no longer corrupt the wire framing
@@ -271,30 +280,12 @@ Reliability and speed (measured on FEMM 5 build 06Oct2026; `docs/femm5-facts.md`
   journal cap dropped commands (`FemmLink.journal_dropped`).
 - End to end, identical numbers: an ipm Studio job (cogging + 24-frame animation) 64.5 s -> 48.8 s;
   `run_efficiency_map.py --quick` unchanged (176 s vs 183 s, solve-bound).
-
-Build and tests
-
-- Published on PyPI as `femm-studio` (`pip install femm-studio`); only the distribution name
-  changed: the import package stays `femm_agent`, the MCP server `femm`, the console scripts
-  `femm-mcp` and `femm-studio`. PyPI metadata (licence expression, classifiers, project URLs), the
-  long description is README.md with absolute GitHub links (hatch-fancy-pypi-readme, build-time
-  only), the sdist leaves out the video and GIFs, `--version` / `--doctor` name `femm-studio`.
-  `.github/workflows/release.yml` publishes with Trusted Publishing on a GitHub release (tag must
-  equal the version; TestPyPI by manual run); owner steps in `docs/releasing.md`.
-  `femm-studio --mcp` runs the MCP stdio server only (as `femm-mcp`), so `uvx femm-studio --mcp`
-  works; `server.json` describes it for the MCP registry (not yet published there).
-- numpy is a core dependency (the experiments import it unconditionally); the `plots` / `dev`
-  extras keep matplotlib; the `dev` extra adds pypdf (the manual-section tool and its live test).
-- Offline: `test_winding.py`, `test_templates.py`, `test_templates2.py`, `test_gap_side.py`,
-  `test_progress.py`, `test_animation.py`, `test_studio.py`. Live: `test_live_templates.py`,
-  `test_live_templates2.py`, `test_live_spm_outer_age.py`, `test_live_studio.py` (a preview of every
-  template, one job per machine and per new template through the HTTP API).
-- Docs: README rewritten as a guide for engineers (three ways to use it, a gallery of the ten
-  templates, how the suite talks to FEMM, the verdict system, limits); `scripts/make_gallery.py`
-  builds `docs/images/gallery/` live (annotated geometry, |B| maps, rotation GIFs, curves,
-  `headlines.json`); `scripts/gen_template_docs.py` writes one page per template in `docs/templates/`
-  from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
-  `examples/templates/run_*.py` for the six new templates.
+- Tool calls on one session are serialised: `run_tool` holds a per-session re-entrant lock
+  (`SessionManager.call_lock`) for the whole call, so two parallel calls on one session run one after
+  the other at command level (one cannot move geometry while another solves); calls on different
+  sessions still run concurrently, a tool calling a tool on the same session re-enters, the order is
+  always session lock -> link lock, and `femm_session_close` does not take it (closing interrupts a
+  call in flight). `tests/test_session_call_lock.py`.
 
 Agent documentation
 
@@ -348,6 +339,43 @@ Agent documentation
   contract. Full profile 108,531 -> 96,396 bytes, compact 58,501 (stdio, mcp 2.3.0); a test caps both.
 - The "no magnetics document" hint also names `femm_template_build`. `tests/test_security.py` finds
   the material data through the package, so the CI sdist job installs normally (not editable).
+- `AGENTS.md` module map, `docs/dev/adding-tools-and-checks.md` (session and link locks, the bulk
+  fast path, no `mo_close` between sweep steps and why) and `docs/dev/studio-architecture.md` (compare
+  endpoint, dark image twins, `theme.js`, pane and storage state, `final_solve(False)`, OS-picked
+  ports) describe the combined code.
+
+FEMM Studio: layout, comparison, dark images
+
+- Layout: draggable / keyboard splitters and hide buttons for the side panes (widths remembered per
+  browser); below 900 px the panes stack with the views pinned on top while editing. Parameter
+  groups collapse (mesh, domain, solver collapsed by default) and count changed / invalid fields;
+  compact rows keep the parameter key; Ctrl+Enter runs.
+- Geometry view: scale bar, r = 0 axis and r / z naming for axisymmetric models, cursor
+  coordinates (x, y and r, theta), hover readout cleared on leave, a stated refit rule, parameter
+  group hover highlighting the regions it shapes, magnets tinted by polarity (magnetisation against
+  the radius). The preview graph splits edges at T-junctions as FEMM's mesher does.
+- Run view: one live chart per experiment with a switcher; the flux-linkage and efficiency maps
+  show the (i_d, i_q) grid filling in, coloured by torque; a job without a sweep opens the field
+  map when it finishes; a notice when the form no longer matches the job on display.
+- Results: compare with a previous job (`GET /api/jobs/<b>/compare/<a>`, read-only, token and
+  job-id checks, no path input): parameters that differ, headline deltas each with the weaker
+  verdict of its two numbers, `reporting.compare_results` per common experiment with both curves,
+  both jobs' doubts. Click a plot, field map or animation to open it larger.
+- Dark theme: the field map and plots are shown dark (every job PNG gets a `name.dark.png` twin
+  from `plotting.py`'s new `theme="dark"`; downloads and reports stay light); one dark token block
+  in `studio.css`, the theme set before first paint by `theme.js`. The plot palette follows the
+  Studio tokens (chart blue, flux / copper orange) and `plot_field` draws outlines as one
+  LineCollection.
+- The rotation animation has a dark twin too: `animation.render_animation(theme=)` takes its colours
+  from `plotting.PALETTES` (the light GIF now uses the same surface, inks and flux / copper orange as
+  the other figures), and inside `plotting.dark_companions()` `animate_rotation` also writes
+  `animation.dark.gif` from the same frames, |B| scale and levels. Measured on an ipm job (cogging + 24
+  frames): the dark render takes 2.9 s, the job 51.5 s instead of 48.7 s (+5.7 %). An image without a
+  dark twin is framed light in the dark theme.
+- A builder's `GeometryError` (or any `tool_input` error raised while drawing) in a preview is a 400
+  input error with its message and hint, like a `TemplateInputError`, and keeps the preview engine;
+  it was a 500 "preview build failed". `docs/studio.md` now says what the code does: estimates are
+  graded only against a tolerance the template states, otherwise shown as INFO.
 
 ## 0.2.1 (2026-11-09)
 

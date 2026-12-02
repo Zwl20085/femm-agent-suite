@@ -54,15 +54,20 @@ FEMM 5 is found via `FEMM_DIR` (bin folder) or the default install locations
 
 ```
 MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP; Python >= 3.10)
-                        |-- sessions.py   named FEMM instances (port, pid, physics, open doc, cwd)
+                        |-- sessions.py   named FEMM instances (port, pid, physics, open doc, cwd);
+                        |     |           call_lock(name): per-session RLock run_tool holds for a whole call
                         |     `-- ipc.py  FemmLink: TCP newline protocol, launch/connect, timeouts, journal
+                        |                 (journal_dropped); FemmLink.lock serialises each exchange; raw_text /
+                        |                 call_text (unparsed reply), parse_real_array (bulk fast path);
+                        |                 launch(port=0|None): OS-picked port, one retry; engines in a Windows
+                        |                 kill-on-close job object + atexit
                         |-- catalog.py    loads data/commands.json (every FEMM command, args, docs)
                         |-- materials.py  loads data/materials/*.json + the installed .dat libraries
                         |-- tools/*.py    tool groups, each `register(mcp, ctx)`:
                         |      session, document, geometry, properties, materials, mesh_solve,
                         |      postproc, scripting, docs, experiments, health, report;
-                        |      tools/_common.py: ToolContext, envelope, run_tool, ToolInputError,
-                        |      MESSAGE_HINTS, hint_for
+                        |      tools/_common.py: ToolContext, envelope, run_tool (session call lock),
+                        |      ToolInputError, MESSAGE_HINTS, hint_for
                         |-- experiments.py  standard tests (cogging, torque-angle, back-EMF, force-vs-position)
                         |     |-- experiments_sweeps.py  inductance / L(I), AC sweep, parametric
                         |     |-- experiments_induction.py  torque vs slip (rotor-frame cage model; imports
@@ -71,9 +76,11 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |     |                          (FEMM-driving flux map, iron-loss waveforms, map file +
                         |     |                          identity) and performance.py (pure: spline, MTPA / FW /
                         |     |                          MTPV, envelope, losses). Efficiency is always an estimate
-                        |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers,
-                        |     |                          progress(callback): contextvar hook, one event per step;
-                        |     |                          imported by both modules above, imports neither
+                        |     |-- experiments_core.py    Ops (solve without mo_close per step, real_array /
+                        |     |                          complex_array / bulk fast path), Run, ExperimentInputError,
+                        |     |                          value/current helpers, progress(callback): contextvar hook,
+                        |     |                          one event per step; final_solve(False): skip the closing
+                        |     |                          re-solve; imported by both modules above, imports neither
                         |     `-- preflight.py   groups (labels for WST groups) / circuits with coil labels exist,
                         |                        rotational-sector detection (before any solve)
                         |-- benchmarks.py / benchmarks_sector.py  validated models (ccore, coilgun, spm, round_wire;
@@ -87,10 +94,13 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   transformer (shell/core), axisymmetric plunger solenoid
                         |-- health.py      pure physics invariants / sanity rules (unit tested)
                         |-- diagnostics.py live health check on the loaded solution (RULE_NAMES, not_applicable)
-                        |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries
-                        |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib)
+                        |-- femfile.py     parse .fem/.fee/.feh/.fec text files to JSON summaries; cached
+                        |                   read-only solution arrays, read_solution_nodes (node table only)
+                        |-- plotting.py / reporting.py  post-processing (pure, optional matplotlib); plotting:
+                        |                   theme="light"|"dark" (PALETTES), dark_companions() writes name.dark.png
                         |-- animation.py   rotor-rotation frames (one static solve per angle, model restored) +
-                        |                   GIF render with fixed |B| scale and flux-line levels
+                        |                   GIF render with fixed |B| scale and flux-line levels, theme= from
+                        |                   plotting.PALETTES; animation.dark.gif inside dark_companions()
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)
                         |-- config.py      FEMM install detection (FEMM_DIR, default locations), PHYSICS
@@ -102,9 +112,11 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
 browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib only, imports no mcp; docs/studio.md)
                         |-- __init__.py  CLI (femm-studio, --mcp), port selection, browser launch
                         |-- server.py    ThreadingHTTPServer: Host / Origin / token checks, JSON API, SSE,
-                        |                 files confined to the job folder, static/ (vanilla HTML/CSS/JS)
+                        |                 GET /api/jobs/<b>/compare/<a>, files confined to the job folder,
+                        |                 static/ (vanilla HTML/CSS/JS; theme.js before first paint)
                         |-- app.py       Studio: validate, cached preview (one preview engine), job queue
-                        |                 (one engine per job, one job at a time, cancel kills the engine)
+                        |                 (one engine per job, one job at a time, cancel kills the engine,
+                        |                 final_solve(False)), dark image twins, compare_jobs (job vs job)
                         |-- offers.py    experiments offered from builder metadata keys (rotate_groups, slip_test,
                         |                 motion, inductance_test, air_gap_rotor_side; never template names),
                         |                 option checks, call spec shared by the run and the snippet, headlines
@@ -140,8 +152,10 @@ Besides the tools the `docs` group registers MCP resources (`femm://skills`, `fe
    Hints are part of the UX: write them as the next action the agent should take.
 2. **Session access only inside the envelope:** tool bodies use
    `run_tool(ctx, session, fn, need=None|"document"|"solution")`, which opens the session lazily
-   *inside* the envelope (so "FEMM not installed" is an `ok: false` reply) and checks document /
-   solution state; offline tools use `envelope(fn)`. Bad input raises `ToolInputError(message, hint)`.
+   *inside* the envelope (so "FEMM not installed" is an `ok: false` reply), checks document /
+   solution state and holds the session's call lock for the whole call (calls on one session run one
+   after the other; lock order session -> link, never the reverse); offline tools use `envelope(fn)`.
+   Bad input raises `ToolInputError(message, hint)`.
 3. **Input errors from pure modules** are `ValueError` subclasses with `tool_input = True` and a
    `hint` (`ExperimentInputError`, `PreflightError`, `EstimateInputError`, `TemplateInputError`, ...);
    the envelope reports them without a traceback. A `ToolInputError` without a hint, unrecognised

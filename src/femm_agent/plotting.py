@@ -73,6 +73,11 @@ def dark_companions(on: bool = True) -> Iterator[None]:
         _COMPANION.reset(tok)
 
 
+def companions_active() -> bool:
+    """True inside ``with dark_companions():`` (for renderers outside this module, e.g. the animation GIF)."""
+    return _COMPANION.get()
+
+
 def _themed(fn: Callable[..., str | None]) -> Callable[..., str | None]:
     @functools.wraps(fn)
     def wrapper(path, *args, theme: str = "light", **kw):

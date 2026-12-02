@@ -246,7 +246,8 @@ class Studio:
                  femm_available: Callable[[], bool] | None = None, solve_timeout: float = SOLVE_TIMEOUT,
                  dark_images: bool = True):
         self.work_dir = Path(work_dir).resolve()
-        # every job PNG also gets a dark twin (plotting.dark_companions) that the page shows in its dark theme;
+        # every job PNG (and the animation GIF) also gets a dark twin (plotting.dark_companions) that the page
+        # shows in its dark theme;
         # the files listed for download stay light
         self.dark_images = dark_images
         self.jobs_dir = self.work_dir / "jobs"
@@ -329,9 +330,11 @@ class Studio:
                     meta = templates.build(self.preview_link, template, path.as_posix(), **full)
                     model = femfile.parse_file(path)
                     break
-                except templates.TemplateInputError as e:
-                    raise StudioError(str(e), e.hint) from None
                 except Exception as e:
+                    if getattr(e, "tool_input", False):
+                        # parameters that cannot be built: TemplateInputError, or a builder's GeometryError /
+                        # SectorError found while drawing. An input error (400) with its hint; the engine is fine
+                        raise StudioError(str(e), getattr(e, "hint", None)) from None
                     self._drop_preview_link()
                     if attempt:
                         raise StudioError(f"preview build failed: {type(e).__name__}: {e}",
@@ -785,14 +788,15 @@ def _compact(job: Job, oid: str, opts: dict, r: dict, meta: dict) -> dict:
 
 
 def _is_dark_twin(p: Path) -> bool:
-    return p.name.lower().endswith(".dark.png")
+    return p.name.lower().endswith((".dark.png", ".dark.gif"))
 
 
 def _dark_twins(job: Job, files: list[dict]) -> dict[str, str]:
-    """{light png: its dark twin} for the listed PNGs that have one (the page swaps them in its dark theme)."""
+    """{light image: its dark twin} for the listed PNGs and GIFs (the rotation animation) that have one (the
+    page swaps them in its dark theme)."""
     out = {}
     for f in files:
-        if f["kind"] == "png":
+        if f["kind"] in ("png", "gif"):
             twin = plotting.dark_path(job.dir / f["path"])
             if twin.is_file():
                 out[f["path"]] = twin.relative_to(job.dir).as_posix()
@@ -800,7 +804,7 @@ def _dark_twins(job: Job, files: list[dict]) -> dict[str, str]:
 
 
 def _listing(job: Job) -> list[dict]:
-    """Downloadable files of the job (dark twins of PNGs are left out: downloads stay light)."""
+    """Downloadable files of the job (dark twins of PNGs and the GIF are left out: downloads stay light)."""
     out = []
     for p in sorted(job.dir.rglob("*")):
         if p.is_file() and p.suffix.lower() in (".csv", ".json", ".png", ".gif", ".fem", ".py") and not _is_dark_twin(p):

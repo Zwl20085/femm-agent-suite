@@ -1241,6 +1241,8 @@
     img.dataset.job = jobId;
     img.dataset.rel = rel;
     img.dataset.dark = dark && dark[rel] ? dark[rel] : "";
+    // an image without a dark twin (older job, dark_images off) is framed in the dark theme
+    img.classList.toggle("light-only", !img.dataset.dark);
     themeImage(img);
   }
   function themeImage(img) {
@@ -1337,7 +1339,7 @@
     }
     const anim = (res.experiments || {}).animation;
     if (anim && anim.files && anim.files.gif) {
-      setImage($("#anim-img"), jobId, anim.files.gif, null);
+      setImage($("#anim-img"), jobId, anim.files.gif, dark);
       $("#anim-cap").textContent = `${anim.animation ? anim.animation.frames : ""} frames, fixed |B| scale 0-${anim.animation ? fmt(anim.animation.b_max_T) : "?"} T, fixed flux-line levels. A sequence of magnetostatic solutions, not a transient simulation.`;
       $("#anim-fig").hidden = false; $("#anim-empty").hidden = true;
       dotTab("animation");

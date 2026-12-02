@@ -195,7 +195,7 @@ def test_skill_names_mentioned_anywhere_exist():
     for f in _md_files():
         for tok in set(re.findall(r"`(femm-[a-z-]+)`", _read(f))):
             assert tok in names or tok in {"femm-mcp", "femm-studio", "femm-lua", "femm-qt", "femm-agent-suite",
-                                    "femm-studio-jobs"}, \
+                                    "femm-studio-jobs", "femm-theme"}, \
                 (str(f.relative_to(ROOT)), tok)
 
 

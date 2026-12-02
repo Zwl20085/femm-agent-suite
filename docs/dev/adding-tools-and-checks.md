@@ -39,6 +39,52 @@ size of both profiles, so lower the ceiling when you shrink it. Long physics exp
 the tool docstring may point to. Never rename a parameter, change its order or default, or change a
 tool's behaviour as a side effect of a documentation change.
 
+### Concurrency: the session lock and the link lock
+
+MCP clients may issue tool calls in parallel, and the Studio runs its preview and job engines in
+other threads. Two locks keep that safe; a new tool gets both for free if it goes through `run_tool`.
+
+- **Session call lock** (`SessionManager.call_lock(name)`, a `threading.RLock` per session name):
+  `run_tool` holds it for the whole tool call, so two tool calls on one session run one after the
+  other (one cannot move geometry while another solves), and calls on different sessions run
+  concurrently (a long solve on one session never blocks another). It is re-entrant, so a tool that
+  calls another tool on the same session in the same thread does not deadlock. `femm_session_close`
+  deliberately does not take it: closing interrupts a call in flight (`FemmLink.close` from another
+  thread stops a blocked call within `wait_lock` seconds) instead of waiting behind a 600 s solve.
+  `tests/test_session_call_lock.py`.
+- **Link lock** (`FemmLink.lock`, re-entrant): every request/reply exchange (`raw_text` -> `raw` ->
+  `call`, plus the journal update) holds it, so bytes of two exchanges never interleave on the
+  socket and nobody reads another call's reply. The order is always session lock -> link lock, never
+  the reverse; code that holds a link lock must not call `run_tool`. The Studio does not use
+  sessions (one engine per job, one preview engine under `preview_lock`), so it only meets the link
+  lock. `tests/test_ipc_concurrency.py`.
+- Opening a session is serialised per name inside `SessionManager.open` (the table lock is held only
+  for dict operations), so parallel first calls on a new session launch one engine.
+
+### Bulk arrays: the real-array fast path
+
+Bulk getters (`mo_getallnodes/elements/b/a` and their eo/ho/co forms) can return megabytes. Read
+them through `experiments_core.Ops.real_array(name)` / `complex_array(name)` / `bulk()`, not
+`link.call(name)`: they take the unparsed reply (`FemmLink.call_text`) and, when every token is real,
+convert it with `ipc.parse_real_array` (Python `float()` per token, no regex, no complex objects;
+bit-identical to the slow path: `tests/test_perf_paths.py`, live on real replies in `tests/live/test_live_core_reliability.py`). A reply with any complex token (an AC
+solution) returns None there and falls back to `parse_reply`. `femm_mesh_arrays`, `femm_field_stats`,
+the animation and the iron-loss sweeps use it (50k elements: 361 ms -> 56 ms for the element table).
+Test doubles without `call_text` take the per-value path automatically.
+
+### Sweeps: no `mo_close` between steps
+
+`Ops.solve()` (= `mi_analyze` + `mi_loadsolution`) does not close the post-processor between sweep
+steps. `mi_loadsolution` replaces the loaded solution in place (measured: identical replies to the
+digit with and without `mo_close` in between, magnetostatic and time-harmonic, frequency changes
+included), while every `mo_close` + reload cycle leaked about 9 MB in the engine (an experiment
+battery ended at 16.5 MB instead of 334 MB; `docs/femm5-facts.md`, "Core reliability"). Do not add a
+`mo_close` per step in a new experiment. The post-processor is closed only when a solve fails
+(`close_post`), so nothing can read the previous step's field as the current one. A caller that
+discards the engine right after (the Studio, batch scripts) wraps experiments in
+`experiments_core.final_solve(False)` to skip the closing re-solve of the restored model
+(`left_solved: false` in the result); MCP sessions keep the default re-solve.
+
 ### Error hints
 
 `hint_for` (`tools/_common.py`) maps FEMM and link errors to the next action; `MESSAGE_HINTS` maps

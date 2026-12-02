@@ -82,6 +82,20 @@ class SessionManager:
         # sessions are not blocked while an engine starts
         self._lock = threading.RLock()
         self._opening: dict[str, threading.Lock] = {}
+        # one re-entrant lock per session name held for a whole tool call (tools/_common.run_tool), so
+        # two tool calls on one session run one after the other at command level; the link lock inside
+        # (FemmLink.lock) only keeps each request/reply exchange whole
+        self._calls: dict[str, threading.RLock] = {}
+
+    def call_lock(self, name: str = "main") -> threading.RLock:
+        """The lock that serialises tool calls on session ``name`` (re-entrant: a tool may call tools on
+        the same session). Kept per NAME, not per engine, so it survives a session being reopened, and
+        never taken by ``close``: closing a session interrupts a call in flight instead of waiting for it."""
+        with self._lock:
+            lk = self._calls.get(name)
+            if lk is None:
+                lk = self._calls[name] = threading.RLock()
+            return lk
 
     @property
     def install(self) -> FemmInstall | None:

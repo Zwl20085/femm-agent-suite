@@ -26,16 +26,26 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import femfile
+from . import femfile, plotting
 from .experiments import _preflight_rotation, _rotation_sweep
 from .experiments_core import (ExperimentInputError, Run, _flat, _restore_currents, _zero_currents, as_float,
                                check_gap_side)
 
-BLUES = ["#f4f8fd", "#9ec5f0", "#2a78d6", "#14407a", "#0a1f3d"]   # same ramp as plotting.plot_field
-FLUX_LINE = "#eb6834"
-INK = "#0b0b0b"
-INK2 = "#52514e"
-SURFACE = "#fcfcfb"
+
+def _colours(theme: str = "light") -> dict[str, Any]:
+    """The animation's colours from ``plotting.PALETTES[theme]`` (the same |B| ramp, surface and inks as
+    ``plotting.plot_field``; flux lines in the flux / copper orange, the palette's second series)."""
+    pal = plotting.palette(theme)
+    return {"ramp": pal["ramp"], "flux": pal["series"][1], "ink": pal["ink"], "ink2": pal["ink2"],
+            "surface": pal["surface"], "grid": pal["grid"]}
+
+
+# light values under their former names (callers outside this module may use them)
+BLUES = _colours()["ramp"]
+FLUX_LINE = _colours()["flux"]
+INK = _colours()["ink"]
+INK2 = _colours()["ink2"]
+SURFACE = _colours()["surface"]
 
 
 # ============================================================================= geometry helpers (pure)
@@ -284,10 +294,11 @@ def _remove_artist(art: Any) -> None:
 def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float | None = None, levels: int = 20,
                      fps: float = 8.0, png_dir: str | Path | None = None, title: str = "|B| and flux lines",
                      show_torque: bool = True, dpi: int = 100, size_in: float = 5.6,
-                     zoom: Sequence[float] | None = None) -> dict[str, Any]:
+                     zoom: Sequence[float] | None = None, theme: str = "light") -> dict[str, Any]:
     """Write a looping GIF (and optionally ``frame_000.png`` ... in ``png_dir``) from frames as
     returned by :func:`rotation_frames` (keys ``nodes``, ``tri``, ``B``, ``A``, ``angle``, optional
-    ``torque`` and ``outline``).
+    ``torque`` and ``outline``). ``theme`` "light" (default) or "dark" picks the colours from
+    ``plotting.PALETTES``; both themes draw the same scale, levels and view.
 
     The colour scale is FIXED across frames: 0 .. ``b_max`` T (default: the largest 99.5th
     percentile of |B| over all frames, so a few singular corner elements do not wash it out). The
@@ -303,6 +314,10 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
     from matplotlib.tri import Triangulation
     from PIL import Image
 
+    if theme not in plotting.THEMES:
+        raise ExperimentInputError(f"theme must be one of {list(plotting.THEMES)}, got {theme!r}",
+                                   "Pass theme='light' or theme='dark'.")
+    col = _colours(theme)
     if not frames:
         raise ExperimentInputError("no frames to render", "Run rotation_frames with at least one angle.")
     if levels < 0:
@@ -324,7 +339,7 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
         ylim = (allp[:, 1].min() - pad, allp[:, 1].max() + pad)
     from matplotlib.collections import LineCollection
 
-    cmap = LinearSegmentedColormap.from_list("blues", BLUES)
+    cmap = LinearSegmentedColormap.from_list("femm_ramp", col["ramp"])
     pngs: list[str] = []
     if png_dir:
         Path(png_dir).mkdir(parents=True, exist_ok=True)
@@ -333,11 +348,11 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
     # per frame only the field, the flux lines, the outline and the two captions are replaced. The
     # layout is solved once on frame 0, so the drawing does not shift between frames.
     fig, ax = plt.subplots(figsize=(size_in, size_in * 0.92), dpi=dpi)
-    fig.patch.set_facecolor(SURFACE)
+    fig.patch.set_facecolor(col["surface"])
     palette = None
     try:
-        ax.set_facecolor(SURFACE)
-        ax.set_title(title, color=INK, fontsize=10, loc="left")
+        ax.set_facecolor(col["surface"])
+        ax.set_title(title, color=col["ink"], fontsize=10, loc="left")
         dynamic: list[Any] = []
         for k, f in enumerate(frames):
             for art in dynamic:
@@ -348,24 +363,24 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
                               shading="flat")
             dynamic.append(pc)
             if lv:
-                cs = ax.tricontour(tri, np.asarray(f["A"], dtype=float), levels=lv, colors=FLUX_LINE, linewidths=0.7,
+                cs = ax.tricontour(tri, np.asarray(f["A"], dtype=float), levels=lv, colors=col["flux"], linewidths=0.7,
                                    linestyles="solid")
                 dynamic.append(cs)
             polys = [np.asarray(poly, dtype=float) for poly in f.get("outline") or []]
             if polys:
                 # one collection instead of one Line2D per polyline (hundreds on slotted machines); same
                 # colour, width, joins and caps as the former ax.plot lines, drawn above the contours
-                lc = LineCollection(polys, colors=INK2, linewidths=0.45, capstyle="projecting", joinstyle="round",
+                lc = LineCollection(polys, colors=col["ink2"], linewidths=0.45, capstyle="projecting", joinstyle="round",
                                     zorder=2)
                 ax.add_collection(lc, autolim=False)
                 dynamic.append(lc)
             label = f"rotor {f['angle']:+.2f} deg"
             if show_torque and f.get("torque") is not None:
                 label += f"   T = {f['torque']:.4g} N*m"
-            dynamic.append(ax.text(0.0, -0.02, label, transform=ax.transAxes, va="top", ha="left", color=INK,
+            dynamic.append(ax.text(0.0, -0.02, label, transform=ax.transAxes, va="top", ha="left", color=col["ink"],
                                    fontsize=9, family="monospace"))
             dynamic.append(ax.text(1.0, -0.02, f"frame {k + 1}/{len(frames)}  static solves", transform=ax.transAxes,
-                                   va="top", ha="right", color=INK2, fontsize=7))
+                                   va="top", ha="right", color=col["ink2"], fontsize=7))
             if k == 0:
                 ax.set_xlim(*xlim)
                 ax.set_ylim(*ylim)
@@ -375,8 +390,9 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
                 for s in ax.spines.values():
                     s.set_visible(False)
                 cb = fig.colorbar(pc, ax=ax, shrink=0.78, pad=0.02)
-                cb.set_label(f"|B| (T), fixed scale 0-{b_max:.3g}", color=INK2, fontsize=8)
-                cb.ax.tick_params(labelsize=7, colors=INK2)
+                cb.set_label(f"|B| (T), fixed scale 0-{b_max:.3g}", color=col["ink2"], fontsize=8)
+                cb.ax.tick_params(labelsize=7, colors=col["ink2"])
+                cb.outline.set_edgecolor(col["grid"])     # as plotting._colorbar
                 fig.tight_layout()
             fig.canvas.draw()
             rgba = np.asarray(fig.canvas.buffer_rgba())
@@ -436,6 +452,14 @@ def animate_rotation(link, angles: Sequence[float], rotate_groups: Sequence[int]
         res["animation"] = None
         return res
     anim.pop("pngs", None)
+    if plotting.companions_active():
+        # inside plotting.dark_companions (FEMM Studio): a dark twin name.dark.gif from the same frames, same
+        # scale and levels; a failure only means the page shows the light GIF
+        try:
+            render_animation(got["frames"], plotting.dark_path(gif), b_max=anim["b_max_T"], levels=levels, fps=fps,
+                             zoom=zoom, theme="dark")
+        except Exception as e:
+            res["warnings"].append(f"dark animation twin not rendered: {type(e).__name__}: {e}")
     res["animation"] = anim
     res["files"]["gif"] = anim["gif"]
     try:

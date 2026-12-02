@@ -203,7 +203,7 @@ def parse_real_array(line: str):
 
     Each token goes through Python's own ``float()``, the conversion the slow path ends in
     (``as_float(int(t))`` or ``as_float(float(t))``; the two agree for every int below 2**53 and are
-    both correctly rounded above), so the values are bit-identical; tests/test_bulk_parse.py checks
+    both correctly rounded above), so the values are bit-identical; tests/live/test_live_core_reliability.py checks
     that on real FEMM replies. Several times faster because there is no per-token regex, no
     intermediate int / complex objects and no second conversion. An empty reply gives an empty
     array (the slow path gave an empty list)."""

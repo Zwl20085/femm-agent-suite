@@ -86,10 +86,12 @@ highlight nothing. Ctrl+Enter (Cmd+Enter) runs when the Run button would.
 * *Plots*: the experiment PNGs.
 
 Click a field map, animation or plot to open it larger (fit, 100 %, 200 %; Esc closes). In the dark
-theme the page shows dark versions of the field map and the plots: every job PNG is also drawn with
-`plotting.py`'s dark palette (same data, limits and levels; written as `name.dark.png`). Downloads,
-the file list and reports stay light. The animation GIF has no dark version (it is drawn by
-`animation.py`) and is shown on a light frame.
+theme the page shows dark versions of the field map, the plots and the animation: every job PNG is
+also drawn with `plotting.py`'s dark palette (same data, limits and levels; written as
+`name.dark.png`), and the rotation animation is rendered a second time from the same frames with the
+same palette, |B| scale and flux-line levels (`animation.dark.gif`; about 3 s for 24 frames, no extra
+solve). Downloads, the file list and reports stay light. An image without a dark version (a job run
+with dark images off) is shown on a light frame.
 
 **Right: run and results.** The experiments offered depend on the keys of the metadata the
 template's builder returns, never on its name (`studio/offers.py`):
@@ -138,8 +140,9 @@ so a result can be repeated or varied from where it was.
 Results put the health verdict next to every number: each headline number carries the PASS /
 CHECK / FAIL of the checks behind it (the experiment's own rules; the model's health check for
 the field values), the model's health rules are listed with their messages, analytic estimates
-from the builder are compared with the FEM value and the tolerance (estimate_meta's expected
-error of the formula, or the template's own tolerance), and the doubts list says why a number
+from the builder are set beside the FEM value (graded PASS / CHECK / FAIL by `estimate_meta.verdict`
+only when the template states a tolerance for that estimate in `meta.estimate.tolerance`; without one
+the row is INFO, showing FEM, estimate and their ratio, never graded), and the doubts list says why a number
 should not be taken at face value yet. Downloads cover every CSV, JSON, PNG, GIF and .fem of the
 job; "Copy Python snippet" gives code that reproduces the run with the package API (also saved as
 `reproduce.py` in the job folder), and the output folder path is shown.

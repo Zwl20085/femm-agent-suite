@@ -8,10 +8,10 @@ For an agent that is about to change `src/femm_agent/studio/`. User-facing descr
 |---|---|
 | `__init__.py` | CLI (`femm-studio`, `python -m femm_agent --studio`), port selection, `Launcher`, `open_browser`. `--mcp` runs the MCP server only and accepts no other option. |
 | `server.py` | `StudioHTTPServer` and `Handler`: security checks, routing, static files, job files, SSE. |
-| `app.py` | `Studio`: `validate`, cached `preview`, job queue, the job pipeline `_run`, `public_meta`, `_jsonable`. |
+| `app.py` | `Studio`: `validate`, cached `preview`, job queue, the job pipeline `_run`, `compare` / `compare_jobs` (job vs job), dark image twins (`_dark_twins`), `public_meta`, `_jsonable`. |
 | `offers.py` | Pure. Which experiments a model gets, option checks, `call_spec`, snippet, headline numbers, estimate rows. |
 | `geometry.py` | Pure (`femfile` + numpy). `.fem` to faces, labels and boundary polylines. |
-| `static/` | `index.html`, `studio.js`, `studio.css`, `favicon.svg`. Plain JS, no build step. |
+| `static/` | `index.html`, `theme.js` (loaded synchronously in `<head>`), `studio.js`, `studio.css`, `favicon.svg`. Plain JS, no build step. |
 
 No file in `studio/` imports `mcp`; `--mcp` imports `femm_agent.server` lazily.
 
@@ -19,8 +19,8 @@ No file in `studio/` imports `mcp`; `--mcp` imports `femm_agent.server` lazily.
 
 - One process. `ThreadingHTTPServer` with `daemon_threads = True` gives one thread per connection. `serve_forever` runs on the main thread.
 - `Studio.__init__` starts one daemon worker thread, `femm-studio-jobs`. It takes jobs from `Studio.queue` under `qcond`. One job runs at a time. An exception in `_run` marks the job `failed`; the worker survives.
-- Preview engine: one FEMM engine in `preview_link`, started on the first uncached preview, reused, replaced when it is not `connected`, closed and dropped when a build raises (one retry). `preview_lock` allows one preview build at a time. The build runs in the HTTP thread.
-- Job engine: `_run` calls `engine_factory(job.dir)`, so every job gets a fresh engine, closed in `finally`. `default_engine_factory` picks a free port from `49200 + random(0..700)` and calls `ipc.launch`.
+- Preview engine: one FEMM engine in `preview_link`, started on the first uncached preview, reused, replaced when it is not `connected`, closed and dropped when a build raises anything but an input error (one retry). An exception with `tool_input = True` (`TemplateInputError`, a builder's `GeometryError`, `SectorError`) is a 400 with its message and hint and keeps the engine; anything else after the retry is a 500 "preview build failed". `preview_lock` allows one preview build at a time. The build runs in the HTTP thread.
+- Job engine: `_run` calls `engine_factory(job.dir)`, so every job gets a fresh engine, closed in `finally`. `default_engine_factory` calls `ipc.launch(port=0)`: the OS picks the port, and the launch retries once on a fresh port if another process takes it during start-up. Engines started by `launch()` die with the Studio process (Windows job object, atexit elsewhere).
 - A preview and a job can run at the same time: they use different engines.
 - `submit` calls `preview` first. An uncached parameter set is built on the preview engine, in the HTTP thread, before the job is queued. The offers a job may choose from are the ones in that preview.
 - Job states: `queued`, `running`, `done`, `failed`, `cancelled`. Cancel of a queued job removes it. Cancel of a running job sets `cancel_requested` and calls `kill_link` (`link.kill()` if the link has it, else it kills the process and shuts the socket); `_run` checks the flag at each stage and in each progress event.
@@ -35,8 +35,9 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
 2. `mi_analyze` (timeout `SOLVE_TIMEOUT` = 600 s) and `mi_loadsolution`. If the metadata has `probe_gap_point`, |B| is read there.
 3. `diagnostics.run(..., not_applicable=meta.get("health_not_applicable"))`.
 4. `experiments.field_snapshot` writes `field_B.png`.
-5. Each experiment runs through `offers.run_offer` inside `experiments_core.progress`, which emits `progress` events. An experiment error is stored in `errors` and the job goes on, unless the engine is gone.
-6. After the engine closes: `offers.estimate_rows`, `reporting.doubts`, headline numbers, verdicts, `reproduce.py` (from `offers.snippet`), the file listing and `studio_result.json`.
+5. Each experiment runs through `offers.run_offer` inside `experiments_core.progress`, which emits `progress` events, and `experiments_core.final_solve(False)`: health and field ran before the experiments and the engine is closed after the last one, so no experiment re-solves the restored model at its end (one solve less per experiment). An experiment error is stored in `errors` and the job goes on, unless the engine is gone.
+   The whole `_run` runs inside `plotting.dark_companions(self.dark_images)` (`Studio(dark_images=True)` by default): every PNG a `plotting` function writes also gets a `name.dark.png` twin, and `animation.animate_rotation` writes `animation.dark.gif` from the same frames (same scale and levels; measured on an ipm job with cogging + a 24-frame animation: the dark GIF render takes 2.9 s, the job 51.5 s instead of 48.7 s, +5.7 %).
+6. After the engine closes: `offers.estimate_rows`, `reporting.doubts`, headline numbers, verdicts, `reproduce.py` (from `offers.snippet`), the file listing (`_listing`: dark twins left out, downloads stay light), `result.dark` = {light path: dark twin path} for the PNGs and the GIF that have one, and `studio_result.json`.
 
 ## Preview cache
 
@@ -77,11 +78,38 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
 | `GET /api/jobs/<id>` | `Studio.job_view` | `job`, `result`, `position` |
 | `POST /api/jobs/<id>/cancel` | `Studio.cancel` | |
 | `GET /api/jobs/<id>/events` | `Handler._events` | SSE; `GET` only |
+| `GET /api/jobs/<b>/compare/<a>` | `Studio.compare` -> `compare_jobs` | job B against job A, both finished and still in memory; read-only, both ids must match the job-id pattern (404), no path from the request; same job: 400; unfinished: 409 |
 | `GET /api/jobs/<id>/files/<path>` | `Handler._file` | `HEAD` also allowed |
 
 `HEAD` is accepted for the `GET` routes above except `events`. Unknown API paths: 404 for `GET` / `HEAD` / `POST`, 405 for other methods. Non-API paths accept `GET` / `HEAD` only. Replies are `{"ok": true, "result": ...}` or `{"ok": false, "error": {"message", "hint"[, "field"]}}`; `StudioError` carries the status.
 
 SSE: `Content-Type: text/event-stream`, `Connection: close`, first line `retry: 2000`. Each event is `id: <seq>` and `data: <json>`. `Last-Event-ID` resumes after that id. After the job is terminal and all events are sent, the server writes `event: end`. Event `type` values: `queued` (`position`), `stage` (`stage`, `label`, `index`, `count`, `stages`, `chart`), `progress` (`offer` plus the experiment's fields such as `step`, `total`, `solves`, `elapsed_s`, `values`), `health` (`verdict`, `summary`), `experiment_done` (`offer`, `verdict`, `headline`), `experiment_error` (`offer`, `message`, `hint`), `log` (`message`), `done` (`state`, `error`, `verdict`).
+
+## Job comparison (`compare_jobs`)
+
+Pure apart from reading each experiment's own JSON file, found through the path stored in that job's
+result (never from the request) and confined to the job folder; otherwise the compact copy kept with
+the result. Returns the parameters that differ (`only` marks a parameter one job lacks), headline
+numbers matched by (source, label, unit) with B - A, the relative difference and
+`combined_verdict` of the two numbers' verdicts (FAIL if either is FAIL, PASS only if both are PASS,
+else CHECK; a number in one job only gets no verdict), every common experiment through
+`reporting.compare_results` (summary capped at `COMPARE_MAX_SUMMARY` = 200 rows) with both curves of
+its live chart (line charts only), the experiments only one job ran, and both jobs' doubts, with a
+first doubt when the two model verdicts are not both PASS.
+
+## Page state and theme (`static/`)
+
+- `theme.js` runs in `<head>` before the first paint: it resolves the choice light / dark / system to
+  `data-theme` on `<html>` (system follows `prefers-color-scheme` live), remembers it in
+  `localStorage` `femmStudioTheme`, and exposes `window.femmTheme` plus a `femm-theme` event that
+  `studio.js` uses to swap images and redraw charts. `studio.css` has one dark token block.
+- Images: `setImage` stores the light path and its dark twin (from `result.dark`) on the `<img>`;
+  `themeImage` picks one per theme, for the field map, the plots, the animation GIF and the lightbox.
+- `localStorage` (per browser, survives restarts): `femmStudioTheme`, `femmStudioPanes` (left / right
+  pane widths and hidden flags; widths are shrunk to keep the centre at least 360 px), `femmStudioDescs`
+  (parameter descriptions shown). `sessionStorage` (this tab): `femmStudioToken`, `femmStudioTemplate`.
+  Every access is wrapped in try/catch (`lstore` / `sstore`), so blocked storage falls back to defaults.
+- Below 900 px wide the panes stack with the centre views pinned on top (sticky), and the splitters and pane toggles are hidden.
 
 ## How experiments are offered (`offers.py`)
 
@@ -99,7 +127,7 @@ SSE: `Content-Type: text/event-stream`, `Connection: close`, first line `retry: 
 | `offers.py` | `tests/test_studio.py`, `tests/test_dqmap.py`, `tests/test_gap_side.py`, `tests/test_grading_and_na.py`, `tests/test_review_findings.py`, `tests/test_packaging.py` | `tests/live/test_live_studio.py`, `tests/live/test_live_efficiency_map.py` (`-m live`) |
 | `server.py`, `app.py` | `tests/test_studio.py`, `tests/test_security.py`, `tests/test_review_findings.py` (f9, f10), `tests/test_packaging.py` | `tests/live/test_live_studio.py`, `tests/live/test_live_security.py`; update `docs/studio.md` |
 | `geometry.py` | `tests/test_studio.py` (`test_geometry_faces_of_fixture`) | live preview of every template; `scripts/make_gallery.py` imports `studio.geometry` and `studio.offers` |
-| `static/` | `tests/test_studio.py` (`test_page_and_static_files`, `test_cli_entry_points`) | open the page by hand: no offline test runs `studio.js` |
+| `static/` | `tests/test_studio.py` (`test_page_and_static_files`, `test_cli_entry_points`) | open the page by hand, light and dark: no offline test runs `studio.js` or `theme.js` |
 | `__init__.py` | `tests/test_studio.py`, `tests/test_review_findings.py` (f10a), `tests/test_packaging.py` | |
 
 `test_f10b_port_cannot_be_hijacked_on_windows` skips on other platforms.

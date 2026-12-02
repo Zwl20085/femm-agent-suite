@@ -421,7 +421,7 @@ pre.code { background: var(--panel-2); border: 1px solid var(--rule); border-rad
 .compare .key i.b { border-top: 2px dashed var(--chart-line-2); }
 .compare ul.doubts { margin-top: 4px; }
 
-/* images: click to zoom; light-only images (the animation GIF) framed in the dark theme */
+/* images: click to zoom; light-only images (no dark twin in the job) framed in the dark theme */
 button.zoomable { border: 0; padding: 0; background: none; cursor: zoom-in; display: block; max-width: 100%; border-radius: 6px; }
 :root[data-theme="dark"] img.light-only { padding: 6px; background: #ffffff; border-color: var(--rule-2); opacity: .92; }
 .lightbox { border: 1px solid var(--rule-2); border-radius: 8px; padding: 0; background: var(--panel); color: var(--ink);

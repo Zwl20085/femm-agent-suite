@@ -102,7 +102,12 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
              **extra: Any) -> dict[str, Any]:
     """Envelope + session acquisition: launches the session lazily *inside* the envelope so a missing
     FEMM install comes back as ``ok: false`` with an install hint. `need` is None, "document" or
-    "solution"."""
+    "solution".
+
+    The whole call holds the session's call lock (``SessionManager.call_lock``): two tool calls on one
+    session run one after the other, calls on different sessions run concurrently, and a tool that calls
+    another tool on the same session in the same thread re-enters. Lock order is always call lock ->
+    link lock (``FemmLink.lock``, taken per exchange inside); nothing takes them the other way round."""
     holder: dict[str, Session] = {}
 
     def inner() -> Any:
@@ -114,12 +119,13 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
             require_solution(s)
         return fn(s)
 
-    out = envelope(inner, None, **extra)
-    s = holder.get("s")
-    if not out["ok"] and s is not None:
-        err = out.get("error", {})
-        if isinstance(err, dict) and err.get("command") is not None:   # re-derive with session state
-            err["hint"] = hint_for(FemmError(err["message"], err.get("command")), s)
+    with ctx.sessions.call_lock(session):
+        out = envelope(inner, None, **extra)
+        s = holder.get("s")
+        if not out["ok"] and s is not None:
+            err = out.get("error", {})
+            if isinstance(err, dict) and err.get("command") is not None:   # re-derive with session state
+                err["hint"] = hint_for(FemmError(err["message"], err.get("command")), s)
     out = {"ok": out["ok"], "session": session, **{k: v for k, v in out.items() if k != "ok"}}
     return out
 

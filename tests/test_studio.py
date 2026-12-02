@@ -179,6 +179,25 @@ def test_preview_geometry_and_offers(studio):
     assert len(studio.fakes) == 1                                # one preview engine, reused
 
 
+def test_preview_geometry_error_is_an_input_error(studio, monkeypatch):
+    """A builder's GeometryError (parameters the validator let through but that cannot be drawn) is a 400
+    input error with the builder's message and hint, not a 500 'preview build failed'; the engine stays."""
+    import dataclasses
+
+    from femm_agent.templates_pm import GeometryError
+
+    def bad_builder(link, path, **kw):
+        raise GeometryError("magnet does not fit in the pole pitch", "Reduce magnet_arc_deg below 170.")
+
+    monkeypatch.setitem(templates.TEMPLATES, "spm", dataclasses.replace(templates.TEMPLATES["spm"], builder=bad_builder))
+    s, v, _ = req(studio, "POST", "/api/preview", {"template": "spm", "params": SPM_AGE})
+    assert s == 400 and v["ok"] is False, v
+    assert v["error"]["message"] == "magnet does not fit in the pole pitch"
+    assert v["error"]["hint"] == "Reduce magnet_arc_deg below 170."
+    assert "preview build failed" not in json.dumps(v)
+    assert len(studio.fakes) == 1 and not studio.fakes[0].closed     # input error: the preview engine is kept
+
+
 def test_offers_follow_metadata_not_names():
     machine = {"rotate_groups": [1], "poles": 6, "slots": 36, "circuits": ["U", "V", "W"], "air_gap_boundary": "G"}
     ids = [o["id"] for o in offers.offers(machine)]
@@ -466,6 +485,20 @@ def test_job_images_have_dark_twins_but_downloads_stay_light(studio):
     jid2 = _two_cogging_jobs(studio, (13,))[0]
     res2 = wait_job(studio, jid2)["result"]
     assert res2["dark"] == {} and not list(Path(res2["output_dir"]).rglob("*.dark.png"))
+
+
+def test_animation_gif_dark_twin_is_served_not_listed(tmp_path):
+    import types
+
+    job = types.SimpleNamespace(dir=tmp_path)
+    (tmp_path / "animation").mkdir()
+    for name in ("animation/animation.gif", "animation/animation.dark.gif", "field_B.png", "field_B.dark.png",
+                 "plot.png"):
+        (tmp_path / name).write_bytes(b"x")
+    files = studio_app._listing(job)
+    assert {f["path"] for f in files} == {"animation/animation.gif", "field_B.png", "plot.png"}
+    assert studio_app._dark_twins(job, files) == {"animation/animation.gif": "animation/animation.dark.gif",
+                                                 "field_B.png": "field_B.dark.png"}
 
 
 def test_bad_job_requests(studio):
