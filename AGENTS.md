@@ -31,6 +31,10 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"   # dev install (Pyt
 .venv\Scripts\python -m femm_agent --profile compact           # MCP server with the core tool subset (also femm-mcp --profile compact)
 .venv\Scripts\python -m femm_agent --doctor [--json]           # environment diagnosis (also --version)
 .venv\Scripts\python -m femm_agent --studio [--port N] [--no-browser]   # FEMM Studio web GUI (also femm-studio)
+.venv\Scripts\femm-studio --backend mock --no-browser          # FEMM Studio on the synthetic backend (no FEMM)
+node --test tests/js                                           # the page's JS tests (Node >= 18; also run by pytest)
+.venv\Scripts\python -m pytest -m timing -s                    # Studio transport benchmarks (excluded by default)
+.venv\Scripts\python tests\tools\regenerate_goldens.py [--check]   # rewrite / check the Studio's golden bundles
 .venv\Scripts\python scripts\sync_agent_docs.py [--check]      # regenerate / check the generated skill tables
 .venv\Scripts\python scripts\gen_template_docs.py              # regenerate docs/templates/*.md
 python -m build; python -m twine check --strict dist/*         # sdist + wheel (in a throwaway venv)
@@ -45,7 +49,11 @@ links made absolute at build time (hatch-fancy-pypi-readme substitutions in pypr
 
 Live tests need `FEMM_DIR` (or a default install) and stay marked `@pytest.mark.live` so CI is
 FEMM-free; `tests/live/test_live_v020.py` re-measures the facts settled in 0.2.0. CI also runs the
-offline tests from an unpacked sdist.
+offline tests from an unpacked sdist. The default run excludes the markers `live` and `timing`; `unit` and
+`integration` only label tests. `tests/js/*.test.js` run under `node --test` (no npm packages; the root
+`package.json` only marks the `.js` files as ES modules), and `tests/test_studio_js.py` runs them from pytest
+(skipped without node). The Studio's golden bundles in `tests/goldens/` are written only by
+`tests/tools/regenerate_goldens.py` (`docs/dev/studio-architecture.md`, Rules).
 
 FEMM 5 is found via `FEMM_DIR` (bin folder) or the default install locations
 (`C:\femm-qt\bin`, `/Applications/femm_gui.app/Contents/MacOS`, `~/.local/opt/femm-qt/bin`).
@@ -114,18 +122,31 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         `-- guide.py / doctor.py  skills for skill-less clients (femm_guide), environment
                                             diagnosis (femm_doctor, --doctor); both import no mcp
 
-browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib only, imports no mcp; docs/studio.md)
-                        |-- __init__.py  CLI (femm-studio, --mcp), port selection, browser launch
-                        |-- server.py    ThreadingHTTPServer: Host / Origin / token checks, JSON API, SSE,
-                        |                 GET /api/jobs/<b>/compare/<a>, files confined to the job folder,
-                        |                 static/ (vanilla HTML/CSS/JS; theme.js before first paint)
-                        |-- app.py       Studio: validate, cached preview (one preview engine), job queue
-                        |                 (one engine per job, one job at a time, cancel kills the engine,
-                        |                 final_solve(False)), dark image twins, compare_jobs (job vs job)
+browser --http 127.0.0.1--> studio/ (FEMM Studio, stdlib + numpy, imports no mcp; docs/studio.md,
+                        |                 docs/dev/studio-architecture.md, docs/dev/studio-protocol.md)
+                        |-- __init__.py  CLI (femm-studio, --backend femm5|mock, --mcp), port selection, launcher
+                        |-- server.py    ThreadingHTTPServer: Host / Origin / Sec-Fetch / token checks, JSON API,
+                        |                 SSE, field / table bundles (.hpb) streamed with ETag, compare, files
+                        |                 confined to the job folder, static/ + the fixed STATIC_SUBDIRS
+                        |-- app.py       Studio: validate, cached preview, job queue (one job at a time, cancel
+                        |                 kills the session), the job pipeline for any Backend, table bundles,
+                        |                 Output Data file, dark image twins, compare_jobs (job vs job)
+                        |-- protocol/    PURE (stdlib + numpy): schema.py (SCHEMA_VERSION, ModelView, OutputData,
+                        |                 ProgressEvent, JobResult), bundle.py (.hpb codec), fields.py
+                        |-- backends/    registry (femm5, mock), base.py (Backend, JobSession, errors),
+                        |     |           output_rules.py, region_stats.py, air_gap.py, png.py; import no HTTP code
+                        |     |-- femm5/ adapter over femm_agent (lazy imports): one preview engine, one engine
+                        |     |           per job, final_solve(False); field.py (.ans -> field bundle), output.py +
+                        |     |           calc_map.py (Output Data rules), solve_facts.py
+                        |     `-- mock.py + mock_model.py + mock_output.py  synthetic backend (no solver, real
+                        |                 mesh, analytic field, labelled SYNTHETIC; fail_at) for tests and demos
                         |-- offers.py    experiments offered from builder metadata keys (rotate_groups, slip_test,
                         |                 motion, inductance_test, air_gap_rotor_side; never template names),
                         |                 option checks, call spec shared by the run and the snippet, headlines
-                        `-- geometry.py  .fem -> planar faces filled by material class, labels, boundaries
+                        |-- geometry.py  .fem -> planar faces filled by material class, labels, boundaries
+                        `-- static/      index.html, theme.js, one CSS per area, ES modules in js/ (store, shell/
+                                          ribbon + dock + mascot, panels/, views/, viewport/ WebGL2 field + SVG,
+                                          output/ Output Data + CSV, graphs/ charts); no build step
 ```
 
 Data: `data/commands.json` (+ `commands_summary.md`), `data/materials/*.json` and `name_index.json`
@@ -190,7 +211,8 @@ Besides the tools the `docs` group registers MCP resources (`femm://skills`, `fe
 |---|---|
 | a parametric template, a builder, its metadata, a winding | `docs/dev/adding-a-template.md` |
 | an MCP tool, a hint, a health rule, an analytic estimate; FEMM protocol facts the code relies on | `docs/dev/adding-tools-and-checks.md` |
-| FEMM Studio (HTTP server, security checks, job queue, offers, static UI) | `docs/dev/studio-architecture.md`, `docs/studio.md` |
+| FEMM Studio (HTTP server, security checks, job queue, offers, backends, static UI) | `docs/dev/studio-architecture.md`, `docs/studio.md` |
+| the Studio's data protocol (bundles, schema, routes) or a solver backend | `docs/dev/studio-protocol.md`, `docs/dev/studio-adding-a-backend.md` |
 | a skill, `docs/femm5-facts.md`, the generated tables, README counts | `docs/dev/docs-and-skills.md` |
 | the version, the wheel / sdist, PyPI, the MCP registry | `docs/releasing.md` |
 | FEMM 5 behaviour (units, argument orders, what works headless) | `docs/femm5-facts.md`, `data/commands_summary.md` |

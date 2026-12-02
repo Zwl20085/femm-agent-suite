@@ -38,15 +38,17 @@ sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
 
 ## Three ways to use it
 
-**1. FEMM Studio, a local web page.** Pick a template, edit its parameters, watch the geometry
-update, run the solve and experiments, read the results with a PASS / CHECK / FAIL badge on each
-number, and compare a run with an earlier one. Three resizable panes (parameters, views, run and
-results); hovering a parameter group highlights the regions it shapes; a live chart per experiment;
-the field map, plots and rotation GIF in a light or dark theme; a warning under the form when the
-parameters would make a very large mesh; "Load these parameters into the form" to repeat a job; a
-Python snippet (`reproduce.py`) that reruns the job with the package API. Nothing leaves your
-machine: the server listens on 127.0.0.1 with a per-launch token. Details:
-[`docs/studio.md`](docs/studio.md).
+**1. FEMM Studio, a local web GUI.** A workflow ribbon takes a model from setup to results:
+Geometry, Materials, Winding, Operation and Calculation tabs to pick a template, edit its parameters
+(checked as you type, the cross-section redrawn) and choose the experiments; a status dock with live
+progress, ETA and a message log while the job runs; an interactive Field tab (WebGL field on the solved
+mesh, hover probe, line and arc probes, flux lines, region statistics); an Output Data sheet with a
+unit, a source and a PASS / CHECK / FAIL check on every number, full tables and CSV export; a chart
+workspace (curves, spectra, dq and efficiency maps); and a Report with the parameters used, health
+rules, doubts and a Python snippet (`reproduce.py`) that reruns the job with the package API. Compare
+any two runs side by side; light or dark theme. Nothing leaves your machine: the server listens on
+127.0.0.1 with a per-launch token. `femm-studio --backend mock` runs it without FEMM on a synthetic
+model. Details: [`docs/studio.md`](docs/studio.md).
 
 ```powershell
 pip install femm-studio               # after installing FEMM 5
@@ -202,7 +204,8 @@ femm_agent  -- templates (parameter schema, validate, build), experiments, healt
    |                    timeouts, journal of every line sent (no pyFEMM import needed)
    |-- server.py        MCP server: 12 tool groups, 98 tools, envelope {ok, result | error{message, hint}};
    |                    skills, facts and template schemas as resources; 3 prompts; compact profile
-   |-- studio/          local web page (127.0.0.1 only, per-launch token), jobs and live progress
+   |-- studio/          local web GUI (127.0.0.1 only, per-launch token): jobs, live progress, field viewer,
+   |                    Output Data, charts; solver backends (FEMM 5, synthetic mock), .hpb data bundles
    |-- catalog.py       data/commands.json: 677 commands, arguments, returns, code tables
    |-- materials.py     data/materials/*.json + the installed .dat libraries, 4.2 rename map
    |-- experiments*.py  force-position, torque-angle, cogging, back-EMF, inductance / L(I), AC sweep,
