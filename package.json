@@ -1,0 +1,6 @@
+{
+  "name": "femm-studio-js",
+  "private": true,
+  "description": "Marks the repository's .js files as ES modules for `node --test tests/js`. No dependencies, nothing to install.",
+  "type": "module"
+}

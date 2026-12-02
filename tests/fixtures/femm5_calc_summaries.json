@@ -1,0 +1,1744 @@
+{
+ "templates": {
+  "ccore": {
+   "calculations": {
+    "force_vs_position": {
+     "columns": [
+      "position",
+      "Fx_N",
+      "Fy_N",
+      "F_along_motion_N",
+      "F_virtual_work_N",
+      "coenergy_J",
+      "psi_coil_Wb"
+     ],
+     "full_machine": null,
+     "options": {
+      "dx": 0.0,
+      "dy": 2.5,
+      "group": 1,
+      "steps": 2
+     },
+     "summary": {
+      "direction": [
+       0.0,
+       1.0
+      ],
+      "force_at_end_N": -0.9814397628912238,
+      "force_at_start_N": -9.739062902865799,
+      "max_abs_force_N": 9.739062902865799,
+      "position_units": "millimeters"
+     }
+    },
+    "inductance": {
+     "columns": [
+      "excited_circuit",
+      "current_A",
+      "psi_coil_per_A"
+     ],
+     "full_machine": null,
+     "options": {
+      "current": 2.0
+     },
+     "summary": {
+      "L_matrix_H": [
+       [
+        0.0074726144760261315
+       ]
+      ],
+      "circuits": [
+       "coil"
+      ],
+      "linear_no_pm": true,
+      "self_H": {
+       "coil": 0.0074726144760261315
+      }
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "circuits",
+    "core_area_m2",
+    "current",
+    "depth_mm",
+    "estimate",
+    "family",
+    "gap_mm",
+    "groups",
+    "iron",
+    "iron_path_mm",
+    "kind",
+    "linear",
+    "mesh_estimate",
+    "model_file",
+    "motion",
+    "mu_r",
+    "parameters",
+    "probe_gap_point",
+    "template",
+    "turns",
+    "units"
+   ],
+   "offers": [
+    "force_vs_position",
+    "inductance"
+   ],
+   "seconds": 3.0,
+   "state": "done"
+  },
+  "coilgun": {
+   "calculations": {
+    "force_vs_position": {
+     "columns": [
+      "position",
+      "Fx_N",
+      "Fy_N",
+      "F_along_motion_N",
+      "F_virtual_work_N",
+      "coenergy_J",
+      "psi_coil_Wb"
+     ],
+     "full_machine": null,
+     "options": {
+      "dx": 0.0,
+      "dy": 0.078,
+      "group": 1,
+      "steps": 2
+     },
+     "summary": {
+      "direction": [
+       0.0,
+       1.0
+      ],
+      "force_at_end_N": -0.10047411310152715,
+      "force_at_start_N": -0.011939342888818108,
+      "max_abs_force_N": 0.10047411310152715,
+      "position_units": "inches"
+     }
+    },
+    "inductance": {
+     "columns": [
+      "excited_circuit",
+      "current_A",
+      "psi_coil_per_A"
+     ],
+     "full_machine": null,
+     "options": {
+      "current": 9.677
+     },
+     "summary": {
+      "L_matrix_H": [
+       [
+        0.015819851921769046
+       ]
+      ],
+      "circuits": [
+       "coil"
+      ],
+      "linear_no_pm": true,
+      "self_H": {
+       "coil": 0.015819851921769046
+      }
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "J_A_per_mm2",
+    "circuits",
+    "current",
+    "estimate",
+    "family",
+    "groups",
+    "kind",
+    "mesh_estimate",
+    "model_file",
+    "motion",
+    "parameters",
+    "template",
+    "turns",
+    "units"
+   ],
+   "offers": [
+    "force_vs_position",
+    "inductance"
+   ],
+   "seconds": 2.0,
+   "state": "done"
+  },
+  "induction": {
+   "calculations": {
+    "torque_vs_slip": {
+     "columns": [
+      "slip",
+      "slip_frequency_Hz",
+      "torque_Nm",
+      "torque_from_bar_loss_Nm",
+      "torque_from_flux_linkage_Nm",
+      "bar_loss_W",
+      "rotor_loss_W",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "psi_per_A_H",
+      "V_per_A_ohm",
+      "power_factor",
+      "R_phase_ohm"
+     ],
+     "full_machine": null,
+     "options": {
+      "average_positions": false,
+      "points": 3,
+      "slip_max": 1.0
+     },
+     "summary": {
+      "current_A_peak": 4.0,
+      "frequency_Hz": 50.0,
+      "notes": "frozen rotor, time-harmonic at the slip frequency; torque and losses are time averages at one rotor position; stator voltage and power factor at the supply frequency without end-winding leakage",
+      "omega_sync_rad_s": 157.07963267948966,
+      "peak_torque_Nm": 0.863100788006939,
+      "pole_pairs": 2,
+      "rotor_angles_deg": [
+       0.0
+      ],
+      "slip_at_peak": 0.005,
+      "slip_zero_solved_at": 1e-06,
+      "synchronous_speed_rpm": 1500.0
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "bar_conductivity_MS_per_m",
+    "bar_conductivity_effective_MS_per_m",
+    "bar_groups",
+    "bar_material",
+    "bar_pitch_deg",
+    "bar_type",
+    "center",
+    "circuits",
+    "coil_span",
+    "current_A_peak",
+    "depth_mm",
+    "end_ring_factor",
+    "estimate",
+    "family",
+    "frequency_Hz",
+    "groups",
+    "kind",
+    "layers",
+    "mesh_estimate",
+    "model_file",
+    "modelling",
+    "parameters",
+    "phase_currents_A",
+    "pole_pairs",
+    "poles",
+    "radii_mm",
+    "rotor_angles_one_pitch",
+    "rotor_bars",
+    "rotor_groups",
+    "slip",
+    "slip_frequency_Hz",
+    "slip_test",
+    "slot_angles_deg",
+    "slot_phases",
+    "slots",
+    "stator_groups",
+    "steel",
+    "template",
+    "torque_groups",
+    "turns_per_slot",
+    "units",
+    "winding"
+   ],
+   "offers": [
+    "torque_vs_slip"
+   ],
+   "seconds": 79.1,
+   "state": "done"
+  },
+  "inductor_ei": {
+   "calculations": {
+    "inductance": {
+     "columns": [
+      "excited_circuit",
+      "current_A",
+      "psi_coil_per_A"
+     ],
+     "full_machine": null,
+     "options": {
+      "current": 1.0
+     },
+     "summary": {
+      "L_matrix_H": [
+       [
+        0.005955437814033783
+       ]
+      ],
+      "circuits": [
+       "coil"
+      ],
+      "linear_no_pm": false,
+      "self_H": {
+       "coil": 0.005955437814033783
+      }
+     }
+    },
+    "inductance_vs_current": {
+     "columns": [
+      "circuit",
+      "current_A",
+      "psi_Wb",
+      "L_secant_H",
+      "L_incremental_H"
+     ],
+     "full_machine": null,
+     "options": {
+      "i_max": 20.2,
+      "points": 2
+     },
+     "summary": {
+      "L_incremental_H": {
+       "coil": [
+        0.0033779224867724065,
+        0.0011876654527605307
+       ]
+      },
+      "L_secant_H": {
+       "coil": [
+        0.005568179520784282,
+        0.0033779224867724065
+       ]
+      },
+      "circuits": [
+       "coil"
+      ],
+      "currents_A": [
+       10.1,
+       20.2
+      ],
+      "linear_no_pm": false,
+      "note": "self inductance of each circuit with the others at 0 A; L_incremental by finite differences (accuracy limited by the current spacing)",
+      "psi_at_zero_Wb": {
+       "coil": 0.0
+      }
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "J_A_per_mm2",
+    "circuits",
+    "coil_window_mm",
+    "core",
+    "current",
+    "current_2T_centre_leg_A",
+    "depth_mm",
+    "estimate",
+    "family",
+    "gap_location",
+    "gap_mm",
+    "groups",
+    "inductance_test",
+    "inductance_test_note",
+    "kind",
+    "linear",
+    "mesh_estimate",
+    "model_file",
+    "mu_r",
+    "parameters",
+    "probe_gap_point",
+    "template",
+    "turns",
+    "units"
+   ],
+   "offers": [
+    "inductance_vs_current",
+    "inductance"
+   ],
+   "seconds": 3.0,
+   "state": "done"
+  },
+  "ipm": {
+   "calculations": {
+    "animation": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "B_max_T",
+      "elements"
+     ],
+     "full_machine": null,
+     "options": {
+      "steps": 2,
+      "stop": 180.0,
+      "zero_currents": true
+     },
+     "summary": {
+      "A_source": [
+       "ans"
+      ],
+      "B_max_T": 2.548586845397949,
+      "frames": 2,
+      "method": "age",
+      "note": "sequence of magnetostatic solutions (one per rotor angle), not a transient simulation",
+      "torque_mean_Nm": -0.0002808701615218316
+     }
+    },
+    "back_emf": {
+     "columns": [
+      "angle_deg_mech",
+      "angle_deg_elec",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "emf_A_V",
+      "emf_B_V",
+      "emf_C_V"
+     ],
+     "full_machine": null,
+     "options": {
+      "rpm": 1000.0,
+      "steps": 12
+     },
+     "summary": {
+      "electrical_frequency_Hz": 33.333333333333336,
+      "emf_fundamental_peak_V": {
+       "A": 24.518157396225018,
+       "B": 24.52099092811473,
+       "C": 24.518053016021383
+      },
+      "emf_fundamental_rms_V": {
+       "A": 17.336955357069815,
+       "B": 17.338958966683737,
+       "C": 17.33688154912
+      },
+      "emf_line_line_fundamental_V": 42.469507265028035,
+      "emf_line_line_peak_V": 42.53330743692065,
+      "emf_thd": {
+       "A": 0.10201478989369488,
+       "B": 0.10183960934568942,
+       "C": 0.10210051526685594
+      },
+      "harmonics_phase1": [
+       {
+        "amplitude_V": 1.2114152273904702e-16,
+        "order": 0
+       },
+       {
+        "amplitude_V": 24.518157396225018,
+        "order": 1
+       },
+       {
+        "amplitude_V": 1.0512188952284546e-05,
+        "order": 2
+       },
+       {
+        "amplitude_V": 2.5009794932159486,
+        "order": 3
+       },
+       {
+        "amplitude_V": 5.4463137571994836e-06,
+        "order": 4
+       },
+       {
+        "amplitude_V": 0.034299075665831215,
+        "order": 5
+       },
+       {
+        "amplitude_V": 4.172009959724221e-16,
+        "order": 6
+       }
+      ],
+      "ke_V_per_rad_s": {
+       "A": 0.23413115670685955,
+       "B": 0.23415821494325892,
+       "C": 0.2341301599493374
+      },
+      "psi_fundamental_Wb": {
+       "A": 0.11706557835342978,
+       "B": 0.11707910747162946,
+       "C": 0.1170650799746687
+      },
+      "rpm": 1000.0
+     }
+    },
+    "cogging": {
+     "columns": [
+      "angle_deg",
+      "cogging_torque_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J"
+     ],
+     "full_machine": null,
+     "options": {
+      "periods": 1.0,
+      "steps": 13
+     },
+     "summary": {
+      "harmonics": [
+       {
+        "amplitude_Nm": 0.2380713744609425,
+        "order_per_period": 1,
+        "order_per_rev": 24.0
+       },
+       {
+        "amplitude_Nm": 0.1482574380285205,
+        "order_per_period": 2,
+        "order_per_rev": 48.0
+       },
+       {
+        "amplitude_Nm": 0.04477532261315413,
+        "order_per_period": 3,
+        "order_per_rev": 72.0
+       },
+       {
+        "amplitude_Nm": 0.004782699439719123,
+        "order_per_period": 4,
+        "order_per_rev": 96.0
+       },
+       {
+        "amplitude_Nm": 0.001471395099166128,
+        "order_per_period": 5,
+        "order_per_rev": 120.0
+       }
+      ],
+      "lcm_Q_2p": 24,
+      "method": "age",
+      "peak_to_peak_Nm": 0.6633981265381049,
+      "period_deg": 15.0,
+      "rms_Nm": 0.2008596593740567
+     }
+    },
+    "dq_map": {
+     "columns": [
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_fem_Nm",
+      "torque_dq_Nm",
+      "kind"
+     ],
+     "full_machine": null,
+     "options": {
+      "grid": 4,
+      "i_max": 12.0
+     },
+     "summary": {
+      "Ld_incremental_at_0_H": 0.0021952262739438205,
+      "Lq_incremental_at_0_H": 0.005454938577608169,
+      "angles_deg": [
+       -10.0,
+       0.0,
+       10.0
+      ],
+      "characteristic_current_A": 53.448313765892685,
+      "grid": [
+       4,
+       4
+      ],
+      "map_npz": "<a path on the recording machine>",
+      "method": "age",
+      "mtpa_gamma_deg_at_i_max": 105.45284115536457,
+      "mtpa_id_at_i_max_A": -3.1973417217342712,
+      "mtpa_iq_at_i_max_A": 11.566201014786891,
+      "mtpa_torque_at_i_max_Nm": 4.434916418289275,
+      "planned_solves": 55,
+      "positions": 3,
+      "psi_pm_Wb": 0.11733114267688081,
+      "saliency_Lq_over_Ld": 2.4849094794260695
+     }
+    },
+    "efficiency_map": {
+     "columns": [
+      "speed_rpm",
+      "torque_Nm",
+      "id_A",
+      "iq_A",
+      "i_A",
+      "v_V",
+      "power_factor",
+      "P_shaft_W",
+      "P_cu_W",
+      "P_fe_stator_W",
+      "P_fe_rotor_W",
+      "P_mech_W",
+      "efficiency",
+      "region"
+     ],
+     "full_machine": null,
+     "options": {
+      "fill_factor": 0.45,
+      "grid": 4,
+      "i_max": 12.0,
+      "iron_loss": "none",
+      "speed_max_rpm": 0.0,
+      "temperature_c": 20.0,
+      "v_dc": 170.0
+     },
+     "summary": {
+      "base_speed_rpm": 3566.0437110155895,
+      "estimate": true,
+      "i_max_A": 12.0,
+      "iron_loss_coefficients": null,
+      "loss_model": "copper loss only (iron loss NOT included)",
+      "map": "measured in this run",
+      "map_npz": "<a path on the recording machine>",
+      "max_power_W": 1700.01350306399,
+      "max_speed_note": null,
+      "max_speed_rpm": 5152.282606939037,
+      "mtpa_gamma_deg_at_i_max": 105.45284115536457,
+      "mtpa_torque_at_i_max_Nm": 4.434916418289275,
+      "neglected_losses": [
+       "magnet eddy current",
+       "PWM harmonics",
+       "AC copper (skin / proximity)",
+       "stray load",
+       "mechanical (unless given)",
+       "iron"
+      ],
+      "peak_efficiency": 0.9983863551428586,
+      "peak_efficiency_at": {
+       "speed_rpm": 3915.0,
+       "torque_Nm": 0.17737462190984743
+      },
+      "peak_torque_Nm": 4.434365547746186,
+      "planned_solves": 55,
+      "points": 863,
+      "pole_pairs": 2,
+      "psi_pm_Wb": 0.11733114267688081,
+      "r_phase_estimate": {
+       "assumptions": "DC copper at 20 C (rho 1.724e-08 ohm m), fill factor 0.45 of the slot area shared by 20 conductors, mean turn 2 (stack + end length 109 mm per end), 80 series turns per path, 1 parallel path(s); no skin/proximity effect, no leads",
+       "conductor_area_mm2": 1.4175,
+       "end_length_mm": 108.56564841198295,
+       "end_winding_share": 0.6846731905633764,
+       "mean_turn_mm": 317.1312968239659,
+       "note": "slot area slot_w x slot_depth = 63 mm^2, coil span 6 slots, coil pitch 69.12 mm at r = 44 mm, end turn pi/2 x pitch = 108.6 mm per end (semicircle assumption)"
+      },
+      "r_phase_ohm": 0.3085804974133049,
+      "r_phase_source": "estimated",
+      "speed_max_rpm": 5400.0,
+      "speeds": 41,
+      "torque_levels": 25,
+      "torque_source": "dq",
+      "v_dc_V": 170.0,
+      "v_max_V": 98.14954576223639,
+      "voltage_limit": "V_dc / sqrt(3), linear SVPWM"
+     }
+    },
+    "inductance_dq": {
+     "columns": [
+      "case",
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 5.0,
+      "iq": 5.0
+     },
+     "summary": {
+      "Ld_H": 0.00213145253031006,
+      "Lq_H": 0.005351776424108874,
+      "cases": {
+       "d": {
+        "id": 5.0,
+        "iq": 0.0,
+        "psi_d": 0.12768207369188123,
+        "psi_q": 6.29703772240392e-05,
+        "torque": -0.0005754874583630772
+       },
+       "dq": {
+        "id": 5.0,
+        "iq": 5.0,
+        "psi_d": 0.12795042547709273,
+        "psi_q": 0.0272684190839662,
+        "torque": 1.6461404245679825
+       },
+       "q": {
+        "id": 0.0,
+        "iq": 5.0,
+        "psi_d": 0.11722527844912474,
+        "psi_q": 0.026823138810165938,
+        "torque": 1.8876044233983205
+       },
+       "zero": {
+        "id": 0.0,
+        "iq": 0.0,
+        "psi_d": 0.11702481104033093,
+        "psi_q": 6.425668962157145e-05,
+        "torque": -0.0002533721068567419
+       }
+      },
+      "psi_pm_Wb": 0.11702481104033093,
+      "saliency_Lq_over_Ld": 2.5108588382826227,
+      "torque_dq_at_id_iq_Nm": 1.510230095896898,
+      "torque_dq_at_iq_Nm": 1.758379176736871,
+      "torque_fem_at_id_iq_Nm": 1.6461404245679825,
+      "torque_fem_at_iq_Nm": 1.8876044233983205
+     }
+    },
+    "torque_vs_angle": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "torque_gap_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "i_A_A",
+      "i_B_A",
+      "i_C_A",
+      "torque_dq_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 0.0,
+      "iq": 10.0,
+      "steps": 3,
+      "stop": 180.0
+     },
+     "summary": {
+      "angle_at_max_deg": 0.0,
+      "max_torque_Nm": 3.78468342673235,
+      "mean_torque_Nm": 3.7846654209257635,
+      "method": "age",
+      "min_torque_Nm": 3.784652662824593,
+      "peak_to_peak_Nm": 3.0763907757247466e-05
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "air_gap_boundary",
+    "air_gap_rotor_side",
+    "center",
+    "circuits",
+    "coil_span",
+    "d_axis_angle_deg",
+    "depth_mm",
+    "drive",
+    "estimate",
+    "family",
+    "full_machine_only",
+    "kind",
+    "layers",
+    "layout",
+    "magnet",
+    "mesh_estimate",
+    "model_file",
+    "parameters",
+    "pole_geometry",
+    "pole_pairs",
+    "poles",
+    "probe_gap_radius_mm",
+    "radii_mm",
+    "rotate_groups",
+    "rotor_method",
+    "sector",
+    "slot_angles_deg",
+    "slot_phases",
+    "slots",
+    "steel",
+    "template",
+    "theta0_deg",
+    "torque_groups",
+    "turns_per_slot",
+    "units",
+    "winding"
+   ],
+   "offers": [
+    "cogging",
+    "back_emf",
+    "torque_vs_angle",
+    "inductance_dq",
+    "dq_map",
+    "efficiency_map",
+    "animation"
+   ],
+   "seconds": 143.1,
+   "state": "done"
+  },
+  "round_wire": {
+   "calculations": {},
+   "errors": {},
+   "meta_keys": [
+    "boundary_radius_mm",
+    "circuits",
+    "depth_mm",
+    "estimate",
+    "family",
+    "health_not_applicable",
+    "kind",
+    "mesh_estimate",
+    "model_file",
+    "parameters",
+    "radius_mm",
+    "sigma_S_per_m",
+    "template",
+    "units"
+   ],
+   "offers": [],
+   "seconds": 3.0,
+   "state": "done"
+  },
+  "solenoid": {
+   "calculations": {
+    "force_vs_position": {
+     "columns": [
+      "position",
+      "Fx_N",
+      "Fy_N",
+      "F_along_motion_N",
+      "F_virtual_work_N",
+      "coenergy_J",
+      "psi_coil_Wb"
+     ],
+     "full_machine": null,
+     "options": {
+      "dx": 0.0,
+      "dy": 0.2,
+      "group": 1,
+      "steps": 2
+     },
+     "summary": {
+      "direction": [
+       0.0,
+       1.0
+      ],
+      "force_at_end_N": 2.9154665269671876,
+      "force_at_start_N": 2.460981863343776,
+      "max_abs_force_N": 2.9154665269671876,
+      "position_units": "millimeters"
+     }
+    },
+    "inductance": {
+     "columns": [
+      "excited_circuit",
+      "current_A",
+      "psi_coil_per_A"
+     ],
+     "full_machine": null,
+     "options": {
+      "current": 1.0
+     },
+     "summary": {
+      "L_matrix_H": [
+       [
+        0.01763848455189862
+       ]
+      ],
+      "circuits": [
+       "coil"
+      ],
+      "linear_no_pm": false,
+      "self_H": {
+       "coil": 0.01763848455189862
+      }
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "J_A_per_mm2",
+    "circuits",
+    "current",
+    "estimate",
+    "family",
+    "gap_mm",
+    "groups",
+    "kind",
+    "mesh_estimate",
+    "model_file",
+    "motion",
+    "parameters",
+    "probe_gap_point",
+    "problem",
+    "steel",
+    "template",
+    "turns",
+    "units",
+    "z_mm"
+   ],
+   "offers": [
+    "force_vs_position",
+    "inductance"
+   ],
+   "seconds": 3.0,
+   "state": "done"
+  },
+  "spm": {
+   "calculations": {
+    "animation": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "B_max_T",
+      "elements"
+     ],
+     "full_machine": null,
+     "options": {
+      "steps": 2,
+      "stop": 180.0,
+      "zero_currents": true
+     },
+     "summary": {
+      "A_source": [
+       "ans"
+      ],
+      "B_max_T": 1.8658369779586792,
+      "frames": 2,
+      "method": "rotate",
+      "note": "sequence of magnetostatic solutions (one per rotor angle), not a transient simulation",
+      "torque_mean_Nm": -0.005085259224883412
+     }
+    },
+    "back_emf": {
+     "columns": [
+      "angle_deg_mech",
+      "angle_deg_elec",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "emf_A_V",
+      "emf_B_V",
+      "emf_C_V"
+     ],
+     "full_machine": null,
+     "options": {
+      "rpm": 1000.0,
+      "steps": 12
+     },
+     "summary": {
+      "electrical_frequency_Hz": 33.333333333333336,
+      "emf_fundamental_peak_V": {
+       "A": 10.001560384921286,
+       "B": 10.001587808107459,
+       "C": 10.001608065007751
+      },
+      "emf_fundamental_rms_V": {
+       "A": 7.072171170624577,
+       "B": 7.072190561745482,
+       "C": 7.072204885537045
+      },
+      "emf_line_line_fundamental_V": 17.323275003248877,
+      "emf_line_line_peak_V": 17.385528575007235,
+      "emf_thd": {
+       "A": 0.2917850712160855,
+       "B": 0.2917793479238533,
+       "C": 0.29176910674712314
+      },
+      "harmonics_phase1": [
+       {
+        "amplitude_V": 8.211024452956886e-17,
+        "order": 0
+       },
+       {
+        "amplitude_V": 10.001560384921286,
+        "order": 1
+       },
+       {
+        "amplitude_V": 4.124080902914658e-05,
+        "order": 2
+       },
+       {
+        "amplitude_V": 2.4482259579222756,
+        "order": 3
+       },
+       {
+        "amplitude_V": 0.0002064322149769213,
+        "order": 4
+       },
+       {
+        "amplitude_V": 1.5883008461538357,
+        "order": 5
+       },
+       {
+        "amplitude_V": 8.211024452956886e-17,
+        "order": 6
+       }
+      ],
+      "ke_V_per_rad_s": {
+       "A": 0.09550786643353813,
+       "B": 0.09550812830567622,
+       "C": 0.09550832174482501
+      },
+      "psi_fundamental_Wb": {
+       "A": 0.04775393321676907,
+       "B": 0.04775406415283812,
+       "C": 0.047754160872412514
+      },
+      "rpm": 1000.0
+     }
+    },
+    "cogging": {
+     "columns": [
+      "angle_deg",
+      "cogging_torque_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J"
+     ],
+     "full_machine": null,
+     "options": {
+      "periods": 1.0,
+      "steps": 13
+     },
+     "summary": {
+      "harmonics": [
+       {
+        "amplitude_Nm": 0.12244157197244024,
+        "order_per_period": 1,
+        "order_per_rev": 12.0
+       },
+       {
+        "amplitude_Nm": 0.08147693362096155,
+        "order_per_period": 2,
+        "order_per_rev": 24.0
+       },
+       {
+        "amplitude_Nm": 0.039430672791655796,
+        "order_per_period": 3,
+        "order_per_rev": 36.0
+       },
+       {
+        "amplitude_Nm": 0.015811942565907948,
+        "order_per_period": 4,
+        "order_per_rev": 48.0
+       },
+       {
+        "amplitude_Nm": 0.006833551746299152,
+        "order_per_period": 5,
+        "order_per_rev": 60.0
+       }
+      ],
+      "lcm_Q_2p": 12,
+      "method": "rotate",
+      "peak_to_peak_Nm": 0.3766340855656244,
+      "period_deg": 30.0,
+      "rms_Nm": 0.10842962017499884
+     }
+    },
+    "dq_map": {
+     "columns": [
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_fem_Nm",
+      "torque_dq_Nm",
+      "kind"
+     ],
+     "full_machine": null,
+     "options": {
+      "grid": 4,
+      "i_max": 11.0
+     },
+     "summary": {
+      "Ld_incremental_at_0_H": 0.00042933229182581453,
+      "Lq_incremental_at_0_H": 0.00042453120229015437,
+      "angles_deg": [
+       -10.0,
+       0.0,
+       10.0
+      ],
+      "characteristic_current_A": 110.9453856179218,
+      "grid": [
+       4,
+       4
+      ],
+      "map_npz": "<a path on the recording machine>",
+      "method": "rotate",
+      "mtpa_gamma_deg_at_i_max": 90.0000000000026,
+      "mtpa_id_at_i_max_A": -5.000370283664145e-13,
+      "mtpa_iq_at_i_max_A": 11.0,
+      "mtpa_torque_at_i_max_Nm": 1.5710306183979592,
+      "planned_solves": 55,
+      "positions": 3,
+      "psi_pm_Wb": 0.04763243667484113,
+      "saliency_Lq_over_Ld": 0.9888173109102913
+     }
+    },
+    "efficiency_map": {
+     "columns": [
+      "speed_rpm",
+      "torque_Nm",
+      "id_A",
+      "iq_A",
+      "i_A",
+      "v_V",
+      "power_factor",
+      "P_shaft_W",
+      "P_cu_W",
+      "P_fe_stator_W",
+      "P_fe_rotor_W",
+      "P_mech_W",
+      "efficiency",
+      "region"
+     ],
+     "full_machine": null,
+     "options": {
+      "fill_factor": 0.45,
+      "grid": 4,
+      "i_max": 11.0,
+      "iron_loss": "none",
+      "speed_max_rpm": 0.0,
+      "temperature_c": 20.0,
+      "v_dc": 72.0
+     },
+     "summary": {
+      "base_speed_rpm": 4007.040238747385,
+      "estimate": true,
+      "i_max_A": 11.0,
+      "iron_loss_coefficients": null,
+      "loss_model": "copper loss only (iron loss NOT included)",
+      "map": "measured in this run",
+      "map_npz": "<a path on the recording machine>",
+      "max_power_W": 662.1962548278568,
+      "max_speed_note": null,
+      "max_speed_rpm": 4627.856731127207,
+      "mtpa_gamma_deg_at_i_max": 90.00000000000045,
+      "mtpa_torque_at_i_max_Nm": 1.5710376216315542,
+      "neglected_losses": [
+       "magnet eddy current",
+       "PWM harmonics",
+       "AC copper (skin / proximity)",
+       "stray load",
+       "mechanical (unless given)",
+       "iron"
+      ],
+      "peak_efficiency": 0.9985790540040738,
+      "peak_efficiency_at": {
+       "speed_rpm": 4042.5,
+       "torque_Nm": 0.06284150486526215
+      },
+      "peak_torque_Nm": 1.5710376216315538,
+      "planned_solves": 55,
+      "points": 914,
+      "pole_pairs": 2,
+      "psi_pm_Wb": 0.04763268100355089,
+      "r_phase_estimate": {
+       "assumptions": "DC copper at 20 C (rho 1.724e-08 ohm m), fill factor 0.45 of the slot area shared by 20 conductors, mean turn 2 (stack + end length 77.7 mm per end), 40 series turns per path, 1 parallel path(s); no skin/proximity effect, no leads",
+       "conductor_area_mm2": 1.35,
+       "end_length_mm": 77.7231346585787,
+       "end_winding_share": 0.6085282424859303,
+       "mean_turn_mm": 255.4462693171574,
+       "note": "slot area slot_w x slot_depth = 60 mm^2, coil span 3 slots, coil pitch 49.48 mm at r = 31.5 mm, end turn pi/2 x pitch = 77.72 mm per end (semicircle assumption)"
+      },
+      "r_phase_ohm": 0.1304933075347292,
+      "r_phase_source": "estimated",
+      "speed_max_rpm": 4900.0,
+      "speeds": 41,
+      "torque_levels": 25,
+      "torque_source": "dq",
+      "v_dc_V": 72.0,
+      "v_max_V": 41.569219381653056,
+      "voltage_limit": "V_dc / sqrt(3), linear SVPWM"
+     }
+    },
+    "inductance_dq": {
+     "columns": [
+      "case",
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 5.0,
+      "iq": 5.0
+     },
+     "summary": {
+      "Ld_H": 0.0004265591797373125,
+      "Lq_H": 0.00042116728451940393,
+      "cases": {
+       "d": {
+        "id": 5.0,
+        "iq": 0.0,
+        "psi_d": 0.051404141291736885,
+        "psi_q": 1.0023582469959047e-05,
+        "torque": -0.005553582390441588
+       },
+       "dq": {
+        "id": 5.0,
+        "iq": 5.0,
+        "psi_d": 0.051397685581868746,
+        "psi_q": 0.0020999149662078603,
+        "torque": 0.6490322152890917
+       },
+       "q": {
+        "id": 0.0,
+        "iq": 5.0,
+        "psi_d": 0.049267868506393,
+        "psi_q": 0.002112663855556892,
+        "torque": 0.6485866018077032
+       },
+       "zero": {
+        "id": 0.0,
+        "iq": 0.0,
+        "psi_d": 0.04927134539305032,
+        "psi_q": 6.827432959872573e-06,
+        "torque": -0.005123082391078277
+       }
+      },
+      "psi_pm_Wb": 0.04927134539305032,
+      "saliency_Lq_over_Ld": 0.987359561172194,
+      "torque_dq_at_id_iq_Nm": 0.7394665592349132,
+      "torque_dq_at_iq_Nm": 0.7390180275958951,
+      "torque_fem_at_id_iq_Nm": 0.6490322152890917,
+      "torque_fem_at_iq_Nm": 0.6485866018077032
+     }
+    },
+    "torque_vs_angle": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "torque_gap_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "i_A_A",
+      "i_B_A",
+      "i_C_A",
+      "torque_dq_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 0.0,
+      "iq": 10.0,
+      "steps": 3,
+      "stop": 180.0
+     },
+     "summary": {
+      "angle_at_max_deg": 90.0,
+      "max_torque_Nm": 1.3020169333671814,
+      "mean_torque_Nm": 1.3019414595185788,
+      "method": "rotate",
+      "min_torque_Nm": 1.3018438492728248,
+      "peak_to_peak_Nm": 0.00017308409435656813
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "air_gap_boundary",
+    "center",
+    "circuits",
+    "depth_mm",
+    "estimate",
+    "family",
+    "kind",
+    "magnet",
+    "mesh_estimate",
+    "model_file",
+    "parameters",
+    "pole_pairs",
+    "poles",
+    "radii_mm",
+    "rotate_groups",
+    "rotor_method",
+    "slot_phases",
+    "slots",
+    "steel",
+    "template",
+    "torque_groups",
+    "turns_per_slot",
+    "units"
+   ],
+   "offers": [
+    "cogging",
+    "back_emf",
+    "torque_vs_angle",
+    "inductance_dq",
+    "dq_map",
+    "efficiency_map",
+    "animation"
+   ],
+   "seconds": 39.0,
+   "state": "done"
+  },
+  "spm_outer": {
+   "calculations": {
+    "animation": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "B_max_T",
+      "elements"
+     ],
+     "full_machine": null,
+     "options": {
+      "steps": 2,
+      "stop": 72.0,
+      "zero_currents": true
+     },
+     "summary": {
+      "A_source": [
+       "ans"
+      ],
+      "B_max_T": 1.9463609457015991,
+      "frames": 2,
+      "method": "age",
+      "note": "sequence of magnetostatic solutions (one per rotor angle), not a transient simulation",
+      "torque_mean_Nm": 0.0009494455135575734
+     }
+    },
+    "back_emf": {
+     "columns": [
+      "angle_deg_mech",
+      "angle_deg_elec",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "emf_A_V",
+      "emf_B_V",
+      "emf_C_V"
+     ],
+     "full_machine": null,
+     "options": {
+      "rpm": 1000.0,
+      "steps": 12
+     },
+     "summary": {
+      "electrical_frequency_Hz": 83.33333333333333,
+      "emf_fundamental_peak_V": {
+       "A": 37.24049285184775,
+       "B": 37.225724505824275,
+       "C": 37.22056706237695
+      },
+      "emf_fundamental_rms_V": {
+       "A": 26.33300503027069,
+       "B": 26.322562232650583,
+       "C": 26.318915369415393
+      },
+      "emf_line_line_fundamental_V": 64.49078045906242,
+      "emf_line_line_peak_V": 63.91247447685099,
+      "emf_thd": {
+       "A": 0.13462648193841054,
+       "B": 0.13403773130625551,
+       "C": 0.1337822582063502
+      },
+      "harmonics_phase1": [
+       {
+        "amplitude_V": 1.3653719358834118e-16,
+        "order": 0
+       },
+       {
+        "amplitude_V": 37.24049285184775,
+        "order": 1
+       },
+       {
+        "amplitude_V": 0.00030947174598672673,
+        "order": 2
+       },
+       {
+        "amplitude_V": 5.002740460645359,
+        "order": 3
+       },
+       {
+        "amplitude_V": 0.0009476280134116569,
+        "order": 4
+       },
+       {
+        "amplitude_V": 0.32914442475715194,
+        "order": 5
+       },
+       {
+        "amplitude_V": 1.3653719358834118e-16,
+        "order": 6
+       }
+      ],
+      "ke_V_per_rad_s": {
+       "A": 0.3556205112329978,
+       "B": 0.35547948391674217,
+       "C": 0.3554302339596407
+      },
+      "psi_fundamental_Wb": {
+       "A": 0.07112410224659957,
+       "B": 0.07109589678334843,
+       "C": 0.07108604679192815
+      },
+      "rpm": 1000.0
+     }
+    },
+    "cogging": {
+     "columns": [
+      "angle_deg",
+      "cogging_torque_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J"
+     ],
+     "full_machine": null,
+     "options": {
+      "periods": 1.0,
+      "steps": 13
+     },
+     "summary": {
+      "harmonics": [
+       {
+        "amplitude_Nm": 0.27238336475240144,
+        "order_per_period": 1,
+        "order_per_rev": 60.0
+       },
+       {
+        "amplitude_Nm": 0.033642354587474464,
+        "order_per_period": 2,
+        "order_per_rev": 120.0
+       },
+       {
+        "amplitude_Nm": 0.001952586020940659,
+        "order_per_period": 4,
+        "order_per_rev": 240.0
+       },
+       {
+        "amplitude_Nm": 0.0018370170973717708,
+        "order_per_period": 3,
+        "order_per_rev": 180.0
+       },
+       {
+        "amplitude_Nm": 0.0012352621023484875,
+        "order_per_period": 5,
+        "order_per_rev": 300.0
+       }
+      ],
+      "lcm_Q_2p": 60,
+      "method": "age",
+      "peak_to_peak_Nm": 0.5425563239093303,
+      "period_deg": 6.0,
+      "rms_Nm": 0.19420500348969752
+     }
+    },
+    "dq_map": {
+     "columns": [
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_fem_Nm",
+      "torque_dq_Nm",
+      "kind"
+     ],
+     "full_machine": null,
+     "options": {
+      "grid": 4,
+      "i_max": 3.0
+     },
+     "summary": {
+      "Ld_incremental_at_0_H": 0.0009870645237597397,
+      "Lq_incremental_at_0_H": 0.0010372160726302743,
+      "angles_deg": [
+       -4.0,
+       0.0,
+       4.0
+      ],
+      "characteristic_current_A": 72.04249114925808,
+      "grid": [
+       4,
+       4
+      ],
+      "map_npz": "<a path on the recording machine>",
+      "method": "age",
+      "mtpa_gamma_deg_at_i_max": 90.09118703783439,
+      "mtpa_id_at_i_max_A": -0.0047745401204655,
+      "mtpa_iq_at_i_max_A": 2.9999962006253673,
+      "mtpa_torque_at_i_max_Nm": 1.5997820935276166,
+      "planned_solves": 55,
+      "positions": 3,
+      "psi_pm_Wb": 0.0711105872167077,
+      "saliency_Lq_over_Ld": 1.0508087846977894
+     }
+    },
+    "efficiency_map": {
+     "columns": [
+      "speed_rpm",
+      "torque_Nm",
+      "id_A",
+      "iq_A",
+      "i_A",
+      "v_V",
+      "power_factor",
+      "P_shaft_W",
+      "P_cu_W",
+      "P_fe_stator_W",
+      "P_fe_rotor_W",
+      "P_mech_W",
+      "efficiency",
+      "region"
+     ],
+     "full_machine": null,
+     "options": {
+      "fill_factor": 0.45,
+      "grid": 4,
+      "i_max": 3.0,
+      "iron_loss": "none",
+      "speed_max_rpm": 0.0,
+      "temperature_c": 20.0,
+      "v_dc": 260.0
+     },
+     "summary": {
+      "base_speed_rpm": 3979.3408210281345,
+      "estimate": true,
+      "i_max_A": 3.0,
+      "iron_loss_coefficients": null,
+      "loss_model": "copper loss only (iron loss NOT included)",
+      "map": "measured in this run",
+      "map_npz": "<a path on the recording machine>",
+      "max_power_W": 663.4131635358259,
+      "max_speed_note": null,
+      "max_speed_rpm": 4210.533363280532,
+      "mtpa_gamma_deg_at_i_max": 90.09118703783439,
+      "mtpa_torque_at_i_max_Nm": 1.5997820935276166,
+      "neglected_losses": [
+       "magnet eddy current",
+       "PWM harmonics",
+       "AC copper (skin / proximity)",
+       "stray load",
+       "mechanical (unless given)",
+       "iron"
+      ],
+      "peak_efficiency": 0.9995011724565016,
+      "peak_efficiency_at": {
+       "speed_rpm": 3960.0,
+       "torque_Nm": 0.06399120259936887
+      },
+      "peak_torque_Nm": 1.5997800649842218,
+      "planned_solves": 55,
+      "points": 954,
+      "pole_pairs": 5,
+      "psi_pm_Wb": 0.0711105872167077,
+      "r_phase_estimate": {
+       "assumptions": "DC copper at 20 C (rho 1.724e-08 ohm m), fill factor 0.45 of the slot area shared by 40 conductors, mean turn 2 (stack + end length 28.8 mm per end), 80 series turns per path, 1 parallel path(s); no skin/proximity effect, no leads",
+       "conductor_area_mm2": 0.354375,
+       "end_length_mm": 28.786346169843963,
+       "end_winding_share": 0.3653722703142964,
+       "mean_turn_mm": 157.57269233968793,
+       "note": "slot area slot_w x slot_depth = 31.5 mm^2, coil span 1 slots, coil pitch 18.33 mm at r = 35 mm, end turn pi/2 x pitch = 28.79 mm per end (semicircle assumption)"
+      },
+      "r_phase_ohm": 0.6132962626886342,
+      "r_phase_source": "estimated",
+      "speed_max_rpm": 4400.0,
+      "speeds": 41,
+      "torque_levels": 25,
+      "torque_source": "dq",
+      "v_dc_V": 260.0,
+      "v_max_V": 150.1110699893027,
+      "voltage_limit": "V_dc / sqrt(3), linear SVPWM"
+     }
+    },
+    "inductance_dq": {
+     "columns": [
+      "case",
+      "id_A",
+      "iq_A",
+      "psi_d_Wb",
+      "psi_q_Wb",
+      "torque_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 5.0,
+      "iq": 5.0
+     },
+     "summary": {
+      "Ld_H": 0.0009374276680919169,
+      "Lq_H": 0.001014454516810491,
+      "cases": {
+       "d": {
+        "id": 5.0,
+        "iq": 0.0,
+        "psi_d": 0.07594206453734284,
+        "psi_q": 1.8704336431189794e-05,
+        "torque": 0.002402313254566514
+       },
+       "dq": {
+        "id": 5.0,
+        "iq": 5.0,
+        "psi_d": 0.07588775874496664,
+        "psi_q": 0.005026981419406254,
+        "torque": 2.6460145282419463
+       },
+       "q": {
+        "id": 0.0,
+        "iq": 5.0,
+        "psi_d": 0.07124150531921741,
+        "psi_q": 0.005089823449651747,
+        "torque": 2.6477626746751084
+       },
+       "zero": {
+        "id": 0.0,
+        "iq": 0.0,
+        "psi_d": 0.07125492619688326,
+        "psi_q": 1.7550865599291754e-05,
+        "torque": 0.0013275235909688923
+       }
+      },
+      "psi_pm_Wb": 0.07125492619688326,
+      "saliency_Lq_over_Ld": 1.0821683115832905,
+      "torque_dq_at_id_iq_Nm": 2.657279149708515,
+      "torque_dq_at_iq_Nm": 2.671556449470653,
+      "torque_fem_at_id_iq_Nm": 2.6460145282419463,
+      "torque_fem_at_iq_Nm": 2.6477626746751084
+     }
+    },
+    "torque_vs_angle": {
+     "columns": [
+      "angle_deg",
+      "torque_Nm",
+      "torque_gap_Nm",
+      "torque_virtual_work_Nm",
+      "coenergy_J",
+      "psi_A_Wb",
+      "psi_B_Wb",
+      "psi_C_Wb",
+      "i_A_A",
+      "i_B_A",
+      "i_C_A",
+      "torque_dq_Nm"
+     ],
+     "full_machine": null,
+     "options": {
+      "id": 0.0,
+      "iq": 10.0,
+      "steps": 3,
+      "stop": 72.0
+     },
+     "summary": {
+      "angle_at_max_deg": 0.0,
+      "max_torque_Nm": 5.289557001453971,
+      "mean_torque_Nm": 5.289045335119133,
+      "method": "age",
+      "min_torque_Nm": 5.288810821066346,
+      "peak_to_peak_Nm": 0.0007461803876243067
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "air_gap_boundary",
+    "air_gap_rotor_side",
+    "center",
+    "circuits",
+    "coil_span",
+    "d_axis_angle_deg",
+    "depth_mm",
+    "drive",
+    "estimate",
+    "family",
+    "full_machine_only",
+    "kind",
+    "layers",
+    "magnet",
+    "magnet_arc",
+    "mesh_estimate",
+    "model_file",
+    "parameters",
+    "pole_pairs",
+    "poles",
+    "probe_gap_radius_mm",
+    "radii_mm",
+    "rotate_groups",
+    "rotor_method",
+    "sector",
+    "slot_angles_deg",
+    "slot_phases",
+    "slots",
+    "steel",
+    "template",
+    "theta0_deg",
+    "torque_groups",
+    "turns_per_slot",
+    "units",
+    "winding"
+   ],
+   "offers": [
+    "cogging",
+    "back_emf",
+    "torque_vs_angle",
+    "inductance_dq",
+    "dq_map",
+    "efficiency_map",
+    "animation"
+   ],
+   "seconds": 105.1,
+   "state": "done"
+  },
+  "transformer": {
+   "calculations": {
+    "inductance": {
+     "columns": [
+      "excited_circuit",
+      "current_A",
+      "psi_primary_per_A",
+      "psi_secondary_per_A"
+     ],
+     "full_machine": null,
+     "options": {
+      "current": 0.2
+     },
+     "summary": {
+      "L_matrix_H": [
+       [
+        0.4158382259766506,
+        0.2667004856224202
+       ],
+       [
+        0.20788663712870983,
+        0.13336402925624646
+       ]
+      ],
+      "circuits": [
+       "primary",
+       "secondary"
+      ],
+      "linear_no_pm": false,
+      "self_H": {
+       "primary": 0.4158382259766506,
+       "secondary": 0.13336402925624646
+      }
+     }
+    }
+   },
+   "errors": {},
+   "meta_keys": [
+    "circuits",
+    "core",
+    "core_type",
+    "current_primary",
+    "current_secondary",
+    "depth_mm",
+    "estimate",
+    "family",
+    "groups",
+    "inductance_test",
+    "inductance_test_note",
+    "kind",
+    "linear",
+    "mesh_estimate",
+    "model_file",
+    "mu_r",
+    "parameters",
+    "short_circuit_secondary_current",
+    "template",
+    "turns_primary",
+    "turns_secondary",
+    "units"
+   ],
+   "offers": [
+    "inductance"
+   ],
+   "seconds": 3.0,
+   "state": "done"
+  }
+ }
+}

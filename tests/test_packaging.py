@@ -1,4 +1,5 @@
-"""PyPI / MCP registry plumbing: `femm-studio --mcp` runs only the MCP server, server.json matches the package."""
+"""PyPI / MCP registry plumbing: `femm-studio --mcp` runs only the MCP server, server.json matches the package,
+the Studio's static sub-folders and test data ship in the wheel and the sdist."""
 import json
 import re
 from pathlib import Path
@@ -82,3 +83,35 @@ def test_server_json_matches_the_package():
 def test_reproduce_snippet_names_the_distribution():
     first = offers.snippet("round_wire", {}, [], {}, "0.3.0", "job").splitlines()[0]
     assert "femm-studio 0.3.0" in first and "femm-agent-suite" not in first
+
+
+# ----------------------------------------------------------------------------- FEMM Studio files in the wheel and sdist
+
+def test_every_static_folder_is_served_and_shipped():
+    """The page's ES modules live in sub-folders of static/: each one must be in server.STATIC_SUBDIRS (or the
+    browser gets 404), and the wheel ships the whole package tree, sub-folders included."""
+    static = studio_server.STATIC_DIR
+    folders = {p.relative_to(static).as_posix() for p in static.rglob("*") if p.is_dir() and p.name != "__pycache__"}
+    assert folders and folders == set(studio_server.STATIC_SUBDIRS), folders ^ set(studio_server.STATIC_SUBDIRS)
+    served = studio_server._static_files()
+    for p in static.rglob("*"):
+        if p.is_file() and p.suffix in studio_server.STATIC_TYPES:
+            assert p.relative_to(static).as_posix() in served, p
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'(?m)^packages = \["src/femm_agent"\]$', text)          # the wheel: the whole package tree
+
+
+def test_the_sdist_carries_what_the_offline_studio_tests_need():
+    """CI runs the offline tests, the JS ones included, from an unpacked sdist: it needs the tests (goldens,
+    fixtures, tools) and the root package.json that marks the .js files as ES modules for node."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    sdist = text.split("[tool.hatch.build.targets.sdist]", 1)[1].split("\n[", 1)[0]
+    include = re.findall(r'"([^"]+)"', re.search(r"only-include = \[(.*?)\]", sdist, re.S).group(1))
+    exclude = re.findall(r'"([^"]+)"', re.search(r"exclude = \[(.*?)\]", sdist, re.S).group(1))
+    assert {"src", "tests", "package.json"} <= set(include)
+    assert json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["type"] == "module"
+    assert not any(e.endswith((".hpb", ".js", ".json")) or e.startswith("tests") for e in exclude), exclude
+    manifest = json.loads((ROOT / "tests" / "goldens" / "manifest.json").read_text(encoding="utf-8"))
+    for name in manifest["files"]:
+        assert (ROOT / "tests" / "goldens" / name).is_file(), name
+    assert (ROOT / "tests" / "fixtures" / "femm5_calc_summaries.json").is_file()

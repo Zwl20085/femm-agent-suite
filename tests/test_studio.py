@@ -1,4 +1,4 @@
-"""FEMM Studio offline: the HTTP API on 127.0.0.1 with a fake engine (templates, describe, validate
+"""FEMM Studio with the FEMM 5 backend offline: the HTTP API on 127.0.0.1 with a fake engine (templates, describe, validate
 with hints, preview, job lifecycle to a result, SSE event stream, queue and cancel), the security
 rules (Host, Origin, token, path traversal, content type) and the FEMM-missing mode."""
 import http.client
@@ -135,7 +135,7 @@ def test_page_and_static_files(studio):
     assert s == 200 and b"FEMM Studio" in body and h["Content-Type"].startswith("text/html")
     assert "script-src 'self'" in h["Content-Security-Policy"] and h["X-Frame-Options"] == "DENY"
     assert b"http://" not in body.replace(b"http://www.w3.org/2000/svg", b"")      # no external URL in the page
-    for name in ("studio.js", "studio.css", "favicon.svg"):
+    for name in ("js/main.js", "js/shell/dock.js", "base.css", "shell.css", "theme.js", "favicon.svg"):
         s, data, _ = req(studio, "GET", "/static/" + name, token=False)
         assert s == 200 and data
         assert b"https://" not in data and b"http://" not in data.replace(b"http://www.w3.org/2000/svg", b"")
@@ -249,28 +249,24 @@ def test_cogging_steps_minimum_rule_matches_the_server():
                 offers.clean_options(cog, {"steps": page - 1, "periods": p})   # one below it is refused
 
 
-def test_studio_js_minimum_follows_periods():
-    """Run studio.js's own dynMin / hintText (extracted from the file) under node."""
-    import re
+def test_page_offer_minimum_follows_periods():
+    """Run the page's own optValue / dynMin / hintText (js/offers.js) under node."""
     import shutil
     import subprocess
 
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
-    js = (Path(offers.__file__).parent / "static" / "studio.js").read_text(encoding="utf-8")
-    funcs = []
-    for name in ("optValue", "dynMin", "hintText"):
-        m = re.search(r"\n  function " + name + r"\(.*?\n  }\n", js, re.S)
-        assert m, name
-        funcs.append(m.group(0))
+    mod = (Path(studio_app.__file__).parent / "static" / "js" / "offers.js").resolve().as_uri()
     cog = _cogging_offer()
-    prog = ("const S = {offerOpts: {k: {}}};\n" + "".join(funcs) + f"const o = {json.dumps(cog)};\n"
-            f"const out = {json.dumps(PERIODS)}.map((p) => {{ S.offerOpts.k.periods = p; "
-            "return [dynMin(o, 'k', o.options[0]), hintText(o, 'k', o.options[0], dynMin(o, 'k', o.options[0]))]; });\n"
-            "delete S.offerOpts.k.periods; out.push([dynMin(o, 'k', o.options[0]), '']);\n"
+    prog = (f"import {{ dynMin, hintText }} from {json.dumps(mod)};\n"
+            f"const o = {json.dumps(cog)};\n"
+            f"const out = {json.dumps(PERIODS)}.map((p) => {{ const opts = {{ periods: p }}; "
+            "return [dynMin(o, opts, o.options[0]), hintText(o, opts, o.options[0], dynMin(o, opts, o.options[0]))]; });\n"
+            "out.push([dynMin(o, {}, o.options[0]), '']);\n"
             "console.log(JSON.stringify(out));\n")
-    res = json.loads(subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True).stdout)
+    res = json.loads(subprocess.run([node, "--input-type=module", "-e", prog], capture_output=True, text=True,
+                                    check=True).stdout)
     for p, (lo, hint) in zip(PERIODS, res):
         assert lo == offers.cogging_min_steps(p) and hint.startswith(f"steps: at least {lo} for ")
     assert res[-1][0] == offers.cogging_min_steps(1.0)                          # default periods
@@ -333,7 +329,9 @@ def test_headline_reads_list_entries():
 
 def test_params_used_marks_changes():
     full = templates.validate("solenoid", {"gap": 1.5})
-    used = studio_app.params_used("solenoid", full)
+    from femm_agent.studio.backends.femm5 import Femm5Backend
+
+    used = Femm5Backend().params_used("solenoid", full)
     assert [u["name"] for u in used] == [q["name"] for q in templates.describe("solenoid")["parameters"]]
     ch = [u["name"] for u in used if u["changed"]]
     assert ch == ["gap"]
@@ -664,7 +662,7 @@ def test_femm_missing_mode(tmp_path):
     st.srv = srv
     try:
         s, v, _ = req(st, "GET", "/api/status")
-        assert v["result"]["femm"] is False and v["result"]["doctor"]["checks"]
+        assert v["result"]["available"] is False and v["result"]["doctor"]["checks"]
         assert req(st, "GET", "/api/templates")[1]["ok"]
         s, v, _ = req(st, "POST", "/api/validate", {"template": "ipm", "params": {"gap": 0.8}})
         assert v["ok"]                                             # the form still validates offline
@@ -682,7 +680,10 @@ def test_cli_entry_points(monkeypatch):
     import femm_agent.studio as studio_pkg
 
     assert studio_pkg._parser().parse_args(["--port", "0", "--no-browser"]).no_browser
+    assert studio_pkg._parser().parse_args([]).backend == "femm5"
+    assert studio_pkg._parser().parse_args(["--backend", "mock"]).backend == "mock"
     text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     assert 'femm-studio = "femm_agent.studio:cli"' in text
     static = Path(studio_pkg.__file__).parent / "static"
-    assert {p.name for p in static.iterdir()} >= {"index.html", "studio.js", "studio.css", "favicon.svg"}
+    assert {p.name for p in static.iterdir()} >= {"index.html", "theme.js", "base.css", "shell.css", "favicon.svg"}
+    assert (static / "js" / "main.js").is_file() and not (static / "studio.js").exists()

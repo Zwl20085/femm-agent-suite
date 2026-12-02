@@ -1,0 +1,280 @@
+{
+ "field_small.hpb": {
+  "arrays": {
+   "A": {
+    "dtype": "float32",
+    "quantity": "magnetic vector potential",
+    "shape": [
+     12
+    ],
+    "unit": "Wb/m",
+    "values": [
+     0.0,
+     0.0009765625,
+     0.00390625,
+     0.0087890625,
+     0.001953125,
+     0.001953125,
+     0.00390625,
+     0.0078125,
+     0.00390625,
+     0.0029296875,
+     0.00390625,
+     0.0068359375
+    ]
+   },
+   "B": {
+    "dtype": "float32",
+    "quantity": "magnetic flux density",
+    "shape": [
+     12,
+     2
+    ],
+    "unit": "T",
+    "values": [
+     0.9765625,
+     -0.9765625,
+     1.953125,
+     -0.0,
+     0.0,
+     -2.9296875,
+     0.9765625,
+     -1.953125,
+     -0.9765625,
+     -4.8828125,
+     0.0,
+     -3.90625,
+     0.9765625,
+     -0.0,
+     1.953125,
+     0.9765625,
+     0.0,
+     -1.953125,
+     0.9765625,
+     -0.9765625,
+     -0.9765625,
+     -3.90625,
+     0.0,
+     -2.9296875
+    ]
+   },
+   "block": {
+    "dtype": "int32",
+    "quantity": "block index",
+    "shape": [
+     12
+    ],
+    "unit": "",
+    "values": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   },
+   "nodes": {
+    "dtype": "float32",
+    "quantity": "position",
+    "shape": [
+     12,
+     2
+    ],
+    "unit": "",
+    "values": [
+     0.0,
+     0.0,
+     1.0,
+     0.0,
+     2.0,
+     0.0,
+     3.0,
+     0.0,
+     0.0,
+     1.0,
+     1.0,
+     1.0,
+     2.0,
+     1.0,
+     3.0,
+     1.0,
+     0.0,
+     2.0,
+     1.0,
+     2.0,
+     2.0,
+     2.0,
+     3.0,
+     2.0
+    ]
+   },
+   "triangles": {
+    "dtype": "uint32",
+    "quantity": "connectivity",
+    "shape": [
+     12,
+     3
+    ],
+    "unit": "",
+    "values": [
+     0,
+     1,
+     5,
+     0,
+     5,
+     4,
+     1,
+     2,
+     6,
+     1,
+     6,
+     5,
+     2,
+     3,
+     7,
+     2,
+     7,
+     6,
+     4,
+     5,
+     9,
+     4,
+     9,
+     8,
+     5,
+     6,
+     10,
+     5,
+     10,
+     9,
+     6,
+     7,
+     11,
+     6,
+     11,
+     10
+    ]
+   }
+  },
+  "data_start": 1152,
+  "kind": "field",
+  "meta": {
+   "B_max_T": 4.979511243742954,
+   "B_p99_T": 4.874676744058127,
+   "absent": {},
+   "blocks": [
+    {
+     "circuit": null,
+     "class": "steel",
+     "group": 1,
+     "index": 0,
+     "material": "Steel",
+     "turns": null
+    },
+    {
+     "circuit": "A",
+     "class": "copper",
+     "group": 3,
+     "index": 1,
+     "material": "Copper",
+     "turns": 10.0
+    }
+   ],
+   "depth": 50.0,
+   "depth_unit": "mm",
+   "field_part": "real",
+   "frequency_Hz": 0.0,
+   "length_unit": "mm",
+   "n_elements": 12,
+   "n_nodes": 12,
+   "notes": [
+    "golden test bundle"
+   ],
+   "problem_type": "planar",
+   "source": "golden: tests/tools/regenerate_goldens.py",
+   "synthetic": true
+  },
+  "schema_version": "1.2"
+ },
+ "table_small.hpb": {
+  "arrays": {
+   "data": {
+    "dtype": "float64",
+    "quantity": "table",
+    "shape": [
+     4,
+     3
+    ],
+    "unit": "",
+    "values": [
+     0.0,
+     0.5,
+     1.0,
+     7.5,
+     -0.25,
+     null,
+     15.0,
+     0.125,
+     null,
+     22.5,
+     0.0009765625,
+     2.0
+    ]
+   }
+  },
+  "data_start": 512,
+  "kind": "table",
+  "meta": {
+   "columns": [
+    {
+     "name": "angle_deg",
+     "quantity": "rotor angle",
+     "unit": "deg"
+    },
+    {
+     "name": "torque_Nm",
+     "quantity": "torque",
+     "unit": "N*m"
+    },
+    {
+     "name": "flag",
+     "quantity": "",
+     "unit": ""
+    }
+   ],
+   "name": "cogging",
+   "source": "golden",
+   "synthetic": true,
+   "text_columns": {
+    "flag": {
+     "categories": [
+      "text"
+     ],
+     "codes": [
+      -1,
+      -1,
+      0,
+      -1
+     ]
+    }
+   },
+   "title": "Cogging torque (golden)"
+  },
+  "schema_version": "1.2",
+  "text": {
+   "2": [
+    null,
+    null,
+    "text",
+    null
+   ]
+  }
+ }
+}
