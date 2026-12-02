@@ -442,8 +442,10 @@ button.zoomable { border: 0; padding: 0; background: none; cursor: zoom-in; disp
 .tabs button { white-space: nowrap; flex: none; }
 .compare { overflow-x: auto; }
 .compare table.numbers { table-layout: auto; }
-.compare table.numbers .num { white-space: normal; overflow-wrap: anywhere; }
-.compare table.numbers td:first-child { overflow-wrap: anywhere; }
+/* numbers never break inside (a narrow pane scrolls the box sideways instead); labels wrap between words */
+.compare table.numbers .num { white-space: nowrap; overflow-wrap: normal; font-size: 11px; }
+.compare table.numbers .num .src { font-size: 10px; }
+.compare table.numbers td:first-child { overflow-wrap: break-word; min-width: 6.5em; }
 @media (max-width: 1180px) { .tabs button { padding: 6px 9px; } }
 .rule .rname, #rules summary { overflow-wrap: anywhere; }
 @media (max-width: 1180px) { .prow { grid-template-columns: minmax(0, 1fr) 5.2rem 2.1rem 1.2rem; } }
