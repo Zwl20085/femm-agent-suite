@@ -1,6 +1,7 @@
 """The `femm` MCP server: builds the server, the tool context, and registers every tool group."""
 from __future__ import annotations
 
+import functools
 import importlib
 import inspect
 import logging
@@ -39,10 +40,12 @@ INSTRUCTIONS = (
 # profile is "full" (every tool); README counts and the tests refer to it.
 PROFILES = ("full", "compact")
 COMPACT_TOOLS = frozenset({
-    "femm_status", "femm_doctor", "femm_session_open", "femm_selftest", "femm_star_repo",
-    "femm_new_document", "femm_open", "femm_save", "femm_problem_define",
-    "femm_draw_polygon", "femm_add_arcs", "femm_geometry_summary",
-    "femm_add_block_label", "femm_add_boundary", "femm_add_circuit",
+    "femm_status", "femm_doctor", "femm_session_open", "femm_session_list", "femm_session_close",
+    "femm_selftest", "femm_star_repo",
+    "femm_new_document", "femm_open", "femm_save", "femm_problem_define", "femm_file_summary",
+    "femm_draw_polygon", "femm_add_arcs", "femm_geometry_summary", "femm_set_group",
+    "femm_add_block_label", "femm_set_block_prop", "femm_add_boundary", "femm_add_circuit",
+    "femm_create_mesh",
     "femm_material_search", "femm_material_load",
     "femm_solve", "femm_load_solution",
     "femm_point_values", "femm_block_integral", "femm_circuit_results",
@@ -58,7 +61,13 @@ COMPACT_TOOLS = frozenset({
 })
 COMPACT_NOTE = (" Compact profile: only a core subset of the femm tools is registered; any other FEMM command "
                 "is one femm_call away (find it with femm_api_search), and the skills name tools of the full "
-                "profile (start the server without --profile compact to get them).")
+                "profile (start the server without --profile compact to get them). A hint or next step that "
+                "names a tool outside this profile says so.")
+# Why these beyond the build / solve / check loop: femm_session_list / femm_session_close are what the busy,
+# timeout and engine-gone hints tell the agent to call (femm_call cannot close a session);
+# femm_set_block_prop and femm_set_group are named by the circuit and moving-part hints; femm_create_mesh by
+# the mesh hints; femm_file_summary is the offline first step of the audit prompt. Every other tool a hint,
+# a next field or a prompt names gets compact_note's guidance (tests/test_compact_profile.py).
 
 log = logging.getLogger("femm_agent")
 
@@ -106,8 +115,9 @@ class _Registrar:
     """Wraps the MCP server so each `@mcp.tool()` is also recorded (name -> function, group)."""
 
     def __init__(self, server: Any, registry: dict[str, Callable[..., Any]], group: str, groups: dict[str, list[str]],
-                 allow: frozenset[str] | None = None):
+                 allow: frozenset[str] | None = None, known: set[str] | None = None):
         self._server = server
+        self._known = known             # every tool name of the full profile (for the compact guidance)
         self._registry = registry
         self._group = group
         self._groups = groups
@@ -120,6 +130,8 @@ class _Registrar:
             name = kwargs.get("name") or (args[0] if args and isinstance(args[0], str) else fn.__name__)
             if self._allow is not None and name not in self._allow:
                 return fn               # not in this profile: neither registered nor recorded
+            if self._allow is not None:
+                fn = _with_compact_guidance(fn, self._allow, self._known)
             self._registry[name] = fn
             self._groups.setdefault(self._group, []).append(name)
             return deco(fn)
@@ -127,6 +139,18 @@ class _Registrar:
 
     def __getattr__(self, item: str) -> Any:
         return getattr(self._server, item)
+
+
+def _with_compact_guidance(fn: Callable[..., Any], allow: frozenset[str], known: set[str] | None) -> Callable[..., Any]:
+    """The tool with ``_common.compact_guidance`` applied to its reply. functools.wraps keeps name, doc and
+    ``__wrapped__``, so ``inspect.signature(..., eval_str=True)`` (the MCP schema) resolves the original's
+    annotations in the original's module: the advertised schema is unchanged."""
+    from .tools._common import compact_guidance
+
+    @functools.wraps(fn)
+    def tool(*args: Any, **kwargs: Any) -> Any:
+        return compact_guidance(fn(*args, **kwargs), allow, known)
+    return tool
 
 
 def _server_class() -> type:
@@ -167,6 +191,9 @@ def build_server(sessions: SessionManager | None = None, include_engineering: bo
     ctx.extras["groups"] = groups
     ctx.extras["skipped_groups"] = skipped
     ctx.extras["profile"] = profile
+    ctx.extras["compact_allow"] = allow
+    known = _full_tool_names() if allow is not None else None
+    ctx.extras["known_tools"] = known
     for g in CORE_GROUPS + (ENGINEERING_GROUPS if include_engineering else []):
         try:
             mod = importlib.import_module(f".tools.{g}", __package__)
@@ -186,13 +213,27 @@ def build_server(sessions: SessionManager | None = None, include_engineering: bo
             skipped[g] = "no register(mcp, ctx)"
             continue
         try:
-            reg(_Registrar(mcp, registry, g, groups, allow), ctx)
+            reg(_Registrar(mcp, registry, g, groups, allow, known), ctx)
         except Exception as e:
             if g in CORE_GROUPS:
                 raise
             skipped[g] = f"register failed: {type(e).__name__}: {e}"
             log.warning("tool group %s failed to register:\n%s", g, traceback.format_exc())
     return mcp, ctx
+
+
+_FULL_NAMES: set[str] | None = None
+
+
+def _full_tool_names() -> set[str]:
+    """Every tool name of the full profile (registered once on a throwaway server, cached)."""
+    global _FULL_NAMES
+    if _FULL_NAMES is None:
+        import tempfile
+
+        _m, full = build_server(SessionManager(install=None, default_work_dir=tempfile.gettempdir()))
+        _FULL_NAMES = set(full.extras["tools"])
+    return _FULL_NAMES
 
 
 def parse_profile(argv: list[str]) -> str:

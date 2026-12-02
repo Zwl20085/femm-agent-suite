@@ -385,23 +385,35 @@ def register_resources(mcp: Any, ctx: ToolContext) -> None:
         ctx.extras["prompts"].append(fn.__name__)
         return mcp.prompt(name=fn.__name__, description=(fn.__doc__ or "").strip())(fn)
 
+    def for_profile(text: str) -> str:
+        # compact profile: one closing line names the tools of the text that this server does not register
+        allow = ctx.extras.get("compact_allow")
+        if allow is None:
+            return text
+        from ._common import compact_note
+
+        noted = compact_note(text, allow, ctx.extras.get("known_tools"))
+        if noted == text:
+            return text
+        return text + "\n\nThis server runs the compact profile." + noted[len(text):]
+
     @prompt
     def build_and_verify_device(device_description: str) -> str:
         """Build a FEMM model of a device and verify it: template or drawing, hand estimate, solve,
         health check, graded comparison, report with every doubt."""
-        return PROMPT_BUILD.format(device=device_description)
+        return for_profile(PROMPT_BUILD.format(device=device_description))
 
     @prompt
     def audit_fem_model(path: str) -> str:
         """Audit an existing .fem / .fee / .feh / .fec model or .ans solution: offline summary, solve a
         copy, health check, estimate, findings."""
-        return PROMPT_AUDIT.format(path=path)
+        return for_profile(PROMPT_AUDIT.format(path=path))
 
     @prompt
     def port_femm42_script(script_path: str) -> str:
         """Port a FEMM 4.2 Lua or pyFEMM script to FEMM 5: renamed materials, pyFEMM-only helpers,
         command checks, verification."""
-        return PROMPT_PORT.format(script_path=script_path)
+        return for_profile(PROMPT_PORT.format(script_path=script_path))
 
 
 def _has_ref(name: str, reference: str) -> bool:

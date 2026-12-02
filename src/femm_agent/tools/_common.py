@@ -1,6 +1,7 @@
 """Shared plumbing for every tool group: the envelope, hints, and the tool context."""
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
@@ -75,6 +76,39 @@ MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
     ("currents must", "Pass currents as a list of non-zero amps, e.g. currents=[1, 2, 5, 10]."),
 )
 DEFAULT_INPUT_HINT = "Check the arguments against the tool description (units, list shapes, names)."
+
+
+COMPACT_TOOL_NOTE_START = " (not in the compact profile: "
+_TOOL_NAME = re.compile(r"\bfemm_[a-z0-9_]+")
+
+
+def compact_note(text: str, allowed: set[str] | frozenset[str], known: set[str] | None = None) -> str:
+    """``text`` plus, when it names femm_* tools outside ``allowed`` (the tools registered in the compact
+    profile), one note naming them and how to reach them. ``known`` (all tool names of the full profile)
+    keeps non-tool words such as femm_agent out of the note."""
+    if not isinstance(text, str) or COMPACT_TOOL_NOTE_START in text:
+        return text
+    missing = sorted({n for n in _TOOL_NAME.findall(text) if n not in allowed and (known is None or n in known)})
+    if not missing:
+        return text
+    return (text + COMPACT_TOOL_NOTE_START + ", ".join(missing) + ": reach the FEMM command with femm_call "
+            "(femm_api_search finds it), or restart the server with --profile full)")
+
+
+def compact_guidance(out: Any, allowed: set[str] | frozenset[str], known: set[str] | None = None) -> Any:
+    """A tool reply with :func:`compact_note` applied to its error hint and its ``next`` fields (top level
+    and in ``result``). Used by the compact profile's registrar; other replies pass through unchanged."""
+    if not isinstance(out, dict):
+        return out
+    err = out.get("error")
+    if isinstance(err, dict) and isinstance(err.get("hint"), str):
+        err["hint"] = compact_note(err["hint"], allowed, known)
+    if isinstance(out.get("next"), str):
+        out["next"] = compact_note(out["next"], allowed, known)
+    res = out.get("result")
+    if isinstance(res, dict) and isinstance(res.get("next"), str):
+        res["next"] = compact_note(res["next"], allowed, known)
+    return out
 
 
 def message_hint(message: str) -> str | None:

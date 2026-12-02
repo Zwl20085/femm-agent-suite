@@ -397,4 +397,4 @@ def test_tools_list_size_ceiling(tmp_path):
     mcp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path))
     comp, _ = build_server(SessionManager(install=None, default_work_dir=tmp_path), profile="compact")
     assert _tools_list_bytes(mcp) <= 97_200
-    assert _tools_list_bytes(comp) <= 59_000
+    assert _tools_list_bytes(comp) <= 63_000      # 62,340 measured with the 54 compact tools (review 3)
