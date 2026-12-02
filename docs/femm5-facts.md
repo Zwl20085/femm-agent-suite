@@ -728,6 +728,31 @@ otor_method='rotate'), whose cogging at the
   with 1000 poles 835k (47 s). These validate on purpose (no measured failure); the mesh sizes are
   parameters.
 
+- **Mesh size estimate** (0.3.0, build 06Oct2026, 2026-12-02; `mesh_estimate.py`,
+  `tests/test_mesh_estimate.py`). Element counts from `mi_analyze` + `mo_numelements`, against the
+  pre-solve estimate (area / (0.43 h^2) + 2 P / h + 4 sum ds (1/w - 1/h) per labelled face, automesh
+  size = node bounding-box diagonal / 70, 720 elements per planar `mi_makeABC` shell):
+
+  | Case | FEMM 5 | Estimate | Ratio |
+  |---|---:|---:|---:|
+  | spm / ipm v / ipm flat / spm_outer defaults | 9,676 / 22,418 / 21,616 / 23,740 | 9,826 / 20,988 / 20,431 / 19,722 | 1.02 / 0.94 / 0.95 / 0.83 |
+  | induction / inductor_ei / transformer defaults | 59,799 / 18,130 / 19,226 | 50,851 / 16,197 / 19,303 | 0.85 / 0.89 / 1.00 |
+  | solenoid / ccore / coilgun / round_wire defaults | 15,792 / 15,074 / 9,855 / 10,750 | 8,896 / 14,020 / 6,646 / 12,517 | 0.56 / 0.93 / 0.67 / 1.16 |
+  | spm sector 2; spm_outer rotate | 5,270; 18,790 | 4,795; 20,688 | 0.91; 1.10 |
+  | spm mesh_gap 0.1; mesh_iron = mesh_coil = 0.8; ipm mesh_gap 0.15 + mesh_magnet 0.4 | 76,320; 30,970; 56,908 | 75,138; 35,233; 56,210 | 0.98; 1.14; 0.99 |
+  | transformer mesh 0.3; round_wire mesh_wire 0.05 | 47,760; 84,009 | 51,533; 83,657 | 1.08; 1.00 |
+  | gap 0.05 mm: ccore / inductor_ei / solenoid | 17,428 / 18,708 / 16,011 | 26,186 / 22,291 / 11,206 | 1.50 / 1.19 / 0.70 |
+  | gap 0.02 mm: spm / induction / spm_outer | 148,158 / 100,281 / 891,974 | 220,288 / 110,026 / 495,024 | 1.49 / 1.10 / 0.55 |
+  | spm_outer 1000 poles; spm stator_or 1000 mm | 834,616; 1,176,373 | 529,767; 1,180,584 | 0.63; 1.00 |
+
+  Solve times on the same machine: 148k 5.4 s, 835k 25 s, 1.18M 38 s (magnetostatic); induction
+  (50 Hz time-harmonic) 60k 10 s, 100k 123 s; spm_outer gap 0.02 mm 205 s. ipm with a 0.02 mm gap
+  gave no solution within 900 s (stopped; no element count; estimate 407k, so it warns).
+  With smart mesh on (FEMM 5's default) an automesh square meshes to about 9,100 elements whatever
+  its size (10, 100, 1000 mm); with smart mesh off the same square is 2 elements. `templates.build`
+  warns above 200k estimated elements (about 8 s per static solve, 4 min for a 31-step cogging run;
+  the estimate is within a factor 1.85 of FEMM's count on these cases).
+
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 
   | Template | Quantity | Measured | Criterion |

@@ -278,6 +278,7 @@
     $("#template-units").textContent = "lengths in " + S.schema.units;
     buildForm();
     S.preview = null;
+    meshWarning(null);
     renderOffers([]);
     schedule(0);
   }
@@ -476,6 +477,7 @@
       if (!(f && fieldError(f, v.error))) showMsg($("#form-error"), v.error);
       else showMsg($("#form-error"), null);
       S.preview = null;
+      meshWarning(null);
       renderOffers([]);
       geoState("parameters not valid: preview not updated");
       updateRunButton();
@@ -493,6 +495,7 @@
     if (seq !== S.previewSeq) return;
     if (!r.ok) {
       S.preview = null;
+      meshWarning(null);
       renderOffers([]);
       if (r.doctor) { renderDoctor(r.doctor); geoOverlay(doctorBox()); }
       else geoOverlay(el("div", { class: "box" }, el("strong", { text: r.error.message }), el("p", { class: "muted", text: r.error.hint || "" })));
@@ -501,6 +504,7 @@
       return;
     }
     S.preview = r.result;
+    meshWarning(r.result.meta);
     drawGeometry(r.result.geometry, S.lastTpl !== tpl);
     S.lastTpl = tpl;
     renderOffers(r.result.offers);
@@ -508,6 +512,14 @@
     const ms = Math.round(performance.now() - t0);
     geoState(r.result.cached ? `preview (cached, ${ms} ms)` : `preview built in ${ms} ms`);
     updateRunButton();
+  }
+
+  // templates.mesh_check: a large estimated mesh is shown under the form before anything runs (never refused)
+  function meshWarning(meta) {
+    const est = meta && meta.mesh_estimate;
+    const node = $("#form-warning");
+    if (!est || !est.warning) { showMsg(node, null); return; }
+    showMsg(node, { message: `Large mesh: ${est.warning}` });
   }
 
   function doctorBox() {

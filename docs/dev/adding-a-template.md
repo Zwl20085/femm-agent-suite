@@ -28,7 +28,8 @@ For an agent that is about to add or change a template. Offline tests need no FE
    - Sequence used by the device builders: `newdocument`, `mi_probdef`, `mi_getmaterial` for `Air` and `Copper`, steel through `benchmarks._material` (accepts `linear:<mu_r>`), circuits, geometry, labels through `benchmarks._label`, `mi_makeABC`, `benchmarks._save`, then the estimate.
    - `_Sketch` (devices) draws shared edges once. `benchmarks._draw_slotted_stator` draws parallel-slot stators.
    - Group numbers in use: rotor 1, stator iron 2, coils 3, rotate-and-remesh air ring 10, induction bars 4; `ccore`, `inductor_ei` and `solenoid`: moving or upper part 1.
-   - `templates.build` calls `validate`, then the builder, then adds `template`, `family` and `parameters` to the metadata.
+   - `templates.build` calls `validate`, then the builder, then adds `template`, `family`, `parameters` and `mesh_estimate` to the metadata.
+   - `mesh_estimate` replays the builder into `mesh_estimate._Recorder`, which understands `mi_addnode`, `mi_addsegment`, `mi_addarc`, `mi_drawline`, `mi_drawrectangle`, `mi_addblocklabel` / `mi_selectlabel` / `mi_setblockprop`, `mi_makeABC`, `mi_smartmesh` and `mi_probdef`. A builder that draws with anything else (`mi_copyrotate`, `mi_mirror`, `mi_moverotate`, DXF import) is estimated without those parts: teach the recorder the command, and add the new template's default and one extreme case, measured with `mo_numelements`, to `MEASURED` in `tests/test_mesh_estimate.py`.
 5. **Metadata.** Return the keys in the table below. Offers depend on keys, never on the template name.
 6. **Estimate.** Put analytic references in `meta["estimate"]` with `notes` and `tolerance` = `{key: fraction}`.
    - The Studio grades a row PASS / CHECK / FAIL only when `tolerance[key]` exists. Without it the row is `INFO` (FEM, estimate, ratio).
@@ -65,6 +66,7 @@ For an agent that is about to add or change a template. Offline tests need no FE
 | `probe_gap_point` = [x, y] | `app.py` reads \|B\| there after the solve; compared with `estimate.gap_B_T`. |
 | `health_not_applicable` = {rule: reason} | Passed to `diagnostics.run` by the Studio and in `reproduce.py`; `round_wire` sets it. |
 | `estimate`, `tolerance` | See step 6. |
+| `mesh_estimate`, `warnings` | Added by `templates.build` (`templates.mesh_check`); the Studio shows the warning under the form. |
 | `path` | Removed from the metadata sent to the page. |
 
 Branches are exclusive: `rotate_groups` and `poles`, else `slip_test`, else `motion` / `inductance_test`.

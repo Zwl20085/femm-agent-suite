@@ -124,7 +124,7 @@ def test_benchmark_templates_emit_the_benchmark_commands(name):
     meta_b = benchmarks.BUILDERS[name](b, "m/x.fem")
     assert a.calls == b.calls
     assert meta_t["template"] == name and meta_t["parameters"] == templates.validate(name, {})
-    assert {k: v for k, v in meta_t.items() if k not in ("template", "family", "parameters")} == meta_b
+    assert {k: v for k, v in meta_t.items() if k not in ("template", "family", "parameters", "mesh_estimate")} == meta_b
 
 
 def _labels(rec):

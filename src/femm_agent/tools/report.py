@@ -37,8 +37,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         `force_groups` vs `reaction_groups`; `flux_lines`: two cuts [[[x1,y1],[x2,y2]], [[x3,y3],[x4,y4]]]
         that must carry equal flux; `b_limit`: saturation threshold, T. `not_applicable`: {rule_name:
         reason} for rules that do not apply by design (still computed, listed with ok=null; templates
-        return it as health_not_applicable; unknown names are an input error; femm_report reuses it for
-        the same model). Returns {checks: [{name,
+        return it as health_not_applicable; unknown names are an input error; femm_report reuses it).
+        Returns {checks: [{name,
         ok, value, expected, tolerance, message}], summary, facts}; summary.verdict PASS (none failed, >= 1
         passed, none inconclusive), CHECK (nothing applicable or some ok=null) or FAIL. Marks the session
         `checked` until the next solve/load. Self-consistent wrong models pass: also compare a key number
@@ -66,10 +66,9 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         model; the health and field sections also need a magnetics solution (femm_solve), else they are skipped
         and named in `warnings`. `include` (default all): model, health, field, experiments; `experiment_files`:
         result .json paths (default this session's experiments); `zoom` [xmin,xmax,ymin,ymax] for the |B| map;
-        `notes` free text. `not_applicable`: {rule_name: reason} for the health section, as in
-        femm_health_check (e.g. a template's health_not_applicable); omitted, the report reuses what the last
-        femm_health_check on this same model was given ({} if none); `health_not_applicable` in the result
-        says which map was used and where it came from. Returns the written paths, warnings,
+        `notes` free text. `not_applicable`: {rule_name: reason} for the health section as in femm_health_check;
+        omitted: the map the last femm_health_check on this model was given (result `health_not_applicable`
+        says which). Returns the written paths, warnings,
         experiments_included and `doubts`: reasons not to
         take the numbers at face value ("health check not run on this session", "no analytic estimate
         attached", "planar depth left at default", experiments with failing checks). Relay every doubt to the

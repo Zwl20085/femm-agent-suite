@@ -105,7 +105,9 @@ The winding is single-layer, laid out by `spm_slot_phases` (phase A's axis and t
 `femm_template_list` lists every parametric template; `femm_template_describe(name)` gives each
 parameter's type, unit, default, bounds and group; `femm_template_build(name, params)` checks the
 parameters (unknown names, ranges, geometry that does not fit, infeasible windings) before FEMM
-runs, builds, and returns the metadata. Besides the four benchmarks (ccore, coilgun, spm,
+runs, builds, and returns the metadata, including `mesh_estimate`: an element count estimated before
+any solve, with a `warning` above 200k (a 0.02 mm gap, a small mesh size, hundreds of poles). Tell
+the user before solving such a model; it is valid, only slow. Besides the four benchmarks (ccore, coilgun, spm,
 round_wire):
 
 - `ipm`: inner-rotor interior-PM machine, `layout` "v" (two magnets per pole, `v_angle`, centre

@@ -87,6 +87,13 @@ Experiments
   `femm_report` takes the same argument for its health section and, without it, reuses the map the
   last `femm_health_check` on the same model was given (`health_not_applicable` in its result says
   which); a report on round_wire no longer lists that rule as a FAIL.
+- Pre-solve mesh size estimate (`mesh_estimate.py`, `templates.mesh_check`): the builder is replayed
+  into a geometry recorder and the drawing's faces get area, perimeter and thin-gap terms fitted to
+  FEMM 5 element counts (26 cases, estimate / actual 0.55-1.50; `docs/femm5-facts.md`, "Mesh size
+  estimate"). `templates.build` adds `mesh_estimate` to the metadata (so `femm_template_build`
+  returns it) and, above 200k estimated elements, a `warning` that is also in `warnings`; the Studio
+  shows it under the form before a run. Nothing is refused: thin gaps, small mesh sizes and many
+  poles remain valid parameters.
 - Studio: the cogging `steps` field's minimum and hint follow `periods` (13 samples per period,
   `offers.COGGING_MIN_RULE`, the rule the server enforces) instead of a fixed 13.
 - `femm_run_lua` no longer passes the script path and arguments through `cmd /c femm-lua.bat`, where

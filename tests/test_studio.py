@@ -169,6 +169,8 @@ def test_preview_geometry_and_offers(studio):
     pv = v["result"]
     g = pv["geometry"]
     assert g["closed_outlines"] >= 1 and g["counts"]["labels"] == 20 and len(g["labels"]) == 20
+    est = pv["meta"]["mesh_estimate"]                     # shown under the form when it carries a warning
+    assert est["elements"] > 1000 and est["warning"] is None and est["threshold"] == 200_000
     assert {lab["class"] for lab in g["labels"]} >= {"steel", "magnet", "copper", "air"}
     assert all("magdir" in lab for lab in g["labels"] if lab["class"] == "magnet")
     assert {o["id"] for o in pv["offers"]} == {"cogging", "back_emf", "torque_vs_angle", "inductance_dq", "dq_map",
