@@ -42,12 +42,27 @@ def reg(tmp_path_factory):
     return ctx.extras
 
 
+def _git_tracked() -> set[Path] | None:
+    """Files git tracks in this checkout, or None outside a git checkout (an unpacked sdist). Untracked
+    notes in a working tree (local review documents) must not change what the suite collects: the
+    test count is then the same in every checkout of one commit."""
+    if not (ROOT / ".git").exists():
+        return None
+    import subprocess
+    try:
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {(ROOT / p).resolve() for p in out.decode("utf-8").split("\0") if p}
+
+
 def _md_files() -> list[Path]:
     files = [ROOT / n for n in ("README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "CHANGELOG.md")]
     for d in ("docs", "examples", "data"):
         files += sorted((ROOT / d).rglob("*.md"))
     files += sorted(SKILLS.rglob("*.md"))
-    return [f for f in files if f.is_file()]
+    tracked = _git_tracked()
+    return [f for f in files if f.is_file() and (tracked is None or f.resolve() in tracked)]
 
 
 def _read(p: Path) -> str:
