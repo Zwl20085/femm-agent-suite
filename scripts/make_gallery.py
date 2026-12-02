@@ -62,7 +62,8 @@ CASES = [
     ("ipm_v_efficiency", "ipm", {"layout": "v"}, "Interior-PM motor, V magnets: torque-speed and efficiency map"),
 ]
 ROTATING = {"spm", "ipm_v", "ipm_flat", "spm_outer"}
-EFFICIENCY = {"ipm_v_efficiency"}       # the efficiency-map figure only (no geometry / field / cogging again)
+EFFICIENCY = {"ipm_v_efficiency"}
+NEGLECTED_TEXT = "magnet eddy, PWM, AC copper, stray and mechanical loss neglected"       # the efficiency-map figure only (no geometry / field / cogging again)
 
 
 # ============================================================================= small helpers
@@ -895,9 +896,10 @@ def efficiency_figure(r: dict, lim: dict, path: Path) -> int:
     for ax in (a1, a2):
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
-    fig.text(0.01, 0.01, "Static solves (flux-linkage map averaged over rotor positions); losses are an estimate, see "
-                         "the doubts in the result. Not a transient simulation.", fontsize=7, color=INK2)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.text(0.01, 0.01, "Static solves (flux-linkage map averaged over rotor positions), not a transient simulation.\n"
+                         "Efficiency is an ESTIMATE: copper (estimated DC R) + iron (FEMM 5 example coefficients); "
+                         f"{NEGLECTED_TEXT}.", fontsize=7, color=INK2)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     return save_png(fig, path, colors=96)
 
 

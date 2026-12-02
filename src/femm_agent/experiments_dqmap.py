@@ -222,6 +222,10 @@ def _resistance(r_phase: float | None, winding: dict | None) -> tuple[float, dic
 
 # ============================================================================= efficiency_map
 
+NEGLECTED_LOSSES = ("magnet eddy current", "PWM harmonics", "AC copper (skin / proximity)", "stray load",
+                    "mechanical (unless given)")
+"""Short list for summaries and captions; ``NEGLECTED`` below is the long form in ``doubts``."""
+
 NEGLECTED = ("magnet eddy-current loss neglected", "PWM harmonic loss (copper and iron) neglected",
              "AC copper loss (skin / proximity effect) neglected: DC resistance only",
              "stray load loss neglected",
@@ -386,6 +390,9 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
     p_env = [e for e in env if e.get("torque")]
     summary: dict[str, Any] = {
         "estimate": True, "loss_model": label,
+        "neglected_losses": [x for x in NEGLECTED_LOSSES
+                             if not (x.startswith("mechanical") and (mech_loss_W or mech_loss_W_per_rpm))]
+        + ([] if coeffs is not None else ["iron"]),
         "i_max_A": float(i_max), "v_max_V": vmax, "v_dc_V": float(v_dc) if v_dc is not None else None,
         "voltage_limit": "V_dc / sqrt(3), linear SVPWM" if v_dc is not None else "given peak phase voltage",
         "r_phase_ohm": r, "r_phase_source": r_info.get("source"),
@@ -464,7 +471,9 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
         ("efficiency", lambda path: plotting.plot_efficiency_map(path, sp, levels, eta_grid,
                                                                  env_speed=[e["speed_rpm"] for e in env],
                                                                  env_torque=[e.get("torque") for e in env],
-                                                                 title=title_eta)),
+                                                                 title=title_eta,
+                                                                 note="ESTIMATE; neglected: "
+                                                                      + ", ".join(summary["neglected_losses"]))),
         ("trajectory", lambda path: plotting.plot_dq_trajectory(path, m["id_A"], np.asarray(m["iq_A"])[half:],
                                                                 np.asarray(tq_grid)[:, half:], i_max=i_max,
                                                                 mtpa=[(q["id"], q["iq"]) for q in mtpa],

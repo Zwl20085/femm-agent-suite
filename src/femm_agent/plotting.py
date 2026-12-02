@@ -239,7 +239,8 @@ def plot_envelope(path: str | Path, speed_rpm, torque, power_kw, *, base_speed_r
 
 
 def plot_efficiency_map(path: str | Path, speeds, torques, eta, *, env_speed=None, env_torque=None,
-                        title: str = "Efficiency map (estimate)", label: str = "efficiency (%)") -> str | None:
+                        title: str = "Efficiency map (estimate)", label: str = "efficiency (%)",
+                        note: str | None = None) -> str | None:
     """Filled contours of ``eta`` (2D, [torque, speed], NaN outside the envelope, in %) with the
     envelope drawn on top."""
     plt = _plt()
@@ -268,7 +269,11 @@ def plot_efficiency_map(path: str | Path, speeds, torques, eta, *, env_speed=Non
                 color=INK, linewidth=1.6)
     _style(ax, title, "speed (rpm)", "torque (N*m)")
     ax.grid(False)
-    fig.tight_layout()
+    if note:
+        fig.text(0.01, 0.01, note, fontsize=7, color=INK2)
+        fig.tight_layout(rect=(0, 0.04, 1, 1))
+    else:
+        fig.tight_layout()
     fig.savefig(path, facecolor=SURFACE)
     plt.close(fig)
     return str(path)

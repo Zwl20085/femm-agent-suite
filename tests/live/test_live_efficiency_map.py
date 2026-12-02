@@ -18,7 +18,8 @@ coefficients on a 3 x 3 loss grid:
     before the run (the hand estimate leaves out harmonics, tooth tips and the non-uniform B, all of
     which raise the FEM-based value, so the expected ratio is above 1);
 (f) total run time, grid, solves.
-spm_outer runs end to end without FAIL; the MCP tool runs a small map.
+spm_outer runs end to end without FAIL and gets (e) too; (b) is repeated under saturation on the ipm with the
+map extended to 2.5 x i_max (SAT_TOL, fixed before the run); the MCP tool runs a small map.
 """
 import math
 import time
@@ -75,6 +76,13 @@ def ipm(femm_install, tmp_path_factory):
 @pytest.fixture(scope="module")
 def spm(femm_install, tmp_path_factory):
     r = _run(femm_install, tmp_path_factory, "spm", 49840, rotor_method="age")
+    yield r
+    r["link"].close()
+
+
+@pytest.fixture(scope="module")
+def spm_outer(femm_install, tmp_path_factory):
+    r = _run(femm_install, tmp_path_factory, "spm_outer", 49860)
     yield r
     r["link"].close()
 
@@ -146,26 +154,28 @@ def test_off_grid_points_b(which, request):
 
 
 def _hand_geometry(meta):
+    """Teeth (bore to slot bottom, minus slots and openings) and yoke volumes (m^3) and a mid-tooth and a
+    mid-yoke point (r, deg). Inner stator of spm_outer: slots cut inwards from the bore, yoke down to
+    stator_ir."""
     par = meta["parameters"]
     rad = meta["radii_mm"]
     q = meta["slots"]
-    if meta.get("kind") == "spm":
-        bore = rad["bore"]
-        off = 180.0 / q
-    else:
-        bore = rad["bore"]
-        off = meta["winding"]["slot_offset_deg"]
-    r_bot = bore + par["tip_h"] + par["slot_depth"]
-    r_out = rad["outer"]
-    a_teeth = math.pi * (r_bot ** 2 - bore ** 2) - q * (par["slot_w"] * par["slot_depth"] + par["slot_open"] * par["tip_h"])
-    a_yoke = math.pi * (r_out ** 2 - r_bot ** 2)
+    bore = rad["bore"]
+    off = 180.0 / q if meta.get("kind") == "spm" else meta["winding"]["slot_offset_deg"]
+    inward = meta.get("kind") == "spm_outer"
+    d = -1.0 if inward else 1.0
+    r_bot = bore + d * (par["tip_h"] + par["slot_depth"])
+    r_yoke_end = par["stator_ir"] if inward else rad["outer"]
+    a_teeth = abs(math.pi * (r_bot ** 2 - bore ** 2)) - q * (par["slot_w"] * par["slot_depth"]
+                                                              + par["slot_open"] * par["tip_h"])
+    a_yoke = abs(math.pi * (r_yoke_end ** 2 - r_bot ** 2))
     depth = par["depth"]
-    tooth_pt = (bore + par["tip_h"] + par["slot_depth"] / 2, off + 180.0 / q)
-    yoke_pt = ((r_bot + r_out) / 2, off + 180.0 / q)
+    tooth_pt = (bore + d * (par["tip_h"] + par["slot_depth"] / 2), off + 180.0 / q)
+    yoke_pt = ((r_bot + r_yoke_end) / 2, off + 180.0 / q)
     return a_teeth * depth * 1e-9, a_yoke * depth * 1e-9, tooth_pt, yoke_pt
 
 
-@pytest.mark.parametrize("which", ["ipm", "spm"])
+@pytest.mark.parametrize("which", ["ipm", "spm", "spm_outer"])
 def test_iron_loss_vs_hand_estimate_e(which, request):
     r = request.getfixturevalue(which)
     res, meta = r["res"], r["meta"]
@@ -195,25 +205,89 @@ def test_iron_loss_vs_hand_estimate_e(which, request):
     assert 1 / HAND_FACTOR <= ratio <= HAND_FACTOR
 
 
-def test_spm_outer_end_to_end(femm_install, tmp_path_factory):
-    r = _run(femm_install, tmp_path_factory, "spm_outer", 49860)
-    try:
-        res = r["res"]
-        RESULTS["spm_outer: verdict / failing"] = f"{res['health_summary']['verdict']} / {res['health_summary']['failing']}"
-        for c in res["health"]:
-            RESULTS[f"spm_outer: {c['name']}"] = c["value"] if isinstance(c["value"], float) else str(c["ok"])
-        for k in ("base_speed_rpm", "max_speed_rpm", "peak_torque_Nm", "peak_efficiency"):
-            RESULTS[f"spm_outer: {k}"] = res["summary"][k] if res["summary"][k] is not None else "unbounded"
-        assert res["health_summary"]["failed"] == 0, res["health_summary"]
-        assert all(Path_exists(v) for kk, v in res["files"].items() if kk.startswith("png_"))
-    finally:
-        r["link"].close()
+def test_spm_outer_end_to_end(spm_outer):
+    res = spm_outer["res"]
+    RESULTS["spm_outer: verdict / failing"] = f"{res['health_summary']['verdict']} / {res['health_summary']['failing']}"
+    RESULTS["spm_outer: i_max A / v_dc V"] = f"{spm_outer['drive']['i_max']} / {spm_outer['drive']['v_dc']}"
+    for c in res["health"]:
+        RESULTS[f"spm_outer: {c['name']}"] = c["value"] if isinstance(c["value"], float) else str(c["ok"])
+    for k in ("base_speed_rpm", "max_speed_rpm", "peak_torque_Nm", "max_power_W", "peak_efficiency", "r_phase_ohm"):
+        RESULTS[f"spm_outer: {k}"] = res["summary"][k] if res["summary"][k] is not None else "unbounded"
+    assert res["health_summary"]["failed"] == 0, res["health_summary"]
+    assert res["summary"]["neglected_losses"] and res["doubts"]
+    assert all(Path_exists(v) for kk, v in res["files"].items() if kk.startswith("png_"))
 
 
 def Path_exists(p):
     from pathlib import Path
 
     return Path(p).is_file()
+
+
+SAT_FACTOR = 2.5
+SAT_TOL = 0.02
+"""Off-grid check under saturation, fixed before the first run: the map grid extended to 2.5 x the Studio
+default i_max on the ipm, the same 5 off-grid fractions and the same 2 % level as acceptance (b). Reason for
+keeping 2 %: it is the acceptance level of the map; the spline's truncation error on a hard knee inside one
+grid cell is 2 % on a 7-point axis (tests/test_performance.py), so a realistic saturating map should pass and a
+map whose curvature the grid does not resolve should fail and be flagged, not tolerated."""
+
+
+def test_off_grid_under_saturation_b2(femm_install, tmp_path_factory):
+    out = tmp_path_factory.mktemp("sat_ipm")
+    link = ipc.launch(femm_install, port=ipc.pick_free_port(49880))
+    try:
+        model = (out / "ipm.fem").as_posix()
+        meta = templates.build(link, "ipm", model)
+        i_max = SAT_FACTOR * offers.pm_drive_defaults(meta)["i_max"]
+        t0 = time.time()
+        res = ed.dq_map(link, i_max=i_max, poles=meta["poles"], slots=meta["slots"], gap_boundary="AGE",
+                        rotate_groups=meta["rotate_groups"], out_dir=out, restore_path=model)
+        RESULTS["sat ipm: i_max / solves / s"] = f"{i_max:g} / {res['timing']['solves']} / {time.time() - t0:.1f}"
+        m = ed.dqmap.load_map(res["files"]["map_npz"])
+        fm = pf.FluxMap.from_dict(m, "fem")
+        # nonlinearity: incremental inductances at the origin vs the far corner of the map
+        ldq = {k: float(f(*pt, **d)) for k, f, pt, d in (
+            ("Ld(0,0)", fm.sd, (0.0, 0.0), {"dx": True}), ("Ld(-imax,imax)", fm.sd, (-i_max, i_max), {"dx": True}),
+            ("Lq(0,0)", fm.sq, (0.0, 0.0), {"dy": True}), ("Lq(0,imax)", fm.sq, (0.0, i_max), {"dy": True}),
+            ("Lq(-imax,imax)", fm.sq, (-i_max, i_max), {"dy": True}))}
+        for k, v in ldq.items():
+            RESULTS[f"sat ipm: {k} mH"] = v * 1e3
+        RESULTS["sat ipm: Lq(0,imax) / Lq(0,0)"] = ldq["Lq(0,imax)"] / ldq["Lq(0,0)"]
+        for c in res["health"]:
+            RESULTS[f"sat ipm: {c['name']}"] = c["value"]
+        p = meta["pole_pairs"]
+        angles = [float(a) for a in m["angles_deg"]]
+        ops = Ops(link)
+        worst = 0.0
+        try:
+            for fd, fq in OFF_GRID:
+                i_d, i_q = fd * i_max, fq * i_max
+                acc = []
+                for a in angles:
+                    link.call("mi_modifyboundprop", "AGE", 10, a)
+                    for c, v in ex.dq_currents({"poles": 2 * p, "id": i_d, "iq": i_q}, a).items():
+                        ops.set_current(c, v)
+                    ops.solve()
+                    t = ops.rotor_gap_torque("AGE", "inner")
+                    fl = [as_float(ops.circuit(c)["flux"]) for c in "ABC"]
+                    acc.append((*estimate.park(*fl, math.radians(p * a)), t))
+                    ops.close_post()
+                pd, pq, t = np.mean(acc, axis=0)
+                ipd, ipq = (float(x) for x in fm.psi(i_d, i_q))
+                it = float(fm.torque(i_d, i_q))
+                e_psi = max(abs(ipd - pd), abs(ipq - pq)) / math.hypot(pd, pq)
+                e_t = abs(it - t) / abs(t)
+                RESULTS[f"sat ipm: off-grid ({i_d:.3g}, {i_q:.3g}) A err psi / T"] = f"{e_psi:.3%} / {e_t:.3%}"
+                worst = max(worst, e_psi, e_t)
+        finally:
+            link.call("mi_modifyboundprop", "AGE", 10, 0)
+            for c in "ABC":
+                ops.set_current(c, 0)
+        RESULTS["sat ipm: off-grid worst"] = worst
+        assert worst <= SAT_TOL
+    finally:
+        link.close()
 
 
 def test_mcp_tools_small_map(tools):

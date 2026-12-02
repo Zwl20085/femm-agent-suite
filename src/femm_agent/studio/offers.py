@@ -255,11 +255,27 @@ def pm_drive_defaults(meta: dict) -> dict[str, Any]:
     return {"i_max": i_max, "v_dc": v_dc, "iron_loss": iron, "age": age}
 
 
+DQ_SOLVE_LIMIT = 1000
+"""Solves one dq-map / efficiency-map job may request: the map takes 3 grid^2 + 7, the iron-loss sweeps
+9 x the positions per electrical period (36 on the 24-slot 4-pole ipm). The ipm default is 478 solves in
+6.3 min (0.8 s per solve with the bulk reads, measured); 1000 keeps a job near 15 min. The general
+STEP_LIMIT (361) is a per-sweep step count and would forbid the default ipm efficiency map."""
+
+
+def dq_map_solves(grid: int, iron_solves: int = 0) -> int:
+    return 3 * grid * grid + 7 + iron_solves
+
+
 def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
+    from ..dqmap import loss_steps_default
+
     d = pm_drive_defaults(meta)
     grid = _opt("grid", "grid points per axis", "int", 7, "1", min=4, max=15,
-                hint="the map is grid x grid points (id from -i_max to 0, iq from 0 to i_max), each the mean of 3 rotor "
-                     "positions over 60 deg elec: 3 grid^2 + 6 solves")
+                hint=f"the map is grid x grid points (id from -i_max to 0, iq from 0 to i_max), each the mean of 3 rotor "
+                     f"positions over 60 deg elec: 3 grid^2 + 7 solves; at most {DQ_SOLVE_LIMIT} solves per job "
+                     "including the iron-loss sweeps")
+    p = int(meta.get("poles") or 4) // 2
+    iron_solves = 9 * loss_steps_default(meta.get("slots"), p)
     imax = _opt("i_max", "current limit (peak)", "float", d["i_max"], "A", min=0.01, max=1e5)
     chart = {"x": "solve", "y": "torque_Nm", "xlabel": "solve", "ylabel": "torque at the solved point (N*m)"}
     iron_choices = list(IRON_LOSS_CHOICES) if d["age"] else ["none"]
@@ -283,7 +299,7 @@ def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
                      _opt("fill_factor", "slot fill factor", "float", 0.45, "1", min=0.05, max=0.9,
                           hint="copper share of the slot area for the resistance estimate"),
                      grid],
-         "chart": chart, "default": False},
+         "chart": chart, "default": False, "iron_solves": iron_solves},
     ]
 
 
@@ -356,6 +372,15 @@ def clean_options(offer: dict, opts: dict | None) -> dict[str, Any]:
             raise OptionError(f"cogging.steps = {out['steps']} is below {need} for {out['periods']:g} period(s): "
                               f"{COGGING_MIN_STEPS} samples per cogging period need steps >= 12 x periods + 1",
                               f"Use steps >= {need}, or fewer periods. {COGGING_STEPS_HINT}.", "steps")
+    if offer["id"] in ("dq_map", "efficiency_map"):
+        iron = offer.get("iron_solves", 0) if out.get("iron_loss", "none") != "none" else 0
+        n = dq_map_solves(out["grid"], iron)
+        if n > DQ_SOLVE_LIMIT:
+            g = max(4, int(math.floor(math.sqrt(max(DQ_SOLVE_LIMIT - 7 - iron, 0) / 3))))
+            raise OptionError(f"{offer['id']}: grid {out['grid']} needs {n} solves"
+                              + (f" ({iron} of them for the iron loss)" if iron else "")
+                              + f", above the limit of {DQ_SOLVE_LIMIT} per job",
+                              f"Use grid <= {g}" + (" or iron loss 'none'" if iron else "") + ".", "grid")
     if offer["id"] == "force_vs_position" and out["dx"] == 0 and out["dy"] == 0:
         raise OptionError("force_vs_position: step x and step y cannot both be zero", "Give a non-zero step.", "dy")
     return out

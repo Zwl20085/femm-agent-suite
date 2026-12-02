@@ -59,11 +59,28 @@ class _Registrar:
         return getattr(self._server, item)
 
 
+def _make_server() -> Any:
+    """The MCP server with serverInfo.version = femm_agent.__version__ in the initialize handshake.
+    mcp >= 2 (MCPServer) takes ``version=``; mcp 1.x FastMCP has no such parameter (not tested here: the
+    dev environment has mcp 2), so there the version is set on its low-level server (``_mcp_server``,
+    whose ``version`` the handshake reports) when that attribute exists, else left empty."""
+    from . import __version__
+
+    try:
+        return _Server("femm", instructions=INSTRUCTIONS, version=__version__)
+    except TypeError:          # mcp 1.x FastMCP: no version parameter
+        server = _Server("femm", instructions=INSTRUCTIONS)
+        low = getattr(server, "_mcp_server", None)
+        if low is not None and hasattr(low, "version"):
+            low.version = __version__
+        return server
+
+
 def build_server(sessions: SessionManager | None = None, include_engineering: bool = True) -> tuple[Any, ToolContext]:
     """Create the server and context and register every available tool group.
     Engineering groups are optional: a missing or broken module is logged and skipped."""
-    mcp = _Server("femm", instructions=INSTRUCTIONS)
-    ctx = ToolContext(sessions=sessions or SessionManager(), repo_data=data_dir())
+    mcp = _make_server()
+    ctx =ToolContext(sessions=sessions or SessionManager(), repo_data=data_dir())
     registry: dict[str, Callable[..., Any]] = {}
     groups: dict[str, list[str]] = {}
     skipped: dict[str, str] = {}

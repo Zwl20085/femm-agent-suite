@@ -18,9 +18,9 @@ Planar inner-rotor interior-PM machine with one magnet bar per pole (layout 'fla
 
 <sub>Cogging torque, V magnets.</sub>
 
-<img src="../images/gallery/ipm_v_efficiency_map.png" width="420" alt="Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc">
+<img src="../images/gallery/ipm_v_efficiency_map.png" width="420" alt="Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected; see the result's doubts) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc">
 
-<sub>Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc.</sub>
+<sub>Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected; see the result's doubts) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc.</sub>
 
 ## Parameters
 
@@ -129,7 +129,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | cogging period, peak to peak (V; flat) | 15 deg, 0.695 N m; 15 deg, 0.266 N m |  | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | psi_pm FEM / estimate (V; flat) | 0.951; 0.979 | tolerance 25 % | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | dq map (V, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.081 %; 0.19 %; 0.0074 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
-| efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (estimate) | 3566 / 5152 rpm, 4.434 N m, 96.3 % | iron loss 1.26 x a tooth-and-yoke hand estimate (factor 2) | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
+| efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (ESTIMATE: copper + iron; magnet eddy, PWM, AC copper, stray and mechanical loss neglected) | 3566 / 5152 rpm, 4.434 N m, 96.3 % (estimate) | iron-loss estimate 1.26 x a tooth-and-yoke hand estimate (factor 2) | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
 Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 

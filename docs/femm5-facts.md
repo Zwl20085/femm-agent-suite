@@ -843,6 +843,12 @@ iq 0..i_max), 3 rotor positions per point, air-gap element, Studio default limit
   0.001 % (spm, 11 A). Caveat: at these currents the maps are nearly linear; even bilinear
   interpolation is within 0.013 % on the ipm, so this does not exercise strong saturation (the
   spline's error on a hard knee is in `tests/test_performance.py`: 2 % on a 7-point axis).
+- **Off-grid points under saturation.** ipm with the map extended to 2.5 x i_max = 30 A (7 x 7,
+  154 solves, 141 s): incremental Lq falls from 5.454 mH at the origin to 2.440 mH at (0, 30 A)
+  (ratio 0.447) and is 3.314 mH at (-30, 30 A); Ld 2.197 -> 2.104 mH. The same five off-grid
+  fractions, tolerance 2 % fixed before the run: worst 0.022 % (psi) and 0.018 % (torque). Map checks
+  at 30 A: dq vs FEM 0.27 %, symmetry 0.11 %, integrability 0.071 %. The 7-point spline resolves
+  this curvature with a wide margin, so no under-resolution warning was added.
 
 - **Iron loss.** The FEMM 5 materials library carries no loss coefficients (M-19 14 mil: sigma
   1.923 MS/m, lamination 0.3556 mm, fill 0.955, `Phi_h` 0). The core-loss example shipped with FEMM 5,
@@ -855,12 +861,14 @@ iq 0..i_max), 3 rotor positions per point, air-gap element, Studio default limit
   the 24/4 ipm, 24 on spm and spm_outer) at 3 x 3 (id, iq) points.
   Check against a hand estimate (kh f + ke f^2)(B1_tooth^2 V_teeth + B1_yoke^2 V_yoke) / fill, B1 the
   fundamental at the mid-tooth and mid-yoke element, at (id 0, iq i_max) and the base-speed
-  frequency, factor 2 stated beforehand: ipm 18.02 W vs 14.32 W (ratio 1.26; B1 tooth 1.20 T,
+  frequency, factor 2 stated beforehand (both are estimates of the stator iron loss with the same
+  coefficients): ipm 18.02 W vs 14.32 W (ratio 1.26; B1 tooth 1.20 T,
   yoke 1.21 T, 118.9 Hz); spm 8.99 vs 6.13 W (1.47; 1.11 / 0.75 T, 133.5 Hz). The FEM-based value is
   higher as expected (harmonics, tooth tips, non-uniform B).
-- **Results at the defaults** (estimates; copper + iron loss):
+- **Results at the defaults** (efficiency and losses are ESTIMATES: copper loss from an estimated DC
+  resistance, iron loss from the FEMM 5 example coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected):
 
-  | model | i_max / v_dc | R (est.) | base speed | max speed | peak torque | max power | peak efficiency | solves / time |
+  | model | i_max / v_dc | R (est.) | base speed | max speed | peak torque | max power | peak efficiency (estimate) | solves / time |
   |---|---|---|---|---|---|---|---|---|
   | ipm (V) | 12 A / 170 V | 0.309 ohm | 3566 rpm | 5152 rpm | 4.434 N m | 1700 W | 96.3 % | 478 / 380 s |
   | spm (age) | 11 A / 72 V | 0.130 ohm | 4005 rpm | 4627 rpm | 1.572 N m | 662 W | 95.8 % | 370 / 93 s |

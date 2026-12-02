@@ -39,7 +39,8 @@ try:
     top = "unbounded" if s["max_speed_rpm"] is None else f"{s['max_speed_rpm']:.0f} rpm"
     print(f"base speed {s['base_speed_rpm']:.0f} rpm, max speed {top}, "
           f"peak torque {s['peak_torque_Nm']:.3f} N m, max power {s['max_power_W']:.0f} W")
-    print(f"peak efficiency {100 * s['peak_efficiency']:.1f} % at {s['peak_efficiency_at']} ({s['loss_model']})")
+    print(f"peak efficiency (ESTIMATE) {100 * s['peak_efficiency']:.1f} % at {s['peak_efficiency_at']} "
+          f"({s['loss_model']}; neglected: {', '.join(s['neglected_losses'])})")
     for c in r["health"]:
         print(f"  {c['name']:<28} {str(c['ok']):<5} {c['message'][:110]}")
     print("verdict", r["health_summary"]["verdict"], "| timing", r["timing"])

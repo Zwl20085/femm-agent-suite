@@ -248,7 +248,7 @@
    "torque_dq_vs_fem": 0.0008079
   },
   "files": {
-   "ipm_v_efficiency_map.png": 33517
+   "ipm_v_efficiency_map.png": 34562
   },
   "i_max_A": 12.0,
   "loss_model": "copper + iron loss (estimate)",

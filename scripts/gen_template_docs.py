@@ -77,7 +77,8 @@ PAGES: dict[str, dict] = {
     "ipm": {
         "cases": ["ipm_v", "ipm_flat"], "gif": "ipm_v_rotation.gif", "curve": ("ipm_v_cogging.png", "Cogging torque, V magnets"),
         "extra": ("ipm_v_efficiency_map.png", "Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example "
-                  "coefficients) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc"),
+                  "coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected; see the result's doubts) and the MTPA / field-weakening trajectory, V magnets, "
+                  "12 A peak, 170 V dc"),
         "experiments": _ROT,
         "validation": [
             ("mean torque, i_d 0 / i_q 10 A: FEM vs dq formula (V)", "3.53545 / 3.53508 N m", "+0.011 %", _FACTS_TPL),
@@ -90,8 +91,10 @@ PAGES: dict[str, dict] = {
             ("psi_pm FEM / estimate (V; flat)", "0.951; 0.979", "tolerance 25 %", _FACTS_TPL),
             ("dq map (V, 7 x 7): dq vs FEM torque; symmetry; integrability", "0.081 %; 0.19 %; 0.0074 %",
              "2 %; 2 %; 5 % of L", _FACTS_DQ),
-            ("efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (estimate)",
-             "3566 / 5152 rpm, 4.434 N m, 96.3 %", "iron loss 1.26 x a tooth-and-yoke hand estimate (factor 2)", _FACTS_DQ),
+            ("efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (ESTIMATE: copper + "
+             "iron; magnet eddy, PWM, AC copper, stray and mechanical loss neglected)",
+             "3566 / 5152 rpm, 4.434 N m, 96.3 % (estimate)",
+             "iron-loss estimate 1.26 x a tooth-and-yoke hand estimate (factor 2)", _FACTS_DQ),
         ],
         "prompt": "Build an interior-PM motor with V magnets (ipm template, v_angle 110 deg), compute Ld and Lq at "
                   "id = -5 A, iq = 5 A and the torque-angle curve at 10 A, and check the torque against the dq formula.",

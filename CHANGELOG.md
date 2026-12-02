@@ -115,6 +115,12 @@ Torque-speed and efficiency map (PM machines)
 - Studio offers both for machines with poles, three circuits and a magnet (iron loss only with an
   air-gap element); `reporting.doubts` carries an experiment's own `doubts`; `Run.finish(extra=)`;
   example `examples/templates/run_efficiency_map.py`; gallery image `ipm_v_efficiency_map.png`. 98 tools.
+- Under saturation (ipm map to 30 A, Lq falling to 45 % of its origin value) the 7-point spline still
+  matches 5 off-grid direct solves within 0.022 %. Studio caps a dq / efficiency job at 1000 solves
+  (cross-option check of grid and iron loss); every efficiency number carries "estimate" and the
+  neglected losses (`summary.neglected_losses`, plot note, gallery caption, template page).
+- The MCP initialize handshake reports `serverInfo.version` = the package version (mcp 2 `version=`;
+  the mcp 1.x fallback sets it on FastMCP's low-level server).
 
 Animation
 

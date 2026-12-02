@@ -123,6 +123,16 @@ def test_studio_offers_and_snippet_for_a_pm_machine():
     assert offers.resolve("experiments_dqmap.dq_map") is ed.dq_map
 
 
+def test_studio_solve_limit_is_a_cross_option_check():
+    eff = {o["id"]: o for o in offers.offers(IPM_META)}["efficiency_map"]
+    assert eff["iron_solves"] == 9 * 36
+    assert offers.dq_map_solves(7, eff["iron_solves"]) == 478              # the measured ipm default
+    with pytest.raises(offers.OptionError) as e:
+        offers.clean_options(eff, {"grid": 15})                             # 682 + 324 > 1000
+    assert e.value.field == "grid" and "iron" in str(e.value)
+    assert offers.clean_options(eff, {"grid": 15, "iron_loss": "none"})["grid"] == 15
+
+
 def test_reporting_carries_experiment_doubts():
     d = reporting.doubts(experiments=[{"experiment": "efficiency_map", "health": [], "health_summary": {},
                                        "doubts": ["iron loss NOT included"]}], health_run=None)
