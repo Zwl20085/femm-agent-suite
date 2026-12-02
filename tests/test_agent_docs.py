@@ -11,9 +11,11 @@ import inspect
 import json
 import re
 from pathlib import Path
+from typing import Annotated, Optional
 from urllib.parse import unquote
 
 import pytest
+from pydantic import Field
 
 from femm_agent import estimate, estimate_meta, guide, templates
 from femm_agent.server import build_server
@@ -333,19 +335,49 @@ def test_every_skill_has_a_trigger_list():
 
 # ============================================================================= the MCP surface
 
-def test_every_tool_parameter_is_documented(reg):
-    import typing
+def _field_description(annotation) -> str | None:
+    """The Field(description=...) inside ``Annotated[T, Field(...)]``, else None."""
+    for m in getattr(annotation, "__metadata__", ()):
+        if getattr(m, "description", None):
+            return m.description
+    return None
+
+
+def undocumented_parameters(tools: dict) -> list[str]:
+    """``tool.param`` for every parameter (but ``session``) with neither a Field description nor its name in
+    the docstring. Annotations are read as the MCP schema reads them, ``inspect.signature(fn,
+    eval_str=True)``: NOT ``typing.get_type_hints``, which on Python 3.10 wraps a parameter whose default is
+    None in Optional[...] and so hides the Annotated metadata (CI, ubuntu 3.10, PR #10)."""
     bad = []
-    for name, fn in reg["tools"].items():
+    for name, fn in tools.items():
         doc = inspect.getdoc(fn) or ""
-        hints = typing.get_type_hints(fn, include_extras=True)
-        for p in inspect.signature(fn).parameters:
+        for p, par in inspect.signature(fn, eval_str=True).parameters.items():
             if p == "session":
                 continue
-            field = any(getattr(m, "description", None) for m in getattr(hints.get(p), "__metadata__", ()))
-            if not field and not re.search(rf"(?<![A-Za-z0-9_]){re.escape(p)}(?![A-Za-z0-9_])", doc):
+            if _field_description(par.annotation) is None and \
+                    not re.search(rf"(?<![A-Za-z0-9_]){re.escape(p)}(?![A-Za-z0-9_])", doc):
                 bad.append(f"{name}.{p}")
+    return bad
+
+
+def test_every_tool_parameter_is_documented(reg):
+    bad = undocumented_parameters(reg["tools"])
     assert not bad, f"parameters documented neither in the docstring nor in Field(description=...): {bad}"
+
+
+def test_parameter_doc_check_sees_optional_fields_and_still_catches_gaps():
+    """Guard for the check above, on every Python version: an Optional parameter with a None default and a
+    Field description counts as documented (it did not on 3.10 with get_type_hints), one without any is
+    reported."""
+    # (Annotated, Optional and Field are imported at module level: eval_str resolves them in the module)
+    def femm_x(center: Annotated[Optional[list], Field(description="centre")] = None,
+               args: Annotated[dict, Field(description="arguments")] = None,
+               steps: Annotated[int, Field(description="steps")] = 3,
+               bare: Optional[int] = None, named: int = 1, session: str = "main") -> dict:
+        """Does x; `named` is explained here."""
+        return {}
+
+    assert undocumented_parameters({"femm_x": femm_x}) == ["femm_x.bare"]
 
 
 def test_femm_facts_without_query_is_an_index(reg):

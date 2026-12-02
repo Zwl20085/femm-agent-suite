@@ -5,6 +5,9 @@ jobs:
     # FEMM 5 is not installed on CI runners; every test here runs against a fake engine.
     runs-on: ${{ matrix.os }}
     strategy:
+      # every cell runs to the end: with fail-fast, one failing cell (ubuntu 3.10 on PR #10) cancelled the
+      # others, which then looked like failures of their own
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python: ["3.10", "3.12"]
