@@ -494,7 +494,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         `parameters` used. Lengths are in the template's units (mm; coilgun inches).
         Example: femm_template_build("ipm", {"layout": "flat", "poles": 6, "slots": 36, "magnet_w": 10}).
         The model is not solved: femm_solve, then femm_health_check (for ipm pass no rotor groups:
-        torque comes from the air-gap element, femm_gap_results / experiments method='age')."""
+        torque comes from the air-gap element, femm_gap_results / experiments method='age'; pass a
+        returned `health_not_applicable` as its not_applicable=)."""
         pre = envelope(lambda: templates.validate(name, params))
         if not pre["ok"]:
             return {"ok": False, "session": session, **{k: v for k, v in pre.items() if k != "ok"}}

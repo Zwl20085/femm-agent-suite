@@ -37,7 +37,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         `force_groups` vs `reaction_groups`; `flux_lines`: two cuts [[[x1,y1],[x2,y2]], [[x3,y3],[x4,y4]]]
         that must carry equal flux; `b_limit`: saturation threshold, T. `not_applicable`: {rule_name:
         reason} for rules that do not apply by design (still computed, listed with ok=null; templates
-        return it as health_not_applicable; unknown names are an input error). Returns {checks: [{name,
+        return it as health_not_applicable; unknown names are an input error; femm_report reuses it for
+        the same model). Returns {checks: [{name,
         ok, value, expected, tolerance, message}], summary, facts}; summary.verdict PASS (none failed, >= 1
         passed, none inconclusive), CHECK (nothing applicable or some ok=null) or FAIL. Marks the session
         `checked` until the next solve/load. Self-consistent wrong models pass: also compare a key number
@@ -50,22 +51,34 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                   force_groups=force_groups, reaction_groups=reaction_groups, flux_lines=flux_lines,
                                   b_limit=b_limit, not_applicable=not_applicable)
             s.checked = True
+            # femm_report on the same model reuses this (validated) map unless it is given its own
+            s.notes["health_not_applicable"] = {"document": path,
+                                                "map": diagnostics.check_not_applicable(not_applicable)}
             return res
         return run_tool(ctx, session, go, need="solution")
 
     @mcp.tool()
     def femm_report(title: Annotated[str, Field(description="Report title.")] = "FEMM analysis report", include: list[str] | None = None,
                     experiment_files: list[str] | None = None, zoom: list[float] | None = None,
-                    notes: str | None = None, session: str = "main") -> dict:
+                    notes: str | None = None, not_applicable: dict[str, str] | None = None,
+                    session: str = "main") -> dict:
         """Write report.md + report.json (+ figures/field_B.png) to <work_dir>/reports/<YYYYMMDD-HHMMSS>/. Needs a
         model; the health and field sections also need a magnetics solution (femm_solve), else they are skipped
         and named in `warnings`. `include` (default all): model, health, field, experiments; `experiment_files`:
         result .json paths (default this session's experiments); `zoom` [xmin,xmax,ymin,ymax] for the |B| map;
-        `notes` free text. Returns the written paths, warnings, experiments_included and `doubts`: reasons not to
+        `notes` free text. `not_applicable`: {rule_name: reason} for the health section, as in
+        femm_health_check (e.g. a template's health_not_applicable); omitted, the report reuses what the last
+        femm_health_check on this same model was given ({} if none); `health_not_applicable` in the result
+        says which map was used and where it came from. Returns the written paths, warnings,
+        experiments_included and `doubts`: reasons not to
         take the numbers at face value ("health check not run on this session", "no analytic estimate
         attached", "planar depth left at default", experiments with failing checks). Relay every doubt to the
         user; open report.md to read it."""
         inc = set(include or ["model", "health", "field", "experiments"])
+        pre = envelope(lambda: diagnostics.check_not_applicable(not_applicable))     # refused before FEMM
+        if not pre["ok"]:
+            return {"ok": False, "session": session, **{k: v for k, v in pre.items() if k != "ok"}}
+        na_given = pre["result"] if not_applicable is not None else None
 
         def go(s: Session) -> Any:
             out_dir = s.work_dir / "reports" / time.strftime("%Y%m%d-%H%M%S")
@@ -74,6 +87,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             depth_summary = None
             figs: list[tuple[str, str]] = []
             warnings: list[str] = []
+            na_used: dict | None = None
             if s.physics:
                 path = _saved_model(s)
                 sol = femfile.solution_path(path)
@@ -85,8 +99,15 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                     summary = depth_summary
                 if s.solved and s.physics == "magnetics":
                     if "health" in inc:
+                        if na_given is not None:
+                            na_used = {"map": na_given, "source": "argument"}
+                        else:
+                            last = s.notes.get("health_not_applicable") or {}
+                            same = last.get("document") == path
+                            na_used = {"map": dict(last.get("map") or {}) if same else {},
+                                       "source": "last femm_health_check on this model" if same else "none"}
                         try:
-                            checks = diagnostics.run(s.link, path)["checks"]
+                            checks = diagnostics.run(s.link, path, not_applicable=na_used["map"])["checks"]
                         except Exception as e:
                             warnings.append(f"health check skipped: {e}")
                     if "field" in inc:
@@ -109,6 +130,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                          figures=figs, notes=notes)
             res["warnings"] = warnings
             res["experiments_included"] = len(exps)
+            if na_used is not None:
+                res["health_not_applicable"] = na_used
             ran_health = bool(s.checked or checks)
             res["doubts"] = reporting.doubts(experiments=exps, checks=checks or [], model_summary=depth_summary,
                                              health_run=ran_health if s.physics == "magnetics" else None,

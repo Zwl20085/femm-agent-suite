@@ -84,6 +84,9 @@ Experiments
   still computed and listed, with `ok: null` and the reason (unknown names are an input error).
   Templates return it as `health_not_applicable`; round_wire's A = 0 circle is its return
   conductor, so its `outer_boundary_far_enough` (10.4 %, FAIL before) is not applicable there.
+  `femm_report` takes the same argument for its health section and, without it, reuses the map the
+  last `femm_health_check` on the same model was given (`health_not_applicable` in its result says
+  which); a report on round_wire no longer lists that rule as a FAIL.
 - `mutual_reciprocity` of the inductance matrix is informational for a model with nonlinear B-H
   data (secant mutuals at one test current per winding are not the same ampere-turns;
   M12(0.1 A) = M21(0.05 A) on the M-19 transformer) and stays a hard 3 % check for linear models,

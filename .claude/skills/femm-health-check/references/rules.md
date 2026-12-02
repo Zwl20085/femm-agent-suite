@@ -47,7 +47,9 @@ message, so it stays visible and never counts as a FAIL. Rule names are the ones
 reports (a `[...]` family such as `pm_operating_point` is named without the bracket); an unknown
 name or an empty reason is an input error. Templates return the dict as `health_not_applicable`
 (round_wire: `outer_boundary_far_enough`, because its A = 0 circle is the return conductor: 10.4 %
-of max B at the boundary, FAIL without it) and the Studio passes it on.
+of max B at the boundary, FAIL without it) and the Studio passes it on. `femm_report` takes the
+same `not_applicable` for its health section; without it, it reuses the map the last
+`femm_health_check` on the same model was given, and says which in `health_not_applicable`.
 
 ## Measured margins (build 06Oct2026)
 

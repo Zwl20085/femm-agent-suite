@@ -67,7 +67,8 @@ femm_health_check(
 
 A rule that does not apply by design (a return conductor as the outer boundary, say) is passed as
 `not_applicable={"outer_boundary_far_enough": "<reason>"}`: it is still listed, with `ok: null` and
-the reason (templates give `health_not_applicable`; see `references/rules.md`).
+the reason (templates give `health_not_applicable`; see `references/rules.md`). `femm_report` reuses
+that map for the same model, or takes its own `not_applicable`.
 
 Extra rows: `solution_matches_model` fails when the `.ans` on disk does not match the loaded mesh
 (re-solve). `summary` = {total, passed, failed, not_applicable, failing, all_ok, verdict}; `facts` carries
