@@ -75,13 +75,18 @@ for k in range(10):
     mi_analyze(1)
     mi_loadsolution()
     out.append(mo_getcircuitproperties("coil")[2])
-    mo_close()
+mo_close()      # once, at the end
 result = out
 ```
 
-(`mo_close()` after each step of a sweep is accepted and the next `mi_analyze` + `mi_loadsolution`
-work normally - verified.) Prefer `femm_experiment_parametric` when its output kinds cover what you
-need: it records rows, files and errors for you.
+Keep the post-processor open between the steps of a sweep: `mi_loadsolution()` replaces the loaded
+solution in place (same replies to the digit as with `mo_close()` in between, magnetostatic and
+time-harmonic), while every `mo_close()` + `mi_loadsolution()` cycle leaves about 9 MB in the engine
+(measured on build 06Oct2026: an experiment battery ended at 16.5 MB instead of 334 MB;
+`docs/femm5-facts.md`, "Core reliability"). Call `mo_close()` once at the end, and after a step whose
+solve failed (so nothing reads the previous step's field as this one's). Prefer
+`femm_experiment_parametric` when its output kinds cover what you need: it records rows, files and
+errors for you.
 
 ## Batch mode
 
