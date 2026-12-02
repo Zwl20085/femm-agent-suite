@@ -21,6 +21,56 @@ _PRE_PHYS = {"mi": "magnetics", "ei": "electrostatics", "hi": "heatflow", "ci": 
 _INTERNAL = re.compile(r"^(1\+1|setcurrentdirectory\(.*\)|quit\(\)|globals\(\)\.(pop|get)\(.*\))$")
 
 
+# What femm-lua.bat does (build 06Oct2026): set FEMM_DIR to its own folder, then run
+#   lua4.exe -e "dofile([[<bin>\femm.lua]]); _femm_port=<port>; openfemm(<0|1>)" -f script.lua args...
+# femm_run_lua does the same without cmd.exe when the installed .bat still has that shape, so no
+# argument can reach a shell. These fragments identify the shape.
+_BAT_SHAPE = ('set "LUA4=%~dp0lua4.exe"', 'set "FEMMLUA=%~dp0femm.lua"', "dofile([[%FEMMLUA%]])",
+              "_femm_port=%~2; ", "openfemm(%MODE%)", '"%LUA4%" -e "!PREAMBLE!" -f!ARGS!')
+# characters cmd.exe (with delayed expansion, as in femm-lua.bat) gives a meaning to
+_CMD_SPECIAL = set('&|<>^%!"()\r\n')
+
+
+def lua_command(bin_dir: Path, script: Path, args: list[str], port: int, headless: bool,
+                windows: bool | None = None) -> tuple[list[str], dict[str, str] | None]:
+    """The argv (never a shell string) and environment that run ``script`` with FEMM 5's Lua 4 runner.
+
+    Windows: lua4.exe directly, with the preamble femm-lua.bat would build, when the .bat matches the
+    known shape; otherwise ``cmd /c femm-lua.bat`` after refusing every character cmd.exe treats
+    specially. POSIX: the ``femm-lua`` launcher with an argument list (no shell)."""
+    windows = (os.name == "nt") if windows is None else windows
+    bat, sh = bin_dir / "femm-lua.bat", bin_dir / "femm-lua"
+    args = [str(a) for a in args]
+    for a in args:
+        if "\x00" in a:
+            raise ToolInputError("a Lua argument contains a NUL character", "Pass plain text arguments.")
+    if windows and bat.is_file():
+        lua4, femm_lua = bin_dir / "lua4.exe", bin_dir / "femm.lua"
+        try:
+            text = bat.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if lua4.is_file() and femm_lua.is_file() and all(f in text for f in _BAT_SHAPE) \
+                and "]]" not in str(femm_lua):
+            preamble = f"dofile([[{femm_lua}]]); _femm_port={int(port)}; openfemm({1 if headless else 0})"
+            env = dict(os.environ)
+            env["FEMM_DIR"] = str(bin_dir.resolve())
+            return [str(lua4), "-e", preamble, "-f", str(script)] + args, env
+        bad = sorted({c for v in [str(script)] + args for c in v if c in _CMD_SPECIAL})
+        if bad:
+            raise ToolInputError(
+                f"femm-lua.bat goes through cmd.exe, which would interpret {''.join(bad)!r} in the script path "
+                "or arguments", "Rename the script or pass arguments without & | < > ^ % ! \" ( ) or line "
+                "breaks (e.g. write them to a file the script reads).")
+        opts = (["-h"] if headless else []) + ["-p", str(int(port)), str(script)] + args
+        return ["cmd", "/d", "/c", str(bat)] + opts, None
+    if sh.is_file():
+        opts = (["-h"] if headless else []) + ["-p", str(int(port)), str(script)] + args
+        return [str(sh)] + opts, None
+    raise ToolInputError("femm-lua launcher not found in the FEMM bin folder",
+                         "This FEMM 5 build has no Lua 4 runner; port the script to MicroPython (femm_run_script).")
+
+
 def track_state(s: Session, line: str) -> None:
     """Keep the session's physics/solved flags right after raw calls (femm_call/eval/scripts)."""
     for m in re.finditer(r"newdocument\(\s*(\d)", line):
@@ -230,7 +280,8 @@ def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_run_lua(path: Annotated[str, Field(description="The .lua script to run.")], args: list[str] | None = None, headless: Annotated[bool, Field(description="Run femm-lua without a window (-h).")] = True, timeout: Annotated[float, Field(description="Seconds before the run is abandoned.")] = 600.0) -> dict:
         """Run a legacy FEMM 4.2 Lua script unchanged with FEMM 5's bundled Lua 4 interpreter
-        (bin/femm-lua.bat on Windows: `femm-lua -h -p <free port> script.lua args`). It spawns its
+        (what bin/femm-lua.bat runs, `femm-lua -h -p <free port> script.lua args`, started without a
+        shell so `args` reach the script as plain strings). It spawns its
         own engine (not a session) and exits when done. VERIFIED on Windows with a small
         newdocument/mi_probdef/mi_addnode/print script. Returns stdout/stderr/exit code. To port a
         Lua script permanently, rewrite it with femm_run_script (MicroPython) instead."""
@@ -242,19 +293,10 @@ def register(mcp, ctx: ToolContext) -> None:
             if not p.is_file():
                 raise ToolInputError(f"script not found: {p}", "Pass an existing .lua path.")
             port = ipc.pick_free_port(ipc.DEFAULT_PORT + 80)
-            bat = inst.bin_dir / "femm-lua.bat"
-            sh = inst.bin_dir / "femm-lua"
-            opts = (["-h"] if headless else []) + ["-p", str(port), str(p)] + [str(a) for a in as_list(args)]
-            if os.name == "nt" and bat.is_file():
-                cmd = ["cmd", "/c", str(bat)] + opts
-            elif sh.is_file():
-                cmd = [str(sh)] + opts
-            else:
-                raise ToolInputError("femm-lua launcher not found in the FEMM bin folder",
-                                     "This FEMM 5 build has no Lua 4 runner; port the script to MicroPython (femm_run_script).")
+            cmd, env = lua_command(inst.bin_dir, p, as_list(args), port, headless)
             t0 = time.time()
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(p.parent))
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(p.parent), env=env)
             except subprocess.TimeoutExpired as e:
                 raise ToolInputError(f"Lua script exceeded {timeout} s",
                                      f"Retry femm_run_lua(path, timeout={2 * timeout:g}) (2x the current value); the "

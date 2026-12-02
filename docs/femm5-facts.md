@@ -315,6 +315,11 @@ building and testing the core tool groups (`tests/live/`). Tags as above: everyt
   `print(a, b)` separates with a tab.
 - `femm-lua.bat -h -p PORT script.lua` (bin folder) runs an unchanged FEMM 4.2 Lua 4 script against a
   fresh headless engine, prints to stdout, returns exit code 0, and leaves no process behind.
+  The .bat sets `FEMM_DIR` to its own folder and runs `lua4.exe -e "dofile([[<bin>\femm.lua]]);
+  _femm_port=PORT; openfemm(1)" -f script.lua args...` (0 instead of 1 without `-h`); arguments end up
+  in the script's `arg` table. Through `cmd /c femm-lua.bat`, an argument `& echo pwned > f` runs the
+  second command (f is created); `femm_run_lua` therefore starts `lua4.exe` itself with that preamble
+  (no shell; the same argument arrives as text in `arg[i]`, measured 2026-12-02 on build 06Oct2026).
 - The bundled pyFEMM (`<install>/pyfemm/femm.py`) finds the engine only through `FEMM_DIR`; it does
   not search the default install folders (`RuntimeError: Cannot find femm_headlessw executable`).
 - Launch of `femm_headlessw --port N` to first reply: ~0.5 s.

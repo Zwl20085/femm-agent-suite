@@ -87,6 +87,12 @@ Experiments
   `femm_report` takes the same argument for its health section and, without it, reuses the map the
   last `femm_health_check` on the same model was given (`health_not_applicable` in its result says
   which); a report on round_wire no longer lists that rule as a FAIL.
+- `femm_run_lua` no longer passes the script path and arguments through `cmd /c femm-lua.bat`, where
+  an argument such as `& echo pwned > f` ran a second command (measured). On Windows it starts the
+  bundled `lua4.exe` with the preamble the .bat builds (no shell; arguments arrive as text in the
+  script's `arg` table); if the installed .bat does not have the known shape it falls back to cmd.exe
+  and refuses the characters cmd.exe interprets. The POSIX launcher was already called with an
+  argument list.
 - `mutual_reciprocity` of the inductance matrix is informational for a model with nonlinear B-H
   data (secant mutuals at one test current per winding are not the same ampere-turns;
   M12(0.1 A) = M21(0.05 A) on the M-19 transformer) and stays a hard 3 % check for linear models,
