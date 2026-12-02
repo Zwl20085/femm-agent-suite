@@ -86,6 +86,10 @@ class SessionManager:
         # two tool calls on one session run one after the other at command level; the link lock inside
         # (FemmLink.lock) only keeps each request/reply exchange whole
         self._calls: dict[str, threading.RLock] = {}
+        # who holds each call lock: {name: {"tool", "since", "thread", "depth"}} (for the busy message)
+        self.holders: dict[str, dict[str, Any]] = {}
+        # seconds a tool call waits for its session before answering "busy" (FEMM_AGENT_SESSION_WAIT)
+        self.busy_wait = float(os.environ.get("FEMM_AGENT_SESSION_WAIT", "5") or 5)
 
     def call_lock(self, name: str = "main") -> threading.RLock:
         """The lock that serialises tool calls on session ``name`` (re-entrant: a tool may call tools on

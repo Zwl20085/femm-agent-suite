@@ -132,3 +132,75 @@ def test_failed_call_releases_the_lock(monkeypatch, tmp_path):
     assert lk.acquire(timeout=1)
     lk.release()
     assert ctx.sessions.call_lock("main") is lk      # one lock per name
+
+
+# --- review 6: a call queued behind a long one gives up after busy_wait seconds -------------------------------
+
+def femm_long_solve_like(ctx, release, started):
+    """Named like a tool: run_tool reports the holder by the calling function's name."""
+    def body(s):
+        started.set()
+        release.wait(10)
+        return "solved"
+    return run_tool(ctx, "main", body)
+
+
+def test_a_call_behind_a_long_one_returns_busy_after_the_wait(monkeypatch, tmp_path):
+    ctx = _ctx(monkeypatch, tmp_path)
+    ctx.sessions.busy_wait = 0.3
+    release, started = threading.Event(), threading.Event()
+    t = threading.Thread(target=femm_long_solve_like, args=(ctx, release, started))
+    t.start()
+    assert started.wait(5)
+    try:
+        t0 = time.perf_counter()
+        out = run_tool(ctx, "main", lambda s: "never")
+        waited = time.perf_counter() - t0
+        assert out["ok"] is False and 0.25 <= waited < 2.0
+        msg, hint = out["error"]["message"], out["error"]["hint"]
+        assert "busy" in msg and "femm_long_solve_like" in msg and "main" in msg
+        assert "femm_session_close" in hint and "retry" in hint.lower()
+        assert out["session"] == "main"
+        # another session is not affected
+        assert run_tool(ctx, "other", lambda s: "ok")["result"] == "ok"
+    finally:
+        release.set()
+        t.join(10)
+    assert run_tool(ctx, "main", lambda s: "free again")["result"] == "free again"
+
+
+def test_busy_wait_is_configurable_from_the_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("FEMM_AGENT_SESSION_WAIT", "2.5")
+    assert sessions.SessionManager(install=object(), default_work_dir=tmp_path).busy_wait == 2.5
+    monkeypatch.delenv("FEMM_AGENT_SESSION_WAIT")
+    assert sessions.SessionManager(install=object(), default_work_dir=tmp_path).busy_wait == 5.0
+
+
+def test_status_tools_never_queue_behind_a_call(monkeypatch, tmp_path):
+    """femm_status, femm_session_list, femm_session_close and femm_doctor answer at once while another tool
+    holds the session."""
+    from femm_agent.server import build_server
+
+    monkeypatch.setattr(ipc, "launch", lambda install, headless=True, port=None, cwd=None: FakeLink())
+    _mcp, ctx = build_server(sessions.SessionManager(install=object(), default_work_dir=tmp_path))
+    tools = ctx.extras["tools"]
+    release, started = threading.Event(), threading.Event()
+    t = threading.Thread(target=femm_long_solve_like, args=(ctx, release, started))
+    t.start()
+    assert started.wait(5)
+    try:
+        for name, kw in (("femm_session_list", {}), ("femm_status", {"check_version": False}),
+                         ("femm_doctor", {}), ("femm_session_close", {"name": "main"})):
+            t0 = time.perf_counter()
+            out = tools[name](**kw)
+            assert time.perf_counter() - t0 < 3.0, name
+            assert out["ok"] in (True, False), name
+        assert out["ok"] and out["result"]["closed"] is True
+    finally:
+        release.set()
+        t.join(10)
+
+
+def test_busy_hint_is_in_the_message_table():
+    from femm_agent.tools._common import SESSION_BUSY_HINT, message_hint
+    assert message_hint("session 'main' is busy with femm_solve for 12 s (waited 5.0 s)") == SESSION_BUSY_HINT

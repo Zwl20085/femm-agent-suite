@@ -1,6 +1,8 @@
 """Shared plumbing for every tool group: the envelope, hints, and the tool context."""
 from __future__ import annotations
 
+import sys
+import threading
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -35,10 +37,14 @@ NEXT_STEPS: tuple[str, ...] = (
 
 # message fragment (lower case) -> next action. First match wins; used for ToolInputError without an
 # explicit hint, for unrecognised FEMM errors and for plain ValueErrors from the engineering layer.
+SESSION_BUSY_HINT = ("Another tool call is still running on this session (a solve or a sweep can take minutes). "
+                     "Retry when it has finished (femm_session_list shows the sessions), use another session name "
+                     "for independent work, or call femm_session_close to stop it (unsaved work is lost).")
 TIMEOUT_HINT = ("The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again "
                 "check femm_session_list for a stuck engine and femm_session_close it.")
 
 MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
+    ("is busy with", SESSION_BUSY_HINT),
     ("still busy with an earlier call that timed out",
      "The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and retry the "
      "same tool (it answers once that call ends), or call femm_session_close to stop the engine (unsaved work is "
@@ -114,7 +120,11 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
     The whole call holds the session's call lock (``SessionManager.call_lock``): two tool calls on one
     session run one after the other, calls on different sessions run concurrently, and a tool that calls
     another tool on the same session in the same thread re-enters. Lock order is always call lock ->
-    link lock (``FemmLink.lock``, taken per exchange inside); nothing takes them the other way round."""
+    link lock (``FemmLink.lock``, taken per exchange inside); nothing takes them the other way round.
+    A call waits at most ``SessionManager.busy_wait`` seconds (``FEMM_AGENT_SESSION_WAIT``, default 5)
+    and then answers ``ok: false`` "session ... is busy with <tool> for N s" instead of holding a worker
+    thread behind a long solve. Status tools (femm_status, femm_session_list, femm_session_close,
+    femm_doctor) do not go through here and never wait."""
     holder: dict[str, Session] = {}
 
     def inner() -> Any:
@@ -126,13 +136,38 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
             require_solution(s)
         return fn(s)
 
-    with ctx.sessions.call_lock(session):
+    sm = ctx.sessions
+    lock = sm.call_lock(session)
+    tool = sys._getframe(1).f_code.co_name           # the calling tool function (for the busy message)
+    t0 = time.time()
+    if not lock.acquire(timeout=max(float(sm.busy_wait), 0.0)):
+        h = sm.holders.get(session) or {}
+        busy_for = time.time() - h.get("since", t0)
+        return {"ok": False, "session": session,
+                "error": {"message": f"session {session!r} is busy with {h.get('tool', 'another call')} for "
+                                     f"{busy_for:.0f} s (waited {time.time() - t0:.1f} s)",
+                          "hint": SESSION_BUSY_HINT},
+                "seconds": round(time.time() - t0, 3), **extra}
+    me = threading.get_ident()
+    try:
+        h = sm.holders.get(session)
+        if h is not None and h.get("thread") == me:
+            h["depth"] += 1                              # re-entered by a tool calling a tool
+        else:
+            sm.holders[session] = {"tool": tool, "since": time.time(), "thread": me, "depth": 1}
         out = envelope(inner, None, **extra)
         s = holder.get("s")
         if not out["ok"] and s is not None:
             err = out.get("error", {})
             if isinstance(err, dict) and err.get("command") is not None:   # re-derive with session state
                 err["hint"] = hint_for(FemmError(err["message"], err.get("command")), s)
+    finally:
+        h = sm.holders.get(session)
+        if h is not None and h.get("thread") == me:
+            h["depth"] -= 1
+            if h["depth"] <= 0:
+                sm.holders.pop(session, None)
+        lock.release()
     out = {"ok": out["ok"], "session": session, **{k: v for k, v in out.items() if k != "ok"}}
     return out
 
