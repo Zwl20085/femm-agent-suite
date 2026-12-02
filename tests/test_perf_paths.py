@@ -144,16 +144,15 @@ def test_ops_real_array_takes_real_part_of_complex_reply():
     assert _same_bits(got, np.asarray([as_complex(x).real for x in _flat(ipc.parse_reply(replies["mo_getallb"]))]))
 
 
-def test_bulk_parse_speedup_on_mesh_sized_reply():
+def test_bulk_parse_on_mesh_sized_reply_is_identical():
+    """The fast path on a 30 000-element reply gives the old path's arrays (bit for bit). Its speed-up
+    (361 -> 56 ms on 50k elements) is measured, not asserted: wall-clock comparisons flake on CI."""
     replies = _mesh_replies(n_el=30000)
     link = _TextLink(replies)
-    t0 = time.perf_counter()
-    _old_bulk(link)
-    t_old = time.perf_counter() - t0
-    t0 = time.perf_counter()
-    Ops(link).bulk()
-    t_new = time.perf_counter() - t0
-    assert t_new < t_old / 2.5, (t_old, t_new)
+    old = _old_bulk(link)
+    new = Ops(link).bulk()
+    for k in ("nodes", "tri", "B"):
+        assert _same_bits(np.asarray(old[k], dtype=float), np.asarray(new[k], dtype=float)), k
 
 
 def test_postproc_fetch_bulk_fast_path_gives_the_same_rows(tmp_path):
@@ -207,12 +206,61 @@ def _nonlinear_map(n=9, i_max=20.0, p=4):
     return pf.FluxMap(ids, iqs, pd, pq, p)
 
 
+def _old_min_current_point(self, torque, w):
+    """Verbatim copy of ``Drive.min_current_point`` at 585c618 (before the torque loci were hoisted), as a
+    function of the drive: the reference must not call the code under test."""
+    T = self.T
+    if torque <= 0:
+        j = np.zeros(len(self.idf), dtype=int)
+        s = np.zeros(len(self.idf))
+        ok = np.ones(len(self.idf), dtype=bool)
+        iq = np.zeros(len(self.idf))
+        pd, pq, tt = self.PD[:, 0], self.PQ[:, 0], T[:, 0]
+    else:
+        above = T >= torque
+        ok = above.any(axis=1) & ~above[:, 0]
+        j = np.where(ok, np.argmax(above, axis=1), 1)
+        rows = np.arange(len(self.idf))
+        t0, t1 = T[rows, j - 1], T[rows, j]
+        s = np.where(ok, (torque - t0) / np.where(t1 != t0, t1 - t0, 1.0), 0.0)
+        dq = self.iqf[1] - self.iqf[0]
+        iq = self.iqf[j - 1] + s * dq
+        pd = self.PD[rows, j - 1] + s * (self.PD[rows, j] - self.PD[rows, j - 1])
+        pq = self.PQ[rows, j - 1] + s * (self.PQ[rows, j] - self.PQ[rows, j - 1])
+        tt = np.full(len(self.idf), float(torque))
+    i_d = self.idf
+    vd = self.r * i_d - w * pq
+    vq = self.r * iq + w * pd
+    v = np.hypot(vd, vq)
+    i = np.hypot(i_d, iq)
+    g = np.where(ok, v - self.v_max, np.inf)
+    cand = []
+    feas = ok & (g <= 1e-12 * self.v_max) & (i <= self.i_max * (1 + 1e-12))
+    if feas.any():
+        k = int(np.argmin(np.where(feas, i, np.inf)))
+        cand.append((float(i[k]), float(i_d[k]), float(iq[k]), float(pd[k]), float(pq[k]), float(tt[k])))
+    # voltage-limit crossings between neighbouring curve points
+    both = ok[:-1] & ok[1:]
+    cross = both & (np.sign(g[:-1]) != np.sign(g[1:]))
+    for k in np.nonzero(cross)[0]:
+        u = g[k] / (g[k] - g[k + 1])
+        vals = [x[k] + u * (x[k + 1] - x[k]) for x in (i_d, iq, pd, pq, tt)]
+        ii = math.hypot(vals[0], vals[1])
+        if ii <= self.i_max * (1 + 1e-12):
+            cand.append((ii, *vals))
+    if not cand:
+        return None
+    ii, i_d0, iq0, pd0, pq0, t0 = min(cand)
+    return self._point(i_d0, iq0, w, pd0, pq0, t0)
+
+
 def _old_performance_map(drive, speeds_rpm, torque_levels, iron=None, mech_const_W=0.0, mech_W_per_rpm=0.0):
+    """``performance.performance_map`` at 585c618 with its own copy of min_current_point."""
     rows = []
     for n in speeds_rpm:
         w = 2 * math.pi * n / 60.0 * drive.p
         for t in torque_levels:
-            pt = drive.min_current_point(float(t), w)
+            pt = _old_min_current_point(drive, float(t), w)
             if pt is None:
                 continue
             rec = {"speed_rpm": float(n), **pt}
@@ -228,12 +276,18 @@ def test_performance_map_matches_old_loop_on_nonlinear_map():
     drive = pf.Drive(fmap, i_max=20.0, v_max=60.0, r_phase=0.2, n_fine=401)
     speeds = np.linspace(0, 4000, 41)
     levels = np.linspace(0, drive.t_ceiling, 25)
-    t0 = time.perf_counter()
     old = _old_performance_map(drive, speeds, levels, mech_const_W=1.0)
-    t_old = time.perf_counter() - t0
-    t0 = time.perf_counter()
     new = pf.performance_map(drive, speeds, levels, mech_const_W=1.0)
-    t_new = time.perf_counter() - t0
+    # min_current_point itself (still public) is the same arithmetic as the old method
+    for n in (0.0, 1500.0, 4000.0):
+        w = 2 * math.pi * n / 60.0 * drive.p
+        for t in levels[::4]:
+            a, b = _old_min_current_point(drive, float(t), w), drive.min_current_point(float(t), w)
+            assert (a is None) == (b is None)
+            if a is not None:
+                assert a.keys() == b.keys()
+                assert all(x == y or (isinstance(x, float) and math.isnan(x) and math.isnan(y))
+                           for x, y in ((a[k], b[k]) for k in a)), (n, t)
     assert len(old) == len(new) > 100
     worst = 0.0
     for a, b in zip(old, new):
@@ -245,4 +299,5 @@ def test_performance_map_matches_old_loop_on_nonlinear_map():
                 else:
                     worst = max(worst, abs(v - b[k]) / max(abs(v), 1e-30))
     assert worst <= 1e-9, worst
-    assert t_new < t_old, (t_old, t_new)
+    # speed is not asserted here (wall-clock comparisons flake on shared CI runners); the measured
+    # 99 -> 22 ms is in docs/femm5-facts.md

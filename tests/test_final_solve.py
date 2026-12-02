@@ -1,7 +1,9 @@
 """experiments_core.final_solve(False): no closing re-solve, post-processor closed, numbers unchanged;
 and the port / engine-lifetime helpers of ipc (offline)."""
 import socket
+import threading
 import time
+import weakref
 
 from femm_agent import experiments as ex
 from femm_agent import experiments_core, ipc
@@ -53,13 +55,64 @@ def test_pick_free_port_with_start_skips_a_held_port_quickly():
         held.close()
 
 
-def test_attached_links_are_never_tracked_for_cleanup():
-    srv = socket.socket()
-    srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
-    port = srv.getsockname()[1]
-    s = socket.create_connection(("127.0.0.1", port))
-    link = ipc.FemmLink(port=port, sock=s, proc=None)       # what connect() builds
-    assert id(link) not in ipc._LAUNCHED
-    link.close(quit_engine=False)
-    srv.close()
+class _ListeningEngine:
+    """A socket that answers every request line with an empty reply and records what it got."""
+
+    def __init__(self):
+        self.srv = socket.socket()
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        self.lines = []
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        conn, _ = self.srv.accept()
+        buf = b""
+        with conn:
+            while True:
+                try:
+                    chunk = conn.recv(4096)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    self.lines.append(line.decode())
+                    conn.sendall(b"\n")
+
+
+def test_attached_links_are_never_tracked_for_cleanup(monkeypatch):
+    """ipc.connect() (attach to an engine someone else started) must stay out of the atexit cleanup: the
+    cleanup would send quit() and end the user's FEMM. Driven through connect() and _close_launched()."""
+    monkeypatch.setattr(ipc, "_LAUNCHED", weakref.WeakValueDictionary())   # never touch real tracked engines
+    eng = _ListeningEngine()
+    link = ipc.connect(port=eng.port)
+    try:
+        assert link.proc is None and id(link) not in ipc._LAUNCHED
+        assert eng.lines and eng.lines[0].startswith("setcurrentdirectory(")
+        ipc._close_launched()                                 # what atexit runs
+        assert link.connected and not any(x.startswith("quit") for x in eng.lines)
+        assert link.raw("1+1", timeout=5) is None              # still usable (the fake answers empty)
+    finally:
+        link.close(quit_engine=False)
+        eng.srv.close()
+
+
+def test_launched_links_are_tracked_and_closed_by_the_cleanup(monkeypatch):
+    """The counterpart, so the test above can tell the difference: a tracked link is closed (quit sent)."""
+    monkeypatch.setattr(ipc, "_LAUNCHED", weakref.WeakValueDictionary())
+    eng = _ListeningEngine()
+    link = ipc.FemmLink(port=eng.port, sock=socket.create_connection(("127.0.0.1", eng.port)), proc=None)
+    ipc._track(link)
+    try:
+        ipc._close_launched()
+        deadline = time.time() + 5
+        while not any(x.startswith("quit") for x in eng.lines) and time.time() < deadline:
+            time.sleep(0.01)
+        assert not link.connected and any(x.startswith("quit") for x in eng.lines)
+    finally:
+        ipc._untrack(link)
+        eng.srv.close()
