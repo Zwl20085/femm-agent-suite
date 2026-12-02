@@ -39,6 +39,10 @@ combinations); compute it for the winding you actually lay out.
 - Surface-PM gap flux density: `femm_estimate("spm_gap_b", {"br": 1.31, "mu_r": 1.05,
   "magnet_thickness": l_m, "gap": g, "carter": k_c})` = Br l_m / (l_m + mu_r k_c g). Benchmark:
   0.843 T formula vs 0.862 T FEM.
+- Interior-PM gap flux density (flat top over the pole arc): `femm_estimate("ipm_gap_b", {"br",
+  "mu_r", "magnet_width", "magnet_thickness", "pole_arc", "gap", "carter", "leakage_flux"})`, all in
+  m (magnet width per pole, both magnets of a V pole; `leakage_flux` = B_sat x total bridge and rib
+  width, Wb/m). The `ipm` template uses it; its gap B1 reads 0.94 (V) / 0.97 (flat) of the estimate.
 - Load line: `femm_estimate("pm_load_line", {"br", "mu_r", "magnet_length", "gap", "area_ratio",
   "leakage"})` -> Pc, B_m, H_m, B_g. Keep B_m / Br well above 0.2 at the worst (hot, maximum
   d-axis current) case; the benchmark sits at 0.70 with Pc about 2.5.

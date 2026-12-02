@@ -47,6 +47,11 @@ META: dict[str, tuple[str, str, float | None]] = {
                        "the SPM benchmark gap field agrees to ~7 %", 15.0),
     "spm_flux_linkage_fundamental": ("Wb", "fundamental only, flat-gap SPM; leakage and slotting lower the FEM value; "
                                            "benchmark 7 %, the back-EMF experiment check allows 20 %", 20.0),
+    "ipm_gap_b": ("T", "flat-top gap flux density over the pole arc of an interior-PM pole: one-pole magnetic circuit, "
+                      "ideal iron, bridges and ribs saturated (leakage_flux = B_sat x their width, Wb/m), Carter "
+                      "factor for slotting; pocket leakage, q-axis iron and pole-piece saturation ignored. Benchmark: "
+                      "the ipm templates' gap B1 derived from it reads FEM / estimate 0.94 (v) and 0.97 (flat), "
+                      "graded at 25 %", 25.0),
     "demag_margin": ("-", "ratio B_m / Br at the operating point (exact arithmetic, the inputs carry the error); "
                           + _NO_BENCH, None),
     "dq_torque": ("N*m", "amplitude-invariant dq, fundamental flux linkage; instantaneous FEM torque at one rotor "

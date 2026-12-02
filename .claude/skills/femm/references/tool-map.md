@@ -5,12 +5,11 @@ Every tool takes `session` (default `"main"`) unless noted as offline, and retur
 model must be open (`femm_new_document` / `femm_open`); "needs solution" means `femm_solve` or
 `femm_load_solution` ran since the last change.
 
-## Session
+## Session (7)
 
 | Tool | When / why |
 |---|---|
 | `femm_status` | First call: install path, version, sessions, work dir, catalog and material counts, loaded tool groups. Offline-safe. |
-| `femm_guide` | The skills themselves, for clients that did not load them: no args = router skill + skill index; `topic=` one skill; `topic=` + `reference=` one reference file. Offline-safe. |
 | `femm_doctor` | Environment rows PASS / WARN / FAIL with a `fix` each: FEMM install (FEMM_DIR), executables, port 48015, mcp, numpy / matplotlib / pypdf, state and work dirs, skills, catalogs. Starts no engine; same as `python -m femm_agent --doctor`. |
 | `femm_session_open` | Only to choose options: `headless=False` for a GUI (screenshots), a fixed `port`, a `work_dir`, or `attach=True` to an engine already listening. Other tools open "main" lazily. |
 | `femm_session_close` | Quit one engine (unsaved work is lost: `femm_save` first). |
@@ -114,7 +113,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_journal` | The exact lines this session sent (refused ones marked `#!`); optionally saved as a replayable script. |
 | `femm_export_pyfemm_script` | Turn the journal into a standalone pyFEMM script the user can re-run without the agent. |
 
-## Knowledge (5) - offline
+## Knowledge (6) - offline
 
 | Tool | When / why |
 |---|---|
@@ -123,6 +122,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_manual_section` | Read the installed FEMM 5 manual by section number, heading or keyword. |
 | `femm_examples_list` | Example models and scripts shipped with FEMM 5, with headers. |
 | `femm_facts` | The project's verified FEMM 5 behaviour, optionally filtered by a word. Read before trusting FEMM 4.2 habits. |
+| `femm_guide` | The skills themselves, for clients that did not load them: no args = router skill + skill index; `topic=` one skill; `topic=` + `reference=` one reference file. Offline-safe. |
 
 ## Experiments (15) - magnetics, need a document
 
@@ -148,11 +148,11 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 
 | Tool | When / why |
 |---|---|
-| `femm_estimate` | 25 closed-form references (fields, inductance, Maxwell force, Carter, PM load line, SPM flux, dq torque, capacitance, resistance, skin depth, Bessel wire impedance). |
+| `femm_estimate` | 26 closed-form references (fields, inductance, Maxwell force, Carter, PM load line, SPM and IPM gap field, SPM flux, dq torque, capacitance, resistance, skin depth, Bessel wire impedance). |
 | `femm_units_convert` | Lengths in FEMM units, rpm, AWG/IEC diameters, gauss/oersted, magnet grade (MGOe) to Br/Hc. |
 | `femm_check_rule` | Run one pure health rule on numbers you already have (energy, power balance, force consistency, ...). The route for non-magnetic physics. |
 
-## Judgement and reports (5)
+## Judgement and reports (6)
 
 | Tool | When / why |
 |---|---|
