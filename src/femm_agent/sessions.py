@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -76,6 +77,11 @@ class SessionManager:
         root = Path(default_work_dir) if default_work_dir else Path(
             os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work"))
         self.default_work_dir = root
+        # _lock guards the sessions dict (held only for dict operations); one lock per session name
+        # serialises opening it, so parallel tool calls on a new session launch ONE engine and other
+        # sessions are not blocked while an engine starts
+        self._lock = threading.RLock()
+        self._opening: dict[str, threading.Lock] = {}
 
     @property
     def install(self) -> FemmInstall | None:
@@ -83,37 +89,61 @@ class SessionManager:
             self._install = find_femm()
         return self._install
 
+    def _live(self, name: str) -> Session | None:
+        with self._lock:
+            s = self.sessions.get(name)
+            return s if s is not None and s.link.connected else None
+
     def open(self, name: str = "main", headless: bool = True, port: int | None = None,
              work_dir: str | Path | None = None, attach: bool = False) -> Session:
-        if name in self.sessions and self.sessions[name].link.connected:
-            return self.sessions[name]
-        wd = Path(work_dir) if work_dir else self.default_work_dir / name
-        wd.mkdir(parents=True, exist_ok=True)
-        if attach:
-            link = ipc.connect(port=port or ipc.DEFAULT_PORT)
-            link.raw("setcurrentdirectory(" + ipc.encode_arg(str(wd).replace("\\", "/")) + ")")
-        else:
-            link = ipc.launch(self.install, headless=headless, port=port, cwd=str(wd))
-        s = Session(name=name, link=link, work_dir=wd)
-        self.sessions[name] = s
-        return s
+        s = self._live(name)
+        if s is not None:
+            return s
+        with self._lock:
+            gate = self._opening.setdefault(name, threading.Lock())
+        with gate:
+            s = self._live(name)            # opened by another thread while we waited
+            if s is not None:
+                return s
+            wd = Path(work_dir) if work_dir else self.default_work_dir / name
+            wd.mkdir(parents=True, exist_ok=True)
+            if attach:
+                link = ipc.connect(port=port or ipc.DEFAULT_PORT)
+                link.raw("setcurrentdirectory(" + ipc.encode_arg(str(wd).replace("\\", "/")) + ")")
+            else:
+                link = ipc.launch(self.install, headless=headless, port=port, cwd=str(wd))
+            s = Session(name=name, link=link, work_dir=wd)
+            with self._lock:
+                old = self.sessions.get(name)
+                self.sessions[name] = s
+            if old is not None and old.link is not link:
+                try:
+                    old.link.close()        # a disconnected leftover: release its process
+                except Exception:
+                    pass
+            return s
 
     def get(self, name: str = "main") -> Session:
-        s = self.sessions.get(name)
-        if s is None or not s.link.connected:
+        s = self._live(name)
+        if s is None:
             s = self.open(name)
         return s
 
     def close(self, name: str = "main") -> bool:
-        s = self.sessions.pop(name, None)
+        with self._lock:
+            s = self.sessions.pop(name, None)
         if s is None:
             return False
-        s.link.close()
+        s.link.close()      # outside the dict lock: may wait for a call in flight on this link
         return True
 
     def close_all(self) -> None:
-        for name in list(self.sessions):
+        with self._lock:
+            names = list(self.sessions)
+        for name in names:
             self.close(name)
 
     def list(self) -> list[dict[str, Any]]:
-        return [s.info() for s in self.sessions.values()]
+        with self._lock:
+            ss = list(self.sessions.values())
+        return [s.info() for s in ss]

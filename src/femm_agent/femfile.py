@@ -259,20 +259,39 @@ class FemmFile:
             raise ValueError("not a solution file (.ans/.res/.anh/.anc)")
         return self.solution
 
+    # A parsed file is treated as immutable: nodes() / elements() build their numpy array once and
+    # return that same READ-ONLY array on every later call (diagnostics alone asked for the element
+    # table four times per health check). The cache is keyed on the identity of the parsed row list,
+    # so replacing ``solution["nodes"]`` / ``["elements"]`` with a new list rebuilds the array; editing
+    # the rows of the existing list in place is not supported (parse the file again instead).
+    def _cached(self, key: str, build):
+        rows = self._need_solution()[key]
+        cache = self.__dict__.setdefault("_array_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is rows:
+            return hit[1]
+        arr = build(rows)
+        arr.setflags(write=False)
+        cache[key] = (rows, arr)
+        return arr
+
     def nodes(self):
         """(N, k) float array of solution node rows: x, y, then potential(s) (A_re[, A_im] for magnetics,
-        V for electrostatics, T for heat, V_re V_im for current flow), then markers."""
+        V for electrostatics, T for heat, V_re V_im for current flow), then markers. Read-only, cached."""
         import numpy as np
 
-        return np.asarray(self._need_solution()["nodes"], dtype=float)
+        return self._cached("nodes", lambda rows: np.asarray(rows, dtype=float))
 
     def elements(self):
-        """(M, k) int array: p0 p1 p2 (0-based nodes), label index (0-based), [edge bc x3, ...]."""
+        """(M, k) int array: p0 p1 p2 (0-based nodes), label index (0-based), [edge bc x3, ...].
+        Read-only, cached."""
         import numpy as np
 
-        rows = self._need_solution()["elements"]
-        w = min(len(r) for r in rows) if rows else 4
-        return np.asarray([r[:w] for r in rows], dtype=float).astype(int)
+        def build(rows):
+            w = min(len(r) for r in rows) if rows else 4
+            return np.asarray([r[:w] for r in rows], dtype=float).astype(int)
+
+        return self._cached("elements", build)
 
     def element_labels(self):
         """0-based block-label index of every element (column 3)."""
@@ -492,6 +511,50 @@ def parse_file(path: str | Path) -> FemmFile:
     p = Path(path)
     text = p.read_text(encoding="utf-8", errors="replace")
     return parse_text(text, path=str(p), ext=p.suffix)
+
+
+def read_solution_nodes(path: str | Path):
+    """The node table of a solution file, ``parse_file(path).nodes()`` without the rest: reads up to
+    the ``[Solution]`` section, then only its N node rows, and stops before the element table (the
+    larger part of an .ans). Same float conversion per token, so the array is bit-identical
+    (tests/test_femfile.py); raises ValueError where ``nodes()`` would (no solution section, rows of
+    unequal width, a quoted token)."""
+    import numpy as np
+
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line.strip().lower().startswith("[solution]"):
+                break
+        else:
+            raise ValueError("not a solution file (.ans/.res/.anh/.anc)")
+        head = ""
+        for line in fh:
+            if line.strip():
+                head = line
+                break
+        try:
+            cnt = int(float(head.split()[0]))
+        except (ValueError, IndexError):
+            return np.zeros(0)                       # parse_text gives an empty node table here too
+        rows: list[str] = []
+        if cnt > 0:
+            for line in fh:
+                s = line.strip()
+                if s:
+                    rows.append(s)
+                    if len(rows) >= cnt:
+                        break
+    if not rows:
+        return np.zeros(0)
+    if any('"' in s for s in rows):
+        toks = [[float(x) if not x.startswith('"') else x for x in _TOK.findall(s)] for s in rows]
+        return np.asarray(toks, dtype=float)
+    split = [s.split() for s in rows]
+    w = len(split[0])
+    if any(len(r) != w for r in split):
+        raise ValueError("solution node rows of unequal width")
+    flat = [t for r in split for t in r]
+    return np.fromiter(map(float, flat), dtype=float, count=len(flat)).reshape(len(split), w)
 
 
 def summarize_file(path: str | Path) -> dict[str, Any]:

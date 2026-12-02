@@ -86,6 +86,26 @@ def progress(callback: Callable[[dict], Any] | None) -> Iterator[None]:
         _PROGRESS.reset(token)
 
 
+_FINAL_SOLVE: contextvars.ContextVar[bool] = contextvars.ContextVar("femm_final_solve", default=True)
+
+
+@contextlib.contextmanager
+def final_solve(enabled: bool) -> Iterator[None]:
+    """``final_solve(False)``: experiments run inside the block skip the closing re-solve of the
+    restored model (``Run.finish(leave_solved=True)``). For callers that discard the engine right
+    after (FEMM Studio jobs, batch scripts): it saves one full solve per experiment. The model is still
+    restored and saved; the post-processor is closed instead (``mo_close``), so nothing can read the
+    last sweep step's field as if it were the restored model's, and the result says
+    ``left_solved: false``. Like :func:`progress`, a context variable: it follows the thread / task
+    that runs the experiment. The default (outside any block) keeps the re-solve, which MCP sessions
+    rely on."""
+    token = _FINAL_SOLVE.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _FINAL_SOLVE.reset(token)
+
+
 # ============================================================================= value helpers
 
 def as_complex(v: Any) -> complex:
@@ -144,9 +164,22 @@ class Ops:
 
     # -- solving
     def solve(self) -> None:
+        """mi_analyze + mi_loadsolution. Sweeps do not close the post-processor between steps:
+        mi_loadsolution replaces the loaded solution in place (measured on build 06Oct2026: the same
+        replies to the digit as with mo_close in between, magnetostatic and time-harmonic, frequency
+        changes included), and every mo_close + mi_loadsolution cycle left about 9 MB in the engine
+        (ipm template; docs/femm5-facts.md). If the solve fails, the post-processor is closed, so
+        nothing can read the previous step's field as this one's."""
         t0 = time.time()
-        self.call("mi_analyze", 1, timeout=self.solve_timeout)
-        self.call("mi_loadsolution")
+        try:
+            self.call("mi_analyze", 1, timeout=self.solve_timeout)
+            self.call("mi_loadsolution")
+        except Exception as e:
+            from .ipc import FemmLinkError
+
+            if not isinstance(e, FemmLinkError):   # a timed-out / lost link cannot take another command now
+                self.close_post()
+            raise
         self.solves += 1
         self.solve_seconds += time.time() - t0
 
@@ -188,14 +221,51 @@ class Ops:
         self.call("mo_clearcontour")
         return v
 
-    def bulk(self) -> dict[str, Any]:
-        """Nodes (N,2), elements (M,3) 0-based + centroid/area/group, B (M,2 real) via the bulk getters."""
+    def _bulk_text(self, name: str) -> str | None:
+        """Unparsed reply of a bulk getter, or None when the link has no text path (test doubles)."""
+        call_text = getattr(self.link, "call_text", None)
+        return call_text(name) if callable(call_text) else None
+
+    def real_array(self, name: str):
+        """1-D float array of a bulk getter's reply (``mo_getallnodes``, ``mo_getallelements``,
+        ``mo_getallb``, ``mo_getalla`` ...): the fast path (:func:`ipc.parse_real_array`) when every
+        value is real, else the per-value path (complex values -> real part), as before."""
         import numpy as np
 
-        nodes = np.asarray([as_float(x) for x in _flat(self.call("mo_getallnodes"))]).reshape(-1, 2)
-        el = np.asarray([as_float(x) for x in _flat(self.call("mo_getallelements"))]).reshape(-1, 7)
-        braw = _flat(self.call("mo_getallb"))
-        b = np.asarray([as_complex(x) for x in braw]).reshape(-1, 2)
+        from .ipc import parse_real_array, parse_reply
+
+        text = self._bulk_text(name)
+        if text is not None:
+            arr = parse_real_array(text)
+            if arr is not None:
+                return arr
+            raw = parse_reply(text)
+        else:
+            raw = self.call(name)
+        return np.asarray([as_float(x) for x in _flat(raw)])
+
+    def complex_array(self, name: str):
+        """1-D array of a bulk getter's reply as complex (time-harmonic) values: complex128, or the
+        float array of :meth:`real_array` turned complex when every value is real (same values)."""
+        import numpy as np
+
+        from .ipc import parse_real_array, parse_reply
+
+        text = self._bulk_text(name)
+        if text is not None:
+            arr = parse_real_array(text)
+            if arr is not None:
+                return arr.astype(complex) if arr.size else arr
+            raw = parse_reply(text)
+        else:
+            raw = self.call(name)
+        return np.asarray([as_complex(x) for x in _flat(raw)])
+
+    def bulk(self) -> dict[str, Any]:
+        """Nodes (N,2), elements (M,3) 0-based + centroid/area/group, B (M,2 real) via the bulk getters."""
+        nodes = self.real_array("mo_getallnodes").reshape(-1, 2)
+        el = self.real_array("mo_getallelements").reshape(-1, 7)
+        b = self.complex_array("mo_getallb").reshape(-1, 2)
         return {"nodes": nodes, "tri": el[:, :3].astype(int) - 1, "centroid": el[:, 3:5], "area": el[:, 5],
                 "group": el[:, 6].astype(int), "B": b.real, "B_complex": b}
 
@@ -372,7 +442,10 @@ class Run:
                 self.ops.save_as(self.restore_path)
             except Exception:
                 pass
-        if leave_solved:
+        if leave_solved and not _FINAL_SOLVE.get():
+            self.ops.close_post()
+            self.left_solved = False
+        elif leave_solved:
             try:
                 self.ops.solve()
                 self.left_solved = True

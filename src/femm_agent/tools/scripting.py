@@ -56,6 +56,13 @@ def _scripts_dir(s: Session) -> Path:
     return d
 
 
+def _truncation_note(link: Any) -> str:
+    dropped = int(getattr(link, "journal_dropped", 0) or 0)
+    return (f"the journal is capped at {link.journal_limit} lines and {dropped} later command(s) were not recorded, "
+            "so it stops before the end of the session and does not reproduce it (long experiment sweeps fill it; "
+            "export before running them, or raise the session link's journal_limit)")
+
+
 def journal_to_pyfemm(lines: list[str], headless: bool = True, femm_dir: str | None = None) -> str:
     """Turn raw wire lines into a standalone pyFEMM script. pyFEMM finds the engine only through
     FEMM_DIR (verified), so the detected bin folder is set as a default."""
@@ -264,7 +271,7 @@ def register(mcp, ctx: ToolContext) -> None:
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             out: dict[str, Any] = {"total": len(lines), "lines": lines[-limit:] if limit else lines}
             if len(s.link.journal) >= s.link.journal_limit:
-                out["truncated"] = f"journal is capped at {s.link.journal_limit} lines"
+                out["truncated"] = _truncation_note(s.link)
             if save:
                 p = _scripts_dir(s) / "journal.py"
                 p.write_text("# FEMM Agent Suite session journal (in-process MicroPython)\n" + "\n".join(lines) + "\n",
@@ -283,10 +290,17 @@ def register(mcp, ctx: ToolContext) -> None:
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             inst = ctx.sessions.install
             text = journal_to_pyfemm(lines, headless, str(inst.bin_dir) if inst else None)
+            truncated = len(s.link.journal) >= s.link.journal_limit
+            if truncated:   # never hand out a cut-off journal as if it reproduced the session
+                note = _truncation_note(s.link)
+                text = f"# WARNING: INCOMPLETE. {note}\n" + text + f"\n# WARNING: INCOMPLETE. {note}\n"
             p = Path(path) if path else _scripts_dir(s) / f"{s.name}_pyfemm.py"
             if not p.is_absolute():
                 p = s.work_dir / p
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
-            return {"file": p.resolve().as_posix(), "calls": len(lines), "preview": text.splitlines()[:15]}
+            res = {"file": p.resolve().as_posix(), "calls": len(lines), "preview": text.splitlines()[:15]}
+            if truncated:
+                res["truncated"] = _truncation_note(s.link)
+            return res
         return run_tool(ctx, session, run)

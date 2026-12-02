@@ -160,3 +160,40 @@ def test_other_physics_and_paths():
     assert femfile.solution_path("x/motor.fem").name == "motor.ans"
     assert femfile.solution_path("cap.fee").suffix == ".res"
     assert femfile.solution_path("h.feh").suffix == ".anh"
+
+
+# ----------------------------------------------------------------------------- cached arrays, node-table reader
+
+def test_solution_arrays_are_cached_read_only_and_rebuilt_on_new_rows():
+    m = femfile.parse_text(MINI_ANS, path="mini.ans", ext=".ans")
+    n1, e1 = m.nodes(), m.elements()
+    assert m.nodes() is n1 and m.elements() is e1 and m.element_labels().base is e1   # built once
+    with pytest.raises(ValueError):
+        n1[0, 0] = 99.0                                  # read-only: a caller cannot corrupt the cache
+    rows = [list(r) for r in m.solution["nodes"]]
+    rows[0][2] = 0.5
+    m.solution["nodes"] = rows                           # a new row list is a new table
+    assert m.nodes() is not n1 and m.nodes()[0, 2] == 0.5
+
+
+def test_read_solution_nodes_equals_full_parse(tmp_path):
+    p = tmp_path / "mini.ans"
+    p.write_text(MINI_ANS, encoding="utf-8")
+    full = femfile.parse_file(p).nodes()
+    fast = femfile.read_solution_nodes(p)
+    assert fast.shape == full.shape == (4, 3) and fast.dtype == full.dtype
+    assert fast.tobytes() == full.tobytes()              # bit-identical
+    q = tmp_path / "model.fem"
+    q.write_text(MINI_ANS.split("[Solution]")[0], encoding="utf-8")
+    with pytest.raises(ValueError):
+        femfile.read_solution_nodes(q)
+
+
+def test_read_solution_nodes_stops_before_the_element_table(tmp_path):
+    """A broken element table does not matter to the node reader (it is never read)."""
+    head, sol = MINI_ANS.split("[Solution]")
+    lines = sol.strip().splitlines()
+    n = int(lines[0].split()[0])
+    p = tmp_path / "broken.ans"
+    p.write_text(head + "[Solution]\n" + "\n".join(lines[:n + 1]) + "\n999999\nnot numbers at all\n", encoding="utf-8")
+    assert femfile.read_solution_nodes(p).tobytes() == femfile.parse_text(MINI_ANS, ext=".ans").nodes().tobytes()

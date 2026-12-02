@@ -81,7 +81,6 @@ def force_vs_position(link, groups: Sequence[int], dx: float = 0.0, dy: float = 
             rows.append([s, f_x, f_y, f_x * ux + f_y * uy, w] + fl)
             run.step({"position": s, "Fx_N": f_x, "Fy_N": f_y, "F_along_motion_N": f_x * ux + f_y * uy,
                       "coenergy_J": w, **{f"psi_{c}_Wb": v for c, v in zip(circuits, fl)}}, steps)
-            ops.close_post()
     finally:
         bx, by = -dx * moved - (ox if offset else 0.0), -dy * moved - (oy if offset else 0.0)
         if bx or by:
@@ -216,7 +215,6 @@ def _rotation_sweep(run: Run, angles: list[float], rotate_groups: Sequence[int],
                 after_solve(rec)
             out.append(rec)
             run.step(step_values(rec) if step_values else _rotation_values(rec), len(angles))
-            ops.close_post()
     finally:
         if method == "rotate" and current_angle:
             ops.rotate_groups(rotate_groups, -current_angle, cx, cy)

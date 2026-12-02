@@ -333,6 +333,12 @@ class Drive:
     def min_current_point(self, torque: float, w: float) -> dict[str, float] | None:
         """Smallest-current point with torque ``torque`` (N m, >= 0) at electrical speed ``w``
         inside both limits, or None if there is none."""
+        return self.min_current_on_locus(self.torque_locus(torque), w)
+
+    def torque_locus(self, torque: float) -> tuple:
+        """The constant-torque curve on the fine grid, one point per id row: (ok, iq, psi_d, psi_q,
+        torque). It does not depend on speed, so a map computes it once per torque level and calls
+        :meth:`min_current_on_locus` for every speed."""
         T = self.T
         if torque <= 0:
             j = np.zeros(len(self.idf), dtype=int)
@@ -352,6 +358,11 @@ class Drive:
             pd = self.PD[rows, j - 1] + s * (self.PD[rows, j] - self.PD[rows, j - 1])
             pq = self.PQ[rows, j - 1] + s * (self.PQ[rows, j] - self.PQ[rows, j - 1])
             tt = np.full(len(self.idf), float(torque))
+        return ok, iq, pd, pq, tt
+
+    def min_current_on_locus(self, locus: tuple, w: float) -> dict[str, float] | None:
+        """:meth:`min_current_point` on a locus from :meth:`torque_locus` (same arithmetic)."""
+        ok, iq, pd, pq, tt = locus
         i_d = self.idf
         vd = self.r * i_d - w * pq
         vq = self.r * iq + w * pd
@@ -470,7 +481,8 @@ def iron_loss_coefficients(spec: Any) -> dict[str, Any] | None:
     return out
 
 
-def harmonic_sums(bx: Any, by: Any, volume_m3: Any, fill: Any) -> dict[str, Any]:
+def harmonic_sums(bx: Any, by: Any, volume_m3: Any, fill: Any, *, spectra: tuple[Any, Any] | None = None
+                  ) -> dict[str, Any]:
     """Per-element flux density over one electrical period (``bx``, ``by``: (elements, N) samples
     at equally spaced rotor positions, end point excluded) -> sums the loss law needs, in units
     that make the loss at electrical frequency f:  P = kh f H + ke f^2 E + kex f^1.5 X  (W).
@@ -479,7 +491,12 @@ def harmonic_sums(bx: Any, by: Any, volume_m3: Any, fill: Any) -> dict[str, Any]
     X = sum_e V_e fill_e^-0.5 sum_k k^1.5 |B_k|^1.5, with |B_k| the peak amplitude of harmonic k
     (k = 1 .. N/2 - 1; DC and the Nyquist bin carry no loss / are not resolved) and
     |B_k|^2 = |Bx_k|^2 + |By_k|^2. Also returns ``per_order`` = sum_e V_e/fill_e |B_k|^2 (for
-    plots) and the peak |B| per element."""
+    plots) and the peak |B| per element.
+
+    ``spectra`` = (``np.fft.rfft(bx, axis=1)``, ``np.fft.rfft(by, axis=1)``) already computed by the
+    caller (e.g. once over all elements, then indexed with the same rows as ``bx``/``by``) skips the
+    transforms here; the rows of a batched rfft do not depend on the other rows in the batch
+    (tests/test_perf_paths.py checks bit identity)."""
     bx = np.asarray(bx, dtype=float)
     by = np.asarray(by, dtype=float)
     vol = np.asarray(volume_m3, dtype=float)
@@ -490,8 +507,15 @@ def harmonic_sums(bx: Any, by: Any, volume_m3: Any, fill: Any) -> dict[str, Any]
     n = bx.shape[1]
     if n < 4:
         raise PerformanceInputError(f"{n} samples per period are too few", "Use at least 12 rotor positions per period.")
-    fx = np.fft.rfft(bx, axis=1) * (2.0 / n)
-    fy = np.fft.rfft(by, axis=1) * (2.0 / n)
+    if spectra is None:
+        fx = np.fft.rfft(bx, axis=1) * (2.0 / n)
+        fy = np.fft.rfft(by, axis=1) * (2.0 / n)
+    else:
+        fx = np.asarray(spectra[0]) * (2.0 / n)
+        fy = np.asarray(spectra[1]) * (2.0 / n)
+        if fx.shape != (bx.shape[0], n // 2 + 1) or fy.shape != fx.shape:
+            raise PerformanceInputError("spectra must be the rfft of bx and by along axis 1",
+                                        "Pass spectra=(np.fft.rfft(bx, axis=1), np.fft.rfft(by, axis=1)) or omit it.")
     kmax = (n - 1) // 2                      # harmonics strictly below Nyquist
     amp2 = np.abs(fx[:, 1:kmax + 1]) ** 2 + np.abs(fy[:, 1:kmax + 1]) ** 2
     k = np.arange(1, kmax + 1, dtype=float)
@@ -632,10 +656,12 @@ def performance_map(drive: Drive, speeds_rpm: Sequence[float], torque_levels: Se
                     mech_W_per_rpm: float = 0.0) -> list[dict[str, Any]]:
     """Every (speed, torque level) inside the envelope: minimum-current operating point and losses."""
     rows = []
+    # the constant-torque loci do not depend on speed: once per torque level, not per (speed, torque)
+    loci = [drive.torque_locus(float(t)) for t in torque_levels]
     for n in speeds_rpm:
         w = 2 * math.pi * n / 60.0 * drive.p
-        for t in torque_levels:
-            pt = drive.min_current_point(float(t), w)
+        for locus in loci:
+            pt = drive.min_current_on_locus(locus, w)
             if pt is None:
                 continue
             rec = {"speed_rpm": float(n), **pt}
