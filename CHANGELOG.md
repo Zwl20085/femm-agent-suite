@@ -215,6 +215,43 @@ Fixes
 - Checked, not a bug: the ipm air-gap annulus has its `<No Mesh>` label (FEMM stores it as a
   `[NumHoles]` row, which block-label listings do not show); without it the solve fails.
 
+Reliability and speed (measured on FEMM 5 build 06Oct2026; `docs/femm5-facts.md`, "Core reliability")
+
+- One request/reply exchange at a time per engine link (`FemmLink.lock`, re-entrant), and the
+  session table is locked: parallel tool calls on one session no longer corrupt the wire framing
+  (reproduced offline: 4 threads on one link got each other's replies). Opening a session from
+  several threads launches one engine.
+- Reply framing: chunks are collected and only the new one is searched (4.6 MB reply: 245 ms ->
+  15 ms); a reply carrying newlines (a string value) is consumed whole; the late reply of a call that
+  timed out is skipped instead of being taken as the next call's reply; `close()` from another thread
+  stops a blocked call within `wait_lock` seconds.
+- Bulk arrays (`mo_getallnodes/elements/b/a`): all-real replies are parsed by Python `float()` per
+  token without the regex and double conversion, bit-identical (50k elements: 361 ms -> 56 ms for the
+  element table), used by `Ops.bulk`, the iron-loss sweeps, the animation and `femm_mesh_arrays` /
+  `femm_field_stats` (ints stay ints there). Complex (AC) replies keep the former parser.
+- Ports: free-port checks bind instead of connecting (a connect probe cost 0.2 s per free port on
+  Windows); `pick_free_port()` without a start asks the OS; `launch(port=0)` (and `None`) retries once
+  on a fresh port when another process takes it during start-up; a launch takes 0.09 s instead of 0.76 s.
+- Engines started by `launch()` die with their Python process even when it is killed hard: Windows
+  kill-on-close job object (measured: before, an engine lingered > 120 s when the parent died during
+  start-up or a solve; now gone within 1 s), plus an atexit close. Attached engines are never touched.
+  macOS / Linux: atexit only (no stdlib equivalent; documented).
+- Sweeps keep the post-processor open between steps: `mi_loadsolution` replaces the solution in place
+  (identical replies measured, DC and AC) and every `mo_close` + reload cycle left about 9 MB in the
+  engine; an experiment battery ended at 16.5 MB engine memory instead of 334 MB.
+- `experiments_core.final_solve(False)` skips the closing re-solve of an experiment; FEMM Studio jobs
+  use it (one solve less per experiment; health check and field map run before the experiments).
+- `femfile`: solution arrays are built once and returned read-only; `read_solution_nodes` reads the
+  node table only (ipm .ans: 283 ms -> 30 ms). Rotation animation with the air-gap element reads the
+  mesh on two frames (compared by hash) and then only B; one figure, one LineCollection outline and ONE
+  GIF palette for all frames (no shimmer; ipm 24 frames 2.67 MB -> 2.22 MB).
+- `dqmap.waveform_sums`: one FFT per waveform set shared by the loss sums and B1 (bit-identical);
+  `performance_map`: constant-torque loci once per torque level (bit-identical rows, 99 -> 22 ms).
+- `femm_export_pyfemm_script` / `femm_journal` mark an export as incomplete when the 5000-line
+  journal cap dropped commands (`FemmLink.journal_dropped`).
+- End to end, identical numbers: an ipm Studio job (cogging + 24-frame animation) 64.5 s -> 48.8 s;
+  `run_efficiency_map.py --quick` unchanged (176 s vs 183 s, solve-bound).
+
 Build and tests
 
 - Published on PyPI as `femm-studio` (`pip install femm-studio`); only the distribution name

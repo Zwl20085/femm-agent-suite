@@ -70,13 +70,13 @@ femm_headless --version | --help
 | transport | TCP, one connection, plain text |
 | address | localhost only: bound to `INADDR_LOOPBACK` [source] |
 | port | default 48015; `--port N` overrides |
-| framing | one request = one `\n`-terminated line; reply = exactly one `\n`-terminated line (`\r\n` tolerated on input) |
+| framing | one request = one `\n`-terminated line; reply = one `\n`-terminated line (`\r\n` tolerated on input), except a string value containing newlines, which arrives as several lines (see "Core reliability") |
 | request content | any statement or expression accepted by FEMM's MicroPython interpreter, e.g. `mi_addnode(0,0)` or `x=5` |
 | success reply | the value rendered as text; empty line if the command produced no value |
 | failure reply | one line starting with `error:` followed by the message, no space after the colon |
 | tuples / multiple results | items separated by TAB characters |
 | clients | single-client: a second connection gets `error:femm-qt is already connected to another client` and is closed [source][live] |
-| lifetime | the FEMM process exits when its client disconnects [manual][source][live: exit within 0.5 s of close]; `quit()` also exits |
+| lifetime | the FEMM process exits when its client disconnects [manual][source][live: exit within 0.5 s of close]; `quit()` also exits. Not when the client vanishes during a solve or before any client connected: see "Core reliability" |
 | receive buffer | 65536 bytes [source]. A longer line is not safe [live: a 70 000 character line was truncated and the tail was evaluated as a separate command] |
 | TCP_NODELAY | set on the server socket; clients should set it too [source] |
 
@@ -888,6 +888,57 @@ iq 0..i_max), 3 rotor positions per point, air-gap element, Studio default limit
   (torque at every speed, MTPV branch 3/2 p psi_m V / (w L)) and psi_m > L I_max (w_max = V /
   (psi_m - L I_max)), and a salient R > 0 field-weakening point against an independent bisection,
   all within 0.5 %; the spline is exact for these linear maps, the fine-mesh search adds ~1e-5.
+
+## Core reliability: framing, engine lifetime, post-processor reuse (0.3.0; same install, build 06Oct2026)
+
+Measured on Windows 11 with the femm-qt install of the live suite; scripts reproduced by
+`tests/live/test_live_core_reliability.py` and `tests/test_ipc_transport.py`.
+
+- **A reply can span several lines.** A value that is a string containing newlines is sent as is:
+  `"a"+chr(10)+"b"` -> `a\nb\n`, `"x"+chr(13)+chr(10)+"y"` -> `x\r\ny\n`. `print()` output never
+  reaches the socket. The protocol has no length prefix, so the client reads until a received chunk
+  ends with `\n`, returns the first line (as before) and discards the rest; a TCP segment boundary
+  falling exactly after an embedded newline cannot be detected. FEMM's own getters never return such
+  strings.
+- **Bulk replies** have no trailing tab; integers (node indices, groups, `0`) print without a decimal
+  point. Python's `float()` per token gives the same doubles as the former int/float/complex route
+  (`-0` is int 0, i.e. +0.0); the fast path is 5-6x faster (50k-element `mo_getallelements`, 387 086
+  values: 361 ms -> 56 ms).
+- **Ports.** On this Windows machine a `connect()` to a loopback port nobody listens on is retried, not
+  refused: the old connect-based free-port probe waited its full 0.2 s per free port (200 ports in
+  41 s, each launch about 0.4 s). A bind test answers in about 30 us. An engine started on a port held
+  by a plain socket exits at once with code 1; started on a port where another femm engine listens it
+  keeps running (unbound) and a connect reaches the other engine, which answers
+  `error:femm-qt is already connected to another client`. A connect made in the instant before the
+  engine exits reaches whatever holds the port, which may never answer: the start-up handshake
+  (`setcurrentdirectory`) therefore has a 15 s timeout. `launch(port=0 or None)` retries once on a
+  fresh port in all these cases; a launch on a free port takes 0.09 s instead of 0.76 s (median of 5,
+  `launch(port=pick_free_port(49700))`).
+- **Engine lifetime when the parent dies hard** (TerminateProcess, before this release): an engine with
+  no client yet (start-up window) lived on indefinitely (> 120 s); an engine whose client was killed
+  during a solve (spm, ~5.5 s solve) was still alive 120 s later; only an idle connected engine exited
+  (< 1 s). The solver runs in a child process (`fkn.exe` under `femm_headlessw.exe`). Since 0.3.0 every
+  headless engine `launch()` starts is put in a Windows job object with KILL_ON_JOB_CLOSE: in all three
+  cases the engine (and its solver child) is gone within 1 s of the parent's death. Engines reached with
+  `connect()` / `attach=True` are never put in the job. macOS / Linux (not measured here): no
+  equivalent without new dependencies (PR_SET_PDEATHSIG fires when the launching *thread* ends), so an
+  engine there can still outlive a hard-killed parent in the start-up window or during a solve; normal
+  interpreter exits close it (atexit).
+- **mo_close between consecutive solves is not needed and costs memory.** `mi_analyze` +
+  `mi_loadsolution` replaces the loaded solution in place: with and without `mo_close` in between the
+  replies were identical to the last digit (ipm, 50 current states x 4 queries; round wire, 21 AC/DC
+  states with frequency changes; and a battery of 10 experiments incl. rotate-and-remesh cogging, AC
+  sweep, age animation: 0 differing numbers). Each `mo_close` + `mi_loadsolution` cycle grew the
+  engine's private memory by about 9.3 MB on the ipm template (50 cycles 14.6 -> 481 MB) against
+  0.2 MB per solve without it; the experiment battery ended at 334 MB before, 16.5 MB after. Sweeps no
+  longer close the post-processor per step (a failed solve still closes it).
+- **Batching read-only queries in one request line is not worth it.** A list expression returns the
+  Python repr (`[(3.23986876666213,), (-3.0, ...)]`), not tab-separated values (`-3` becomes `-3.0`); a
+  tuple sum flattens only partly (`(x,)\t...`); `*` unpacking in a tuple display is refused. One round
+  trip costs 0.58 ms against 753 ms for a solve + load on ipm: 8 saved round trips would be 0.6 % of a
+  solve. Not done.
+- **Journal cap.** `FemmLink.journal_limit` = 5000 lines; later lines are dropped (counted in
+  `journal_dropped`) and `femm_export_pyfemm_script` / `femm_journal` now say the export is incomplete.
 
 ## Open questions (unverified)
 
