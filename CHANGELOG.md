@@ -158,6 +158,26 @@ FEMM Studio (`python -m femm_agent --studio`, console script `femm-studio`, `doc
   tolerance 25 %).
 - A job reopened from the queue draws its curve from the chart spec stored with the job, not from
   the template currently in the form.
+- Layout: draggable / keyboard splitters and hide buttons for the side panes (widths remembered per
+  browser); below 900 px the panes stack with the views pinned on top while editing. Parameter
+  groups collapse (mesh, domain, solver collapsed by default) and count changed / invalid fields;
+  compact rows keep the parameter key; Ctrl+Enter runs.
+- Geometry view: scale bar, r = 0 axis and r / z naming for axisymmetric models, cursor
+  coordinates (x, y and r, theta), hover readout cleared on leave, a stated refit rule, parameter
+  group hover highlighting the regions it shapes, magnets tinted by polarity (magnetisation against
+  the radius). The preview graph splits edges at T-junctions as FEMM's mesher does.
+- Run view: one live chart per experiment with a switcher; the flux-linkage and efficiency maps
+  show the (i_d, i_q) grid filling in, coloured by torque; a job without a sweep opens the field
+  map when it finishes; a notice when the form no longer matches the job on display.
+- Results: compare with a previous job (`GET /api/jobs/<b>/compare/<a>`, read-only, token and
+  job-id checks, no path input): parameters that differ, headline deltas each with the weaker
+  verdict of its two numbers, `reporting.compare_results` per common experiment with both curves,
+  both jobs' doubts. Click a plot, field map or animation to open it larger.
+- Dark theme: the field map and plots are shown dark (every job PNG gets a `name.dark.png` twin
+  from `plotting.py`'s new `theme="dark"`; downloads and reports stay light); one dark token block
+  in `studio.css`, the theme set before first paint by `theme.js`. The plot palette follows the
+  Studio tokens (chart blue, flux / copper orange) and `plot_field` draws outlines as one
+  LineCollection.
 
 Security
 
