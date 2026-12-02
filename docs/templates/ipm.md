@@ -131,7 +131,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | dq map (V, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.081 %; 0.19 %; 0.0074 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 | efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (ESTIMATE: copper + iron; magnet eddy, PWM, AC copper, stray and mechanical loss neglected) | 3566 / 5152 rpm, 4.434 N m, 96.3 % (estimate) | iron-loss estimate 1.26 x a tooth-and-yoke hand estimate (factor 2) | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 *layout 'v' (default)*
 

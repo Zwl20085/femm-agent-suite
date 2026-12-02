@@ -114,7 +114,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | psi_A at s -> 0, FEM / L_m I | 0.971 | 15 % | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 | phase flux spread at s = 1: one rotor position; 4 positions averaged | 18.5 %; 0.71 % | 3 % (averaged) | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|

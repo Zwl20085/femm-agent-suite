@@ -95,7 +95,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | leakage 2W / I1^2 vs window formula, shell / core type | 0.12021 / 0.11729 mH = 1.025; 0.11605 / 0.11804 mH = 0.983 | 10 % / 15 % | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 | M12 / M21 - 1 and coupling k, linear:2000 core (shell; core) | 7e-14, 0.9996; -3e-13, 0.9994 | 0.5 % | docs/femm5-facts.md, "Induction, inductor, transformer and solenoid templates" (tests/live/test_live_templates2.py) |
 
-Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
+Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-02; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 
 | Quantity | Value |
 |---|---|
