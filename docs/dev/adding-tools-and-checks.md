@@ -48,9 +48,12 @@ other threads. Two locks keep that safe; a new tool gets both for free if it goe
   `run_tool` holds it for the whole tool call, so two tool calls on one session run one after the
   other (one cannot move geometry while another solves), and calls on different sessions run
   concurrently (a long solve on one session never blocks another). It is re-entrant, so a tool that
-  calls another tool on the same session in the same thread does not deadlock. `femm_session_close`
-  deliberately does not take it: closing interrupts a call in flight (`FemmLink.close` from another
-  thread stops a blocked call within `wait_lock` seconds) instead of waiting behind a 600 s solve.
+  calls another tool on the same session in the same thread does not deadlock. A call waits at most
+  `SessionManager.busy_wait` seconds (`FEMM_AGENT_SESSION_WAIT`, default 5) and then answers
+  `ok: false` "session 'x' is busy with <tool> for N s" with `SESSION_BUSY_HINT`, so queued calls never
+  pin worker threads behind a long solve. `femm_status`, `femm_session_list`, `femm_session_close` and
+  `femm_doctor` do not go through `run_tool` and never wait; closing interrupts a call in flight
+  (`FemmLink.close` from another thread stops a blocked call within `wait_lock` seconds).
   `tests/test_session_call_lock.py`.
 - **Link lock** (`FemmLink.lock`, re-entrant): every request/reply exchange (`raw_text` -> `raw` ->
   `call`, plus the journal update) holds it, so bytes of two exchanges never interleave on the
@@ -60,6 +63,19 @@ other threads. Two locks keep that safe; a new tool gets both for free if it goe
   lock. `tests/test_ipc_concurrency.py`.
 - Opening a session is serialised per name inside `SessionManager.open` (the table lock is held only
   for dict operations), so parallel first calls on a new session launch one engine.
+- **Launch lock** (`ipc._LAUNCH_LOCK`): port choice, engine start and the first exchange run one at a
+  time per process, on an OS-picked port, with up to 3 tries on a fresh port; a failed start kills
+  only the process it started. `tests/test_ipc_launch.py`, live in `test_live_core_reliability.py`.
+
+### Compact profile
+
+`femm-mcp --profile compact` registers `server.COMPACT_TOOLS`. Every hint, `next` field and prompt
+that names a tool outside it gets "(not in the compact profile: ...: reach the FEMM command with
+femm_call ..., or restart the server with --profile full)" from `_common.compact_guidance` (tools are
+wrapped by the registrar with `functools.wraps`, so the advertised schema is unchanged). When a new
+hint names a tool a recovery path needs (a session tool, a property setter), add it to
+`COMPACT_TOOLS` instead; `tests/test_compact_profile.py` checks every name and
+`tests/test_agent_docs.py` caps both profiles' `tools/list` size.
 
 ### Bulk arrays: the real-array fast path
 

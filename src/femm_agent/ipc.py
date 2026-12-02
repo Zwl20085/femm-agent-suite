@@ -23,6 +23,7 @@ import atexit
 import math
 import os
 import re
+import select
 import socket
 import subprocess
 import threading
@@ -333,8 +334,9 @@ class FemmLink:
         protocol has no length prefix. Chunks are collected in a list and only the NEW chunk is
         searched (the old ``buf += chunk`` / ``b"\\n" in buf`` loop was quadratic in the reply size).
         Receiving stops when a chunk ENDS with a newline. Then, with ``drain``, whatever else is
-        already in the socket buffer is consumed (a non-blocking read; nothing can be queued for a
-        later call, since only one request is outstanding). When the reply may continue, the drain
+        already in the socket buffer is consumed (a zero-timeout select, and a non-blocking read only
+        when it reports data: about 7 us per call; nothing can be queued for a later call, since only
+        one request is outstanding). When the reply may continue, the drain
         also waits up to ``DRAIN_GRACE`` (50 ms) for fragments still in flight after a reply that
         already has several lines. A first line of exactly 65535 bytes plus its newline fills a whole
         receive and looks complete; its tail is picked up by the non-blocking read (``LARGE_GRACE``).
@@ -358,7 +360,8 @@ class FemmLink:
                 grace = self.LARGE_GRACE          # 0: non-blocking, see above
             else:
                 grace = 0.0
-            self._drain_tail(grace)
+            if grace > 0 or select.select([self.sock], [], [], 0)[0]:   # one poll, no exception, when idle
+                self._drain_tail(grace)
         return data
 
     def _drain_tail(self, grace: float) -> None:

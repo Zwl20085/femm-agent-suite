@@ -56,11 +56,12 @@ FEMM 5 is found via `FEMM_DIR` (bin folder) or the default install locations
 MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP; Python >= 3.10)
                         |-- sessions.py   named FEMM instances (port, pid, physics, open doc, cwd);
                         |     |           call_lock(name): per-session RLock run_tool holds for a whole call
+                        |     |           (waits busy_wait s, FEMM_AGENT_SESSION_WAIT, then answers "busy")
                         |     `-- ipc.py  FemmLink: TCP newline protocol, launch/connect, timeouts, journal
                         |                 (journal_dropped); FemmLink.lock serialises each exchange; raw_text /
                         |                 call_text (unparsed reply), parse_real_array (bulk fast path);
-                        |                 launch(port=0|None): OS-picked port, one retry; engines in a Windows
-                        |                 kill-on-close job object + atexit
+                        |                 launch(port=0|None): OS-picked port, serialised per process, 3 tries
+                        |                 on a fresh port; engines in a Windows kill-on-close job object + atexit
                         |-- catalog.py    loads data/commands.json (every FEMM command, args, docs)
                         |-- materials.py  loads data/materials/*.json + the installed .dat libraries
                         |-- tools/*.py    tool groups, each `register(mcp, ctx)`:

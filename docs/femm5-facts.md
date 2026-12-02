@@ -900,7 +900,14 @@ Measured on Windows 11 with the femm-qt install of the live suite; scripts repro
   reaches the socket. The protocol has no length prefix, so the client reads until a received chunk
   ends with `\n`, returns the first line (as before) and discards the rest; a TCP segment boundary
   falling exactly after an embedded newline cannot be detected. FEMM's own getters never return such
-  strings.
+  strings. A first line of exactly 65535 bytes plus its newline fills one 65536-byte receive and looks
+  complete: `"x"*65535+chr(10)+"y"` followed by `1+1` returned `y` before the fix. FEMM writes a reply
+  at once, so a non-blocking read after the newline finds the tail: 600 of 600 tries at 65535, 65534,
+  131071 and 196607 bytes (`tests/live/test_live_core_reliability.py`). Cost: one zero-timeout
+  `select` per call, about 7 us (`1+1`: median 31.5 -> 38.3 us over 3000 calls; a 200 kB reply within
+  the noise); a non-blocking recv with its timeout toggles cost about 30 us and was replaced. A timed wait after a
+  single-line reply was rejected because any wait costs a whole Windows timer tick (5 ms asked, about
+  15 ms paid on a 200 kB reply).
 - **Bulk replies** have no trailing tab; integers (node indices, groups, `0`) print without a decimal
   point. Python's `float()` per token gives the same doubles as the former int/float/complex route
   (`-0` is int 0, i.e. +0.0); the fast path is 5-6x faster (50k-element `mo_getallelements`, 387 086
@@ -912,9 +919,17 @@ Measured on Windows 11 with the femm-qt install of the live suite; scripts repro
   keeps running (unbound) and a connect reaches the other engine, which answers
   `error:femm-qt is already connected to another client`. A connect made in the instant before the
   engine exits reaches whatever holds the port, which may never answer: the start-up handshake
-  (`setcurrentdirectory`) therefore has a 15 s timeout. `launch(port=0 or None)` retries once on a
-  fresh port in all these cases; a launch on a free port takes 0.09 s instead of 0.76 s (median of 5,
-  `launch(port=pick_free_port(49700))`).
+  (`setcurrentdirectory`) therefore has a 15 s timeout, and while it waits the launcher watches its own
+  process, so a connection that reached another listener fails within 0.1 s of that process exiting. A
+  launch on a free port takes 0.09 s instead of 0.76 s (median of 5, `launch(port=pick_free_port(49700))`).
+- **Parallel launches** (review of 0.3.0): two threads calling `launch(port=None)` both found 48015
+  free and both started an engine on it; the loser's handshake was reset (WinError 10053 / 10054, not
+  retried) and it killed its own process, which in 2 of 4 trials was the engine the other thread's link
+  used. Now launches are serialised in the process (port choice, start, handshake), every auto launch
+  (`port=None` or `0`) takes an OS-picked port (48015 stays free for batch runs, which always bind it,
+  and for a femm_gui the user opens), any failure before the first answer is retried on a fresh port
+  (3 tries), and only the process the launch started is killed: 3 threads x 3 trials each got their own
+  live engine.
 - **Engine lifetime when the parent dies hard** (TerminateProcess, before this release): an engine with
   no client yet (start-up window) lived on indefinitely (> 120 s); an engine whose client was killed
   during a solve (spm, ~5.5 s solve) was still alive 120 s later; only an idle connected engine exited

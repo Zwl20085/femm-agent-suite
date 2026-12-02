@@ -327,8 +327,9 @@ Agent documentation
   `femm://facts/index`, `femm://facts/{section}`, `femm://templates`, `femm://templates/{name}` and
   three prompts (`build_and_verify_device`, `audit_fem_model`, `port_femm42_script`); measured with a
   stdio client on mcp 2.3.0 and 1.30.0.
-- `femm-mcp --profile compact` (also `python -m femm_agent --profile compact`) registers 48 core tools;
-  every other FEMM command stays reachable through `femm_call`. The default profile is unchanged (98).
+- `femm-mcp --profile compact` (also `python -m femm_agent --profile compact` and `femm-studio --mcp
+  --profile compact`) registers 54 core tools; every other FEMM command stays reachable through
+  `femm_call`. The default profile is unchanged (98).
 - Every tool parameter is documented (docstring or `Field(description=...)`); the experiment tool
   descriptions are a short contract with per-parameter descriptions, the physics detail is in the
   femm-experiments skill. Skill descriptions are at most 450 characters, with their trigger phrases
@@ -376,6 +377,38 @@ FEMM Studio: layout, comparison, dark images
   input error with its message and hint, like a `TemplateInputError`, and keeps the preview engine;
   it was a 500 "preview build failed". `docs/studio.md` now says what the code does: estimates are
   graded only against a tolerance the template states, otherwise shown as INFO.
+- Compare tables never break a number mid-digit (labels wrap between words; a narrower pane scrolls).
+
+Review of the integrated packages (twelve findings, each with a test that failed before the fix)
+
+- Parallel launches: two threads with `launch(port=None)` both chose 48015; the loser's handshake was
+  reset (not retried) and could kill the engine the other link used (2 of 4 trials). Launches are now
+  serialised per process, every auto launch (`None` or `0`) takes an OS-picked port (48015 is left to
+  batch runs and the user's femm_gui), any failure before the first answer is retried on a fresh port
+  (3 tries), the first exchange watches the launched process (a connection that reached another
+  listener fails within 0.1 s instead of 15 s), and only the process the launch started is killed.
+- A reply whose first line exactly fills a 65536-byte receive (`"x"*65535+chr(10)+"y"`) no longer
+  shifts every later reply: a zero-timeout select after the newline picks up the rest (about 7 us per
+  call, measured); single-line replies never wait.
+- `port_is_free` / `pick_free_port` raise `FemmLinkError` with a hint for ports outside 1..65535 and
+  clamp a range at 65535 (were OverflowError). `FemmLinkError` carries an optional `hint`.
+- "still busy with an earlier call that timed out" gets its own hint (wait and retry, or
+  `femm_session_close`); a timeout gets the timeout hint; both were "the engine is gone".
+- A tool call waits at most `SessionManager.busy_wait` s (`FEMM_AGENT_SESSION_WAIT`, default 5) for
+  its session and then answers `ok: false` "session 'x' is busy with <tool> for N s"; status tools
+  never wait.
+- Compact profile: adds `femm_session_list`, `femm_session_close`, `femm_set_block_prop`,
+  `femm_set_group`, `femm_create_mesh`, `femm_file_summary` (54 tools, tools/list 62,340 bytes; full
+  96,230); any hint, `next` field or prompt naming a tool outside the profile says how to reach it.
+- `femm-studio --mcp` accepts `--profile`, still refuses the Studio options (server.json unchanged).
+- The Studio preview's T-junction search is near-linear (8000 co-circular nodes: 38.6 s -> 0.2 s),
+  with identical graphs on the fixtures and all ten templates.
+- The femm-scripting skill keeps the post-processor open between sweep steps (it advised `mo_close()`
+  per step, about 9 MB leaked each).
+- The two local review notes are excluded from the sdist. Tests: the performance-map reference is a
+  verbatim copy of the pre-change code; wall-clock asserts removed; the attach test drives
+  `ipc.connect()`; backticked paths in AGENTS.md and docs/dev resolve; Markdown docs are collected from
+  git-tracked files, so untracked notes no longer change the test count (703 vs 705).
 
 ## 0.2.1 (2026-11-09)
 
