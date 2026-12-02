@@ -6,7 +6,9 @@ import csv
 import math
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import catalog
 from ..sessions import Session
@@ -346,7 +348,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="solution")
 
     @mcp.tool()
-    def femm_mesh_arrays(which: str = "all", fmt: str = "npz", name: str | None = None, session: str = "main") -> dict:
+    def femm_mesh_arrays(which: str = "all", fmt: str = "npz", name: Annotated[str | None, Field(description="File stem in <work_dir>/arrays (default mesh_<time>).")] = None, session: str = "main") -> dict:
         """Dump the solution mesh and fields to a file in the session work dir and return the path,
         shape and min/max/mean per column (never the raw arrays). which: all, or a comma list of
         nodes, elements, and per physics: magnetics b (B1,B2 per element), a (A per element);
@@ -442,8 +444,8 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="solution")
 
     @mcp.tool()
-    def femm_save_bitmap(path: str, view: str = "post", density: bool = True, plot_type: Any = None,
-                         lower: float = 0.0, upper: float = 0.0, legend: bool = True, grayscale: bool = False,
+    def femm_save_bitmap(path: Annotated[str, Field(description="Image file to write, .png or .bmp.")], view: str = "post", density: bool = True, plot_type: Any = None,
+                         lower: float = 0.0, upper: float = 0.0, legend: Annotated[bool, Field(description="Show the density-plot legend.")] = True, grayscale: Annotated[bool, Field(description="Grey-scale density plot.")] = False,
                          contours: int | None = None, zoom: list[float] | None = None, session: str = "main") -> dict:
         """Screenshot of the current view to an image file (xo_savebitmap / xi_savebitmap), .png or
         .bmp. VERIFIED: works only in a session opened with femm_session_open(headless=False)
@@ -520,7 +522,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_make_plot(contour: list[list[float]], plot_type: int = 1, npts: int = 200, path: str | None = None,
+    def femm_make_plot(contour: list[list[float]], plot_type: int = 1, npts: Annotated[int, Field(description="Number of sample points along the contour.")] = 200, path: str | None = None,
                        session: str = "main") -> dict:
         """Sample a quantity along a contour (straight pieces through [[x, y], ...]) to a text
         file (xo_makeplot with a filename; works headless). Magnetics plot_type: 0 A, 1 |B|,

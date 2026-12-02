@@ -56,8 +56,8 @@ project; nothing else has to be configured.
    <https://test.pypi.org/project/femm-studio/> and, in a fresh virtual environment,
    `pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ femm-studio`
    (the dependencies `mcp` and `numpy` come from the real index), then
-   `python -m femm_agent --version` and `python -m femm_agent --doctor` (`femm-mcp` takes no flags:
-   it starts the stdio server, as does `femm-studio --mcp`).
+   `python -m femm_agent --version` and `python -m femm_agent --doctor` (`femm-mcp` takes only
+   `--profile full|compact`: it starts the stdio server, as does `femm-studio --mcp`).
 4. Create a GitHub release with a **new tag `vX.Y.Z`** on `main` (Releases > Draft a new release),
    paste the CHANGELOG section as notes, and **Publish release**. The workflow runs; approve the
    `pypi` deployment if you set a reviewer. A tag that does not match the pyproject version fails

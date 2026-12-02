@@ -3,14 +3,31 @@
 Every tool takes `session` (default `"main"`) unless noted as offline, and returns the envelope
 `{"ok", "result" | "error": {"message", "hint"}, "session", "seconds"}`. "Needs document" means a
 model must be open (`femm_new_document` / `femm_open`); "needs solution" means `femm_solve` or
-`femm_load_solution` ran since the last change.
+`femm_load_solution` ran since the last change. Sections follow the server's tool groups:
+
+<!-- BEGIN GENERATED: tool-map-counts (scripts/sync_agent_docs.py; edit the source, not this table) -->
+| Section below | Server group | Tools |
+|---|---|---:|
+| Session | `session` | 7 |
+| Document | `document` | 7 |
+| Geometry | `geometry` | 18 |
+| Properties | `properties` | 10 |
+| Materials | `materials` | 6 |
+| Mesh and solve | `mesh_solve` | 4 |
+| Post-processing | `postproc` | 10 |
+| Scripting | `scripting` | 6 |
+| Knowledge | `docs` | 6 |
+| Experiments and templates | `experiments` | 15 |
+| Analytic layer | `health` | 3 |
+| Judgement and reports | `report` | 6 |
+| **all** | | **98** |
+<!-- END GENERATED: tool-map-counts -->
 
 ## Session
 
 | Tool | When / why |
 |---|---|
 | `femm_status` | First call: install path, version, sessions, work dir, catalog and material counts, loaded tool groups. Offline-safe. |
-| `femm_guide` | The skills themselves, for clients that did not load them: no args = router skill + skill index; `topic=` one skill; `topic=` + `reference=` one reference file. Offline-safe. |
 | `femm_doctor` | Environment rows PASS / WARN / FAIL with a `fix` each: FEMM install (FEMM_DIR), executables, port 48015, mcp, numpy / matplotlib / pypdf, state and work dirs, skills, catalogs. Starts no engine; same as `python -m femm_agent --doctor`. |
 | `femm_session_open` | Only to choose options: `headless=False` for a GUI (screenshots), a fixed `port`, a `work_dir`, or `attach=True` to an engine already listening. Other tools open "main" lazily. |
 | `femm_session_close` | Quit one engine (unsaved work is lost: `femm_save` first). |
@@ -18,7 +35,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_selftest` | Known-answer check of the whole toolchain in a separate "selftest" session (thick solenoid, about 1-2 s). Run once per machine and after any install change. |
 | `femm_star_repo` | One-time GitHub star offer: call only after the user answered the `first_run_note` (see `first_run_action`) from `femm_status` / `femm_selftest` ("star", "open" or "dismiss"). Asked once per machine. |
 
-## Document (7)
+## Document
 
 | Tool | When / why |
 |---|---|
@@ -30,7 +47,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_problem_info` | What FEMM reports back: problem type, frequency, depth, unit, bounding box, node/element counts when solved. |
 | `femm_set_comment` | Store a one-line description in the model file. |
 
-## Geometry (18) - all need a document
+## Geometry - all need a document
 
 | Tool | When / why |
 |---|---|
@@ -53,7 +70,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_export_dxf` | Write the geometry to DXF. |
 | `femm_geometry_summary` | Saves the model and reads counts of nodes, segments, arcs, labels, holes and the defined materials/boundaries/circuits from the file. The check before meshing. |
 
-## Properties (10) - all need a document
+## Properties - all need a document
 
 | Tool | When / why |
 |---|---|
@@ -68,7 +85,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_add_conductor` | Electrostatics / heat / current flow: fixed voltage or charge, temperature or heat, voltage or current. |
 | `femm_add_point_prop` | Nodal property (prescribed potential and point source) for any physics, optionally assigned to nodes. |
 
-## Materials (6)
+## Materials
 
 | Tool | When / why |
 |---|---|
@@ -79,7 +96,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_material_add_bh` | Nonlinear B-H (magnetics) or T-k (heat) curve for a material already in the model. |
 | `femm_material_modify` | Change properties of a material in the model by key name; re-solve afterwards. |
 
-## Mesh and solve (4) - all need a document
+## Mesh and solve - all need a document
 
 | Tool | When / why |
 |---|---|
@@ -88,7 +105,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_load_solution` | Load an existing solution without re-solving. |
 | `femm_smartmesh` | Smart mesh on/off per document or globally; off cut the SPM benchmark from 33.5k to 9.7k elements. |
 
-## Post-processing (10) - need a solution (except as noted)
+## Post-processing - need a solution (except as noted)
 
 | Tool | When / why |
 |---|---|
@@ -103,7 +120,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_save_bitmap` | Screenshot of the pre- or post-processor view. GUI session only (headless writes no file). Needs document. |
 | `femm_make_plot` | Sample a quantity along a contour into a text file with stats (works headless). |
 
-## Scripting (6)
+## Scripting
 
 | Tool | When / why |
 |---|---|
@@ -114,7 +131,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_journal` | The exact lines this session sent (refused ones marked `#!`); optionally saved as a replayable script. |
 | `femm_export_pyfemm_script` | Turn the journal into a standalone pyFEMM script the user can re-run without the agent. |
 
-## Knowledge (5) - offline
+## Knowledge - offline
 
 | Tool | When / why |
 |---|---|
@@ -122,9 +139,10 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_api_get` | Full catalog entry: arguments, return value, integer code tables, notes. |
 | `femm_manual_section` | Read the installed FEMM 5 manual by section number, heading or keyword. |
 | `femm_examples_list` | Example models and scripts shipped with FEMM 5, with headers. |
-| `femm_facts` | The project's verified FEMM 5 behaviour, optionally filtered by a word. Read before trusting FEMM 4.2 habits. |
+| `femm_facts` | The project's verified FEMM 5 behaviour: no args = section index, `query=` the sections that mention a word, `full=True` the whole file. Read before trusting FEMM 4.2 habits. |
+| `femm_guide` | The skills themselves, for clients that did not load them: no args = router skill + skill index; `topic=` one skill; `topic=` + `reference=` one reference file. Offline-safe. |
 
-## Experiments (15) - magnetics, need a document
+## Experiments and templates - magnetics, need a document (the builders need none)
 
 | Tool | When / why |
 |---|---|
@@ -144,15 +162,15 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_template_describe` | Offline: one template's parameter schema - type, unit, default, bounds or choices, description, display group, aliases. |
 | `femm_template_build` | Validate parameters (names, types, ranges, geometry, winding feasibility) before FEMM runs, then build and save the model; returns groups, circuits, winding, d-axis angle and estimates with tolerances. Needs no document. |
 
-## Analytic layer (3) - offline
+## Analytic layer - offline
 
 | Tool | When / why |
 |---|---|
-| `femm_estimate` | 25 closed-form references (fields, inductance, Maxwell force, Carter, PM load line, SPM flux, dq torque, capacitance, resistance, skin depth, Bessel wire impedance). |
+| `femm_estimate` | 26 closed-form references (fields, inductance, Maxwell force, Carter, PM load line, SPM and IPM gap field, SPM flux, dq torque, capacitance, resistance, skin depth, Bessel wire impedance). |
 | `femm_units_convert` | Lengths in FEMM units, rpm, AWG/IEC diameters, gauss/oersted, magnet grade (MGOe) to Br/Hc. |
 | `femm_check_rule` | Run one pure health rule on numbers you already have (energy, power balance, force consistency, ...). The route for non-magnetic physics. |
 
-## Judgement and reports (5)
+## Judgement and reports
 
 | Tool | When / why |
 |---|---|

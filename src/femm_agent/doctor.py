@@ -145,7 +145,20 @@ def user_skills_dir() -> Path:
     return Path(os.environ.get("USERPROFILE") or os.path.expanduser("~")) / ".claude" / "skills"
 
 
-def check_skills(dest: Path | None = None, plugin_dirs: list[Path] | None = None) -> Check:
+def packaged_skills() -> list[str]:
+    """Skill names the package itself can serve (femm_guide, femm://skills): the wheel's
+    femm_agent/skills, or the repo's .claude/skills in a checkout. Empty when the router is missing."""
+    from . import guide
+
+    try:
+        names = guide.skill_names()
+    except (FileNotFoundError, OSError):
+        return []
+    return names if guide.ROUTER in names else []
+
+
+def check_skills(dest: Path | None = None, plugin_dirs: list[Path] | None = None,
+                 packaged: Callable[[], list[str]] | None = None) -> Check:
     dest = dest or user_skills_dir()
     installed = sorted(p.name for p in dest.glob("femm*") if (p / "SKILL.md").is_file()) if dest.is_dir() else []
     if installed:
@@ -154,9 +167,14 @@ def check_skills(dest: Path | None = None, plugin_dirs: list[Path] | None = None
     for root in (plugin_dirs if plugin_dirs is not None else [home]):
         if root.is_dir() and any(p.is_file() for p in root.rglob("femm/SKILL.md")):
             return Check("skills", PASS, f"femm skills found in a Claude Code plugin under {root}")
-    return Check("skills", WARN, f"no femm* skills in {dest} and no femm plugin",
-                 "run scripts/install.ps1 (Windows) or scripts/install.sh, or install the plugin; clients without "
-                 "skills call femm_guide instead")
+    names = (packaged or packaged_skills)()
+    if names:
+        return Check("skills", PASS, f"{len(names)} skills packaged with femm_agent, served by femm_guide and the "
+                     f"femm://skills resources (none installed in {dest}; Claude Code loads them natively after "
+                     "scripts/install.ps1 / install.sh or the plugin)")
+    return Check("skills", WARN, f"no femm* skills in {dest}, no femm plugin and no packaged skills",
+                 "reinstall: pip install --force-reinstall femm-studio; or run scripts/install.ps1 (Windows) / "
+                 "scripts/install.sh, or install the plugin")
 
 
 def check_catalogs() -> Check:

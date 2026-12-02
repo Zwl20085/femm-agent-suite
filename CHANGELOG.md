@@ -276,6 +276,59 @@ Build and tests
   from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
   `examples/templates/run_*.py` for the six new templates.
 
+Agent documentation
+
+- Factual fixes in the skills: the router lists all 98 tools (the templates, `dq_map`,
+  `efficiency_map` and `femm_animate_rotation` were missing) and no longer calls winding layout and
+  efficiency "not covered"; tool-map group counts follow the registry; femm-magnetics no longer
+  calls BdryFormat 7, periodic boundaries and propnum 11 unexercised (measured in 0.2.1 / 0.3.0);
+  the `mutual_reciprocity` text in femm-experiments and femm-health-check matches the code (hard
+  check whenever the B-H data is linear, magnets or not); femm-troubleshooting starts with
+  `femm_doctor`, its error reference quotes the current hints; `Aluminum, 1100` spelled as in the
+  library; `data/commands_summary.md` marks the `getprobleminfo` and `modify*` indices verified
+  since 0.2.0.
+- `ipm_gap_b` is registered in `femm_estimate` (unit, assumptions, 25 % tolerance): 26 estimates.
+- The FEMM 4.2 -> 5 material rename map moved from `materials.py` into
+  `data/materials/name_index.json` (`fem42_legacy_map`); the lookup result is unchanged.
+- The sdist now carries `.claude-plugin/`, `.mcp.json`, `CLAUDE.md` and `video/README.md`, so the
+  offline tests pass from an unpacked sdist (links to the excluded GIF / MP4 files are skipped only
+  there); CI runs that check (`tests.yml` job `sdist`, and in `release.yml`).
+- `scripts/sync_agent_docs.py --write / --check` regenerates the tables in the skills that are
+  projections of code or data, between `<!-- BEGIN GENERATED: id -->` markers: the router's tool
+  table and the tool-map counts (from the registered tool groups), the FEMM 4.2 rename tables (from
+  `name_index.json`), the message-hint and input-error-class tables (from `MESSAGE_HINTS` and every
+  `tool_input` exception), the `femm_check_rule` and health-check rule names and the estimate
+  inventory. `tests/test_agent_docs.py` runs it and checks in both directions what a generator
+  cannot own: every registered tool has a tool-map row in its group's section and every `femm_*`
+  name in any Markdown file is registered; relative links and `#anchors` resolve; skill reference
+  files exist and none is orphaned; estimate registry parity and the counts in prose; the skills
+  badge; every template in femm-machine-design and the examples README; rename targets exist in the
+  material data; the hand-written hint table quotes the code; skill frontmatter.
+- `AGENTS.md` is the vendor-neutral developer guide (names, commands, module map, invariants, a task
+  router); `CLAUDE.md` imports it (`@AGENTS.md`) and keeps only Claude Code notes. Playbooks in
+  `docs/dev/`: adding-a-template, adding-tools-and-checks (with the FEMM 5 facts the design rests on),
+  studio-architecture, docs-and-skills. The sdist carries `AGENTS.md`.
+- `femm_doctor` reports the skills as PASS when the packaged skills are intact (served by
+  `femm_guide` and the resources) instead of warning that none is installed for Claude Code.
+- `femm_facts()` without a query returns a section index (heading, slug, lines, hint) instead of the
+  whole 69 kB file; `femm_facts(full=True)` returns the file.
+- MCP resources `femm://skills`, `femm://skills/{topic}`, `femm://skills/{topic}/{reference}`,
+  `femm://facts/index`, `femm://facts/{section}`, `femm://templates`, `femm://templates/{name}` and
+  three prompts (`build_and_verify_device`, `audit_fem_model`, `port_femm42_script`); measured with a
+  stdio client on mcp 2.3.0 and 1.30.0.
+- `femm-mcp --profile compact` (also `python -m femm_agent --profile compact`) registers 48 core tools;
+  every other FEMM command stays reachable through `femm_call`. The default profile is unchanged (98).
+- Every tool parameter is documented (docstring or `Field(description=...)`); the experiment tool
+  descriptions are a short contract with per-parameter descriptions, the physics detail is in the
+  femm-experiments skill. Skill descriptions are at most 450 characters, with their trigger phrases
+  checked by a test.
+- The advertised `tools/list` is leaner (validation unchanged): descriptions dedented, pydantic's
+  generated schema titles dropped; long docstrings
+  (`femm_animate_rotation`, `femm_health_check`, `femm_estimate`, the dq / efficiency maps) cut to a
+  contract. Full profile 108,531 -> 96,396 bytes, compact 58,501 (stdio, mcp 2.3.0); a test caps both.
+- The "no magnetics document" hint also names `femm_template_build`. `tests/test_security.py` finds
+  the material data through the package, so the CI sdist job installs normally (not editable).
+
 ## 0.2.1 (2026-11-09)
 
 Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 06Oct2026.

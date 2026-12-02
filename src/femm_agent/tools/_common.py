@@ -57,7 +57,7 @@ MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
     ("unknown output kind", "Use kind point, block, circuit, gap, line or expr."),
     ("element count mismatch", "Re-solve with femm_solve, then repeat the call."),
     ("magnetics (.fem) document", "Open or create a magnetics model: femm_new_document(physics='magnetics') "
-                                  "or femm_open(path) or femm_build_benchmark(kind)."),
+                                  "or femm_open(path), or build one with femm_template_build(name) / femm_build_benchmark(kind)."),
     ("exactly one of poles", "Give exactly one of poles (number of poles, 2p, preferred) or pole_pairs (p)."),
     ("currents must", "Pass currents as a list of non-zero amps, e.g. currents=[1, 2, 5, 10]."),
 )

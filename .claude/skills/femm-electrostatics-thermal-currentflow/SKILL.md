@@ -1,6 +1,6 @@
 ---
 name: femm-electrostatics-thermal-currentflow
-description: FEMM 5 electrostatics, heat flow and current flow through the femm MCP tools (femm_*) - how the three non-magnetic physics differ from magnetics in problem definition, boundaries, conductors, materials, point-value layouts (eo 8, ho 7, co 15 values), block and line integral codes, and how to verify them against capacitance, conduction and resistance formulas (benchmarks within 1 %). Use when the user wants capacitance, electric field, insulation stress, temperature rise, heat flux, thermal resistance, conduction current, resistance, busbar current density or a dielectric/conductive AC current-flow model in FEMM, or opens a .fee/.feh/.fec/.res/.anh/.anc file.
+description: FEMM 5 electrostatics, heat flow and current flow with the femm MCP tools: problem setup, conductors, boundaries, point values and integrals, checks against closed forms. Use for capacitance, electric field, insulation stress, temperature rise, heat flux, thermal resistance, resistance, busbar current density, or a .fee/.feh/.fec/.res/.anh/.anc file.
 ---
 
 # Electrostatics, heat flow and current flow in FEMM 5

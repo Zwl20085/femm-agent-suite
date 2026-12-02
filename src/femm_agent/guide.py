@@ -7,6 +7,7 @@ files. Same layout and API as ``jmag_bridge.guide`` in the sibling jmag suite.
 """
 from __future__ import annotations
 
+import re
 from importlib import resources
 from pathlib import Path
 
@@ -123,3 +124,30 @@ def read_skill(name: str, reference: str | None = None) -> str:
         if f.is_file():
             return f.read_text(encoding="utf-8")
     raise KeyError(reference)
+
+
+# ----------------------------------------------------------------------------- verified facts
+
+def _slug(heading: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
+
+
+def facts_sections(text: str) -> list[dict[str, str | int]]:
+    """``docs/femm5-facts.md`` split at its ``## `` headings: [{heading, slug, lines, text}] in file order.
+    Text before the first heading is the "preamble" section."""
+    out: list[dict[str, str | int]] = []
+    for part in re.split(r"(?m)^(?=## )", text):
+        if not part.strip():
+            continue
+        first = part.splitlines()[0]
+        heading = first[3:].strip() if first.startswith("## ") else "preamble"
+        out.append({"heading": heading, "slug": _slug(heading), "lines": len(part.splitlines()), "text": part})
+    return out
+
+
+def facts_find(text: str, section: str) -> list[dict[str, str | int]]:
+    """Sections whose slug equals ``section`` (after slugging it), else whose slug contains it."""
+    want = _slug(section)
+    secs = facts_sections(text)
+    exact = [s for s in secs if s["slug"] == want]
+    return exact or [s for s in secs if want and want in str(s["slug"])]

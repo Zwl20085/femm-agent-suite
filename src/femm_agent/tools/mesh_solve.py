@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import femfile
 from ..sessions import Session
@@ -67,7 +69,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_solve(timeout: float = 600.0, hide_window: bool = True, load_solution: bool = True,
+    def femm_solve(timeout: float = 600.0, hide_window: Annotated[bool, Field(description="Hide the solver window (GUI sessions).")] = True, load_solution: Annotated[bool, Field(description="Load the solution after solving (False: call femm_load_solution later).")] = True,
                    path: str | None = None, session: str = "main") -> dict:
         """Save, solve and load the solution in one call (xi_saveas + xi_analyze + xi_loadsolution).
         path: where to save (default: current file or <work_dir>/model.<ext>). timeout in seconds

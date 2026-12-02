@@ -208,7 +208,8 @@ def test_tool_layer_passes_center():
     for tool in ("femm_experiment_inductance", "femm_experiment_ac_sweep"):
         body = src[src.index(f"def {tool}("):]
         body = body[:body.index("@mcp.tool()")]
-        assert "center: list[float] | None = None" in body and "center=tuple(center or (0.0, 0.0))" in body
+        assert re.search(r"center: (Annotated\[)?list\[float\] \| None(, _f\([^)]*\)\])? = None", body)
+        assert "center=tuple(center or (0.0, 0.0))" in body
 
 
 # ============================================================================= item 8: stale text

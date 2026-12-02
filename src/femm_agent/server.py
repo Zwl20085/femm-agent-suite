@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import logging
 import sys
 import traceback
@@ -33,23 +34,92 @@ INSTRUCTIONS = (
     "install."
 )
 
+# `--profile compact`: a core subset for clients where the full tool list is too heavy. Everything
+# else stays reachable through femm_call (validated against the 677-command catalog). The default
+# profile is "full" (every tool); README counts and the tests refer to it.
+PROFILES = ("full", "compact")
+COMPACT_TOOLS = frozenset({
+    "femm_status", "femm_doctor", "femm_session_open", "femm_selftest", "femm_star_repo",
+    "femm_new_document", "femm_open", "femm_save", "femm_problem_define",
+    "femm_draw_polygon", "femm_add_arcs", "femm_geometry_summary",
+    "femm_add_block_label", "femm_add_boundary", "femm_add_circuit",
+    "femm_material_search", "femm_material_load",
+    "femm_solve", "femm_load_solution",
+    "femm_point_values", "femm_block_integral", "femm_circuit_results",
+    "femm_call", "femm_run_script",
+    "femm_api_search", "femm_api_get", "femm_facts", "femm_guide",
+    "femm_experiment_force_vs_position", "femm_experiment_torque_vs_angle", "femm_experiment_cogging",
+    "femm_experiment_back_emf", "femm_experiment_inductance", "femm_experiment_ac_sweep",
+    "femm_experiment_parametric", "femm_experiment_bh_check", "femm_experiment_torque_vs_slip",
+    "femm_experiment_dq_map", "femm_experiment_efficiency_map",
+    "femm_build_benchmark", "femm_template_list", "femm_template_describe", "femm_template_build",
+    "femm_estimate", "femm_check_rule",
+    "femm_health_check", "femm_report", "femm_plot_field",
+})
+COMPACT_NOTE = (" Compact profile: only a core subset of the femm tools is registered; any other FEMM command "
+                "is one femm_call away (find it with femm_api_search), and the skills name tools of the full "
+                "profile (start the server without --profile compact to get them).")
+
 log = logging.getLogger("femm_agent")
+
+
+def _strip_titles(schema: Any) -> Any:
+    """A JSON schema without pydantic's generated ``title`` keys (``"title": "Check Version"`` per
+    property, ``"femm_statusArguments"`` at the top): they repeat the parameter name and carry nothing for
+    the caller. Property NAMES are never touched (femm_report has a parameter called ``title``)."""
+    if isinstance(schema, list):
+        return [_strip_titles(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+
+    out = {}
+    for k, v in schema.items():
+        if k == "title" and isinstance(v, str):
+            continue
+        if k in ("properties", "$defs", "definitions") and isinstance(v, dict):
+            out[k] = {name: _strip_titles(s) for name, s in v.items()}
+        else:
+            out[k] = _strip_titles(v)
+    return out
+
+
+class _LeanToolList:
+    """The MCP server with a leaner ``tools/list``: descriptions dedented (``inspect.cleandoc``) and the
+    generated schema titles dropped (``anyOf`` with null is kept as every FastMCP / MCPServer emits it). Only the advertised list changes: argument validation still uses
+    the full schema each tool was registered with. ``list_tools`` is a public method on both mcp 2.x
+    MCPServer and 1.x FastMCP, and both serve ``tools/list`` through it. Mixed in front of the server class
+    in :func:`_make_server`."""
+
+    async def list_tools(self) -> list[Any]:
+        tools = await super().list_tools()  # type: ignore[misc]
+        out = []
+        for t in tools:
+            field = "input_schema" if "input_schema" in type(t).model_fields else "inputSchema"
+            upd = {field: _strip_titles(getattr(t, field))}
+            if t.description:
+                upd["description"] = inspect.cleandoc(t.description)
+            out.append(t.model_copy(update=upd))
+        return out
 
 
 class _Registrar:
     """Wraps the MCP server so each `@mcp.tool()` is also recorded (name -> function, group)."""
 
-    def __init__(self, server: Any, registry: dict[str, Callable[..., Any]], group: str, groups: dict[str, list[str]]):
+    def __init__(self, server: Any, registry: dict[str, Callable[..., Any]], group: str, groups: dict[str, list[str]],
+                 allow: frozenset[str] | None = None):
         self._server = server
         self._registry = registry
         self._group = group
         self._groups = groups
+        self._allow = allow             # None: every tool; else only these names are registered
 
     def tool(self, *args: Any, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         deco = self._server.tool(*args, **kwargs)
 
         def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
             name = kwargs.get("name") or (args[0] if args and isinstance(args[0], str) else fn.__name__)
+            if self._allow is not None and name not in self._allow:
+                return fn               # not in this profile: neither registered nor recorded
             self._registry[name] = fn
             self._groups.setdefault(self._group, []).append(name)
             return deco(fn)
@@ -59,7 +129,11 @@ class _Registrar:
         return getattr(self._server, item)
 
 
-def _make_server() -> Any:
+def _server_class() -> type:
+    return type("FemmServer", (_LeanToolList, _Server), {})
+
+
+def _make_server(instructions: str = INSTRUCTIONS) -> Any:
     """The MCP server with serverInfo.version = femm_agent.__version__ in the initialize handshake.
     mcp >= 2 (MCPServer) takes ``version=``; mcp 1.x FastMCP has no such parameter (not tested here: the
     dev environment has mcp 2), so there the version is set on its low-level server (``_mcp_server``,
@@ -67,19 +141,24 @@ def _make_server() -> Any:
     from . import __version__
 
     try:
-        return _Server("femm", instructions=INSTRUCTIONS, version=__version__)
+        return _server_class()("femm", instructions=instructions, version=__version__)
     except TypeError:          # mcp 1.x FastMCP: no version parameter
-        server = _Server("femm", instructions=INSTRUCTIONS)
+        server = _server_class()("femm", instructions=instructions)
         low = getattr(server, "_mcp_server", None)
         if low is not None and hasattr(low, "version"):
             low.version = __version__
         return server
 
 
-def build_server(sessions: SessionManager | None = None, include_engineering: bool = True) -> tuple[Any, ToolContext]:
+def build_server(sessions: SessionManager | None = None, include_engineering: bool = True,
+                 profile: str = "full") -> tuple[Any, ToolContext]:
     """Create the server and context and register every available tool group.
-    Engineering groups are optional: a missing or broken module is logged and skipped."""
-    mcp = _make_server()
+    Engineering groups are optional: a missing or broken module is logged and skipped.
+    ``profile``: "full" (every tool, the default) or "compact" (:data:`COMPACT_TOOLS`)."""
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}; use one of {PROFILES}")
+    allow = COMPACT_TOOLS if profile == "compact" else None
+    mcp = _make_server(INSTRUCTIONS + (COMPACT_NOTE if allow is not None else ""))
     ctx =ToolContext(sessions=sessions or SessionManager(), repo_data=data_dir())
     registry: dict[str, Callable[..., Any]] = {}
     groups: dict[str, list[str]] = {}
@@ -87,6 +166,7 @@ def build_server(sessions: SessionManager | None = None, include_engineering: bo
     ctx.extras["tools"] = registry
     ctx.extras["groups"] = groups
     ctx.extras["skipped_groups"] = skipped
+    ctx.extras["profile"] = profile
     for g in CORE_GROUPS + (ENGINEERING_GROUPS if include_engineering else []):
         try:
             mod = importlib.import_module(f".tools.{g}", __package__)
@@ -106,7 +186,7 @@ def build_server(sessions: SessionManager | None = None, include_engineering: bo
             skipped[g] = "no register(mcp, ctx)"
             continue
         try:
-            reg(_Registrar(mcp, registry, g, groups), ctx)
+            reg(_Registrar(mcp, registry, g, groups, allow), ctx)
         except Exception as e:
             if g in CORE_GROUPS:
                 raise
@@ -115,9 +195,24 @@ def build_server(sessions: SessionManager | None = None, include_engineering: bo
     return mcp, ctx
 
 
-def main() -> None:
+def parse_profile(argv: list[str]) -> str:
+    """``--profile full|compact`` (or ``--profile=compact``) from the command line; default "full"."""
+    for i, a in enumerate(argv):
+        if a == "--profile" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--profile="):
+            return a.split("=", 1)[1]
+    return "full"
+
+
+def main(argv: list[str] | None = None) -> None:
+    """``femm-mcp [--profile full|compact]``: the MCP stdio server."""
+    argv = sys.argv[1:] if argv is None else argv
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
-    mcp, ctx = build_server()
+    profile = parse_profile(argv)
+    if profile not in PROFILES:
+        sys.exit(f"femm-mcp: unknown --profile {profile!r}; use one of {list(PROFILES)}")
+    mcp, ctx = build_server(profile=profile)
     try:
         mcp.run()
     finally:

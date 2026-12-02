@@ -1,6 +1,6 @@
 ---
 name: femm-scripting
-description: Reaching any FEMM 5 command and running scripts through the femm MCP tools (femm_call, femm_eval, femm_run_script, femm_run_lua, femm_journal, femm_export_pyfemm_script, femm_api_search, femm_api_get) - the 677-command catalog, the one-line-per-request constraint, the exec(open(path).read()) pattern for multi-line MicroPython, batch runs with femm_headless -run, legacy FEMM 4.2 Lua scripts, exporting a standalone pyFEMM script from the session journal, which Python modules exist inside FEMM, and migrating FEMM 4.2 Lua or pyFEMM scripts. Use when no curated tool covers a FEMM command, when the user has a .lua or pyFEMM script, wants a loop inside FEMM, or wants a reproducible script of what the agent did.
+description: Reaching any FEMM 5 command and running scripts with the femm MCP tools (femm_call, femm_eval, femm_run_script, femm_run_lua, femm_journal, femm_export_pyfemm_script, femm_api_search): one line per request, multi-line MicroPython, batch runs, legacy FEMM 4.2 Lua and pyFEMM scripts and their migration. Use when no curated tool covers a command, for a .lua or pyFEMM script, or for a reproducible script.
 ---
 
 # FEMM scripting: the escape hatches

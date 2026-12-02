@@ -1,7 +1,9 @@
 """Property tools: block labels, boundaries, segment/arc/node properties, circuits, conductors."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, as_complex, as_list, run_tool
@@ -105,12 +107,12 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_add_boundary(name: str, bc_type: str = "prescribed_a", a0: float = 0.0, a1: float = 0.0, a2: float = 0.0,
+    def femm_add_boundary(name: Annotated[str, Field(description="Boundary property name (assign it with femm_set_segment_prop / femm_set_arc_prop, or via segments / arcs here).")], bc_type: str = "prescribed_a", a0: float = 0.0, a1: float = 0.0, a2: float = 0.0,
                           phi: float = 0.0, mu: float = 0.0, sigma: float = 0.0, c0: Any = 0.0, c1: Any = 0.0,
                           inner_angle: float = 0.0, outer_angle: float = 0.0, value: Any = 0.0, flux: Any = 0.0,
                           h: float = 0.0, t_inf: float = 0.0, beta: float = 0.0, t_inf_rad: float = 0.0,
                           segments: list[list[float]] | None = None, arcs: list[list[float]] | None = None,
-                          arc_maxseg: float = 1.0, session: str = "main") -> dict:
+                          arc_maxseg: Annotated[float, Field(description="Discretisation (degrees per element edge) of the assigned arcs; <= 1 in air gaps.")] = 1.0, session: str = "main") -> dict:
         """Define a boundary condition for the current physics and (optionally) assign it.
 
         Magnetics bc_type (mi_addboundprop, 12 args):
@@ -213,7 +215,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_add_circuit(name: str, current: Any = 0.0, series: bool = True, session: str = "main") -> dict:
+    def femm_add_circuit(name: Annotated[str, Field(description="Circuit name, referenced by block labels and femm_circuit_results.")], current: Any = 0.0, series: bool = True, session: str = "main") -> dict:
         """Magnetics: define a circuit carrying `current` amps (peak for AC; [re, im] or "1+2j" for
         phase). series=True: every block in it carries `current` per turn (set turns on the block
         labels; stranded coils). series=False (parallel): `current` is the total, split between
@@ -276,7 +278,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_add_point_prop(name: str, value: Any = 0.0, source: Any = 0.0, points: list[list[float]] | None = None,
+    def femm_add_point_prop(name: Annotated[str, Field(description="Point property name.")], value: Any = 0.0, source: Any = 0.0, points: list[list[float]] | None = None,
                             session: str = "main") -> dict:
         """Define a nodal point property and optionally assign it to the nodes nearest `points`.
         magnetics: value = prescribed A (Wb/m), source = point current (A).

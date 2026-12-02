@@ -348,7 +348,8 @@ def test_guide_offline(full):
     assert not tool(ctx, "femm_guide", topic="nope")["ok"]
     assert not tool(ctx, "femm_guide", topic="femm", reference="../../pyproject.toml")["ok"]
     assert guide.facts_path() is not None
-    assert "FEMM" in tool(ctx, "femm_facts")["result"]["text"]
+    assert "FEMM" in tool(ctx, "femm_facts", full=True)["result"]["text"]          # no query: an index (0.3.0)
+    assert tool(ctx, "femm_facts")["result"]["mode"] == "index"
 
 
 def test_doctor_rows(monkeypatch, tmp_path):
@@ -363,7 +364,9 @@ def test_doctor_rows(monkeypatch, tmp_path):
     (tmp_path / "femm_gui.exe").write_text("")
     assert doctor.check_executables(Inst()).status == doctor.PASS
     sk = tmp_path / "skills"
-    assert doctor.check_skills(sk, plugin_dirs=[]).status == doctor.WARN
+    assert doctor.check_skills(sk, plugin_dirs=[], packaged=lambda: []).status == doctor.WARN
+    assert doctor.check_skills(sk, plugin_dirs=[]).status == doctor.PASS          # packaged skills intact
+    assert "packaged" in doctor.check_skills(sk, plugin_dirs=[]).detail
     (sk / "femm").mkdir(parents=True)
     (sk / "femm" / "SKILL.md").write_text("x")
     assert doctor.check_skills(sk, plugin_dirs=[]).status == doctor.PASS

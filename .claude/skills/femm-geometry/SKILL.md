@@ -1,6 +1,6 @@
 ---
 name: femm-geometry
-description: Drawing and editing FEMM 5 geometry through the femm MCP tools (femm_*) - drawing strategy with nodes, segments and arcs, closed regions and block labels, selecting objects by coordinates, groups, copy/rotate/mirror for slots, teeth and poles, DXF import and export, symmetry sectors with periodic boundaries, open boundaries, mesh size control and the common meshing failures. Use when the user wants to draw or import a 2D cross-section in FEMM, build a motor lamination, replicate slots, move or rotate a part, mesh a model, or fix "a region has no material assigned" and other mesh errors.
+description: Drawing and editing FEMM 5 geometry with the femm MCP tools: nodes, segments, arcs, closed regions and block labels, selection by coordinates, groups, copy/rotate/mirror of slots and poles, DXF import and export, symmetry sectors, open boundaries, mesh size. Use to draw or import a 2D cross-section, build a lamination, mesh a model, or fix "a region has no material assigned" and other mesh errors.
 ---
 
 # FEMM geometry: draw, select, replicate, mesh
