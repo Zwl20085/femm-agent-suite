@@ -256,12 +256,19 @@ class Drive:
         +d axis (90 deg = pure q, > 90 deg = negative id) by golden-section search on the spline."""
         if i_amp <= 0:
             return {"i": 0.0, "id": 0.0, "iq": 0.0, "gamma_deg": 90.0, "torque": 0.0}
+        # gamma in [90, 180] deg: id = i cos(gamma) >= id_lo bounds gamma from above, iq = i sin(gamma) <= iq_hi
+        # bounds it from below (sin falls on (90, 180] deg, so iq <= iq_hi means gamma >= 180 - asin(iq_hi / i))
         lo_g = math.pi / 2
         hi_g = math.pi - 1e-9
         if -i_amp < self.id_lo:      # the map does not reach id = -i_amp: limit the angle
             hi_g = math.acos(max(-1.0, self.id_lo / i_amp))
         if i_amp > self.iq_hi:
-            lo_g = max(lo_g, math.asin(min(1.0, self.iq_hi / i_amp)))
+            lo_g = max(lo_g, math.pi - math.asin(min(1.0, self.iq_hi / i_amp)))
+        if lo_g > hi_g:
+            raise PerformanceInputError(
+                f"the current circle |i| = {i_amp:.4g} A does not reach the map (id {self.id_lo:.4g}..0, iq 0.."
+                f"{self.iq_hi:.4g} A): no operating point at that current",
+                "Measure the map over the whole current range: id_min <= -i_max and iq_max >= i_max (dq_map defaults).")
 
         def f(g: float) -> float:
             return float(self.m.torque(i_amp * math.cos(g), i_amp * math.sin(g)))
@@ -389,18 +396,24 @@ class Drive:
         return best
 
 
-def region_of(pt: dict, i_max: float, v_max: float, tol: float = 2e-3) -> str:
-    """'MTPA' (current limit only), 'FW' (current and voltage limit), 'MTPV' (voltage limit,
-    current below the limit) or 'below limits'."""
+def region_of(pt: dict, i_max: float, v_max: float, tol: float = 2e-3, envelope: bool = False) -> str:
+    """Operating region of a minimum-current point.
+
+    Partial load (``envelope=False``): 'FW' when the voltage limit decides the point (field weakening:
+    more negative id than MTPA), else 'MTPA' (the unconstrained minimum-current point). Envelope
+    (maximum torque at the speed, ``envelope=True``): 'MTPA' (current limit only), 'FW' (current and
+    voltage limit) or 'MTPV' (voltage limit with the current below the limit: the maximum torque on
+    the voltage ellipse, i.e. the max-torque-per-volt point). 'MTPV' is never given to a partial-load
+    point: there a voltage-limited point is field weakening at less than the available torque."""
     at_i = pt["i"] >= i_max * (1 - tol)
     at_v = pt["v"] >= v_max * (1 - tol)
+    if not envelope:
+        return "FW" if at_v else "MTPA"
     if at_i and at_v:
         return "FW"
-    if at_i:
-        return "MTPA"
     if at_v:
         return "MTPV"
-    return "below limits"
+    return "MTPA"
 
 
 # ============================================================================= losses
@@ -534,14 +547,16 @@ def end_turn_length(coil_pitch: float) -> float:
 def phase_resistance(*, turns_per_phase: float, slot_area_mm2: float, conductors_per_slot: float,
                      stack_mm: float, end_length_mm: float, fill_factor: float = 0.45,
                      temperature_c: float = 20.0, parallel_paths: int = 1) -> dict[str, Any]:
-    """DC phase resistance estimate (ohm) of a winding with ``turns_per_phase`` series turns.
+    """DC phase resistance estimate (ohm).
 
-    Conductor area a = fill_factor * slot_area / conductors_per_slot (all coil sides in the slot
-    share its copper equally); mean turn length l = 2 (stack + end_length) with ``end_length``
-    the length of ONE end connection (the 2D model has no end winding, so it must be supplied or
-    estimated, e.g. :func:`end_turn_length`); R = rho(T) N l / (a * paths^2) for ``parallel_paths``
-    equal parallel paths. Neglects skin and proximity effect (DC), lead wires and the extra
-    length of real end turns beyond the stated end_length."""
+    ``turns_per_phase`` = N, the series turns of ONE parallel path (with one path: all turns of the
+    phase in series). Conductor area a = fill_factor * slot_area / conductors_per_slot (all coil
+    sides in the slot share its copper equally); mean turn length l = 2 (stack + end_length) with
+    ``end_length`` the length of ONE end connection (the 2D model has no end winding, so it must be
+    supplied or estimated, e.g. :func:`end_turn_length`). One path: R_path = rho(T) N l / a;
+    ``parallel_paths`` = c equal paths in parallel: R = R_path / c. (Equivalently, with the phase's
+    total turns N_tot = c N: R = rho N_tot l / (a c^2).) Neglects skin and proximity effect (DC),
+    lead wires and the extra length of real end turns beyond the stated end_length."""
     vals = {"turns_per_phase": turns_per_phase, "slot_area_mm2": slot_area_mm2,
             "conductors_per_slot": conductors_per_slot, "stack_mm": stack_mm, "fill_factor": fill_factor}
     for k, v in vals.items():
@@ -554,12 +569,14 @@ def phase_resistance(*, turns_per_phase: float, slot_area_mm2: float, conductors
     a = fill_factor * slot_area_mm2 / conductors_per_slot * 1e-6
     l_turn = 2.0 * (stack_mm + end_length_mm) * 1e-3
     rho = copper_resistivity(temperature_c)
-    r = rho * turns_per_phase * l_turn / (a * parallel_paths ** 2)
-    return {"R_ohm": r, "mean_turn_mm": l_turn * 1e3, "conductor_area_mm2": a * 1e6, "resistivity_ohm_m": rho,
+    r = rho * turns_per_phase * l_turn / (a * parallel_paths)
+    return {"R_ohm": r, "temperature_c": temperature_c, "mean_turn_mm": l_turn * 1e3, "conductor_area_mm2": a * 1e6,
+            "resistivity_ohm_m": rho,
             "end_length_mm": end_length_mm, "end_winding_share": end_length_mm / (stack_mm + end_length_mm),
             "assumptions": (f"DC copper at {temperature_c:g} C (rho {rho:.4g} ohm m), fill factor {fill_factor:g} "
                             f"of the slot area shared by {conductors_per_slot:g} conductors, mean turn 2 (stack + "
-                            f"end length {end_length_mm:.3g} mm per end), {parallel_paths} parallel path(s); no "
+                            f"end length {end_length_mm:.3g} mm per end), {turns_per_phase:g} series turns per path, "
+                            f"{parallel_paths} parallel path(s); no "
                             "skin/proximity effect, no leads")}
 
 
@@ -587,7 +604,7 @@ def envelope(drive: Drive, speeds_rpm: Sequence[float]) -> list[dict[str, Any]]:
         pt = dict(pt)
         pt["speed_rpm"] = float(n)
         pt["power_W"] = pt["torque"] * 2 * math.pi * n / 60.0
-        pt["region"] = region_of(pt, drive.i_max, drive.v_max)
+        pt["region"] = region_of(pt, drive.i_max, drive.v_max, envelope=True)
         out.append(pt)
     return out
 

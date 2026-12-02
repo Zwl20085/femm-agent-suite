@@ -127,7 +127,7 @@ def test_fw_envelope_infinite_speed_case():
         pt = d.max_torque_point(w)
         assert pt is not None
         assert close(pt["torque"], fw_torque_spm(L, w)), (factor, pt["torque"], fw_torque_spm(L, w))
-        regions.add(pf.region_of(pt, I_MAX, V_MAX))
+        regions.add(pf.region_of(pt, I_MAX, V_MAX, envelope=True))
     assert {"FW", "MTPV"} <= regions
 
 
@@ -143,7 +143,7 @@ def test_fw_envelope_finite_max_speed():
         assert w < w_max
         pt = d.max_torque_point(w)
         assert close(pt["torque"], fw_torque_spm(L, w)), (factor, pt["torque"], fw_torque_spm(L, w))
-        assert pf.region_of(pt, I_MAX, V_MAX) == "FW"
+        assert pf.region_of(pt, I_MAX, V_MAX, envelope=True) == "FW"
     assert d.max_torque_point(1.01 * w_max) is None
 
 

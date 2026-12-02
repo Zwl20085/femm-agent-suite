@@ -29,7 +29,8 @@ import numpy as np
 from . import estimate, femfile, performance
 from .experiments_core import (BI_TORQUE, ExperimentInputError, Run, as_complex, as_float, check_gap_side, _flat)
 
-MAP_FORMAT = "femm-agent dq map 1"
+MAP_FORMAT = "femm-agent dq map 2"     # 2: identity (meta_json) inside the .npz; maps of format 1 are refused
+DEFAULT_MAX_SOLVES = 2000
 DEFAULT_POSITIONS = 3
 DEFAULT_SPAN_ELEC = 60.0
 
@@ -296,12 +297,8 @@ def summary_numbers(m: dict, fmap: performance.FluxMap, i_max: float) -> dict[st
 # ============================================================================= file format
 
 def save_map(m: dict, npz_path: Path, meta: dict) -> dict[str, str]:
-    """Write the map as .npz (arrays) + .json (metadata and conventions, human readable)."""
-    np.savez_compressed(npz_path, id_A=m["id_A"], iq_A=m["iq_A"], psi_d_Wb=m["psi_d_Wb"], psi_q_Wb=m["psi_q_Wb"],
-                        torque_fem_Nm=m["torque_fem_Nm"], torque_dq_Nm=m["torque_dq_Nm"],
-                        pole_pairs=np.int64(m["pole_pairs"]), angles_deg=np.asarray(m["angles_deg"], float),
-                        measured_iq_A=m["measured_iq_A"])
-    js = npz_path.with_suffix(".json")
+    """Write the map as .npz (arrays + its identity and conventions as ``meta_json``, so the .npz alone
+    can be validated on reuse) + .json (the same metadata, human readable)."""
     doc = {"format": MAP_FORMAT, "arrays": str(npz_path.name),
            "conventions": {"dq": "amplitude-invariant (estimate.park); peak phase current and flux linkage",
                            "angle": "theta_e = p * rotor_angle + theta0_deg; d-axis at theta_e = 0",
@@ -309,24 +306,74 @@ def save_map(m: dict, npz_path: Path, meta: dict) -> dict[str, str]:
                            "torque": "N m, counter-clockwise positive (motoring for iq > 0)",
                            "averaging": "mean over angles_deg (rotor, mechanical degrees)"},
            **meta}
-    js.write_text(json.dumps(doc, indent=1, default=float), encoding="utf-8")
+    text = json.dumps(doc, indent=1, default=float)
+    np.savez_compressed(npz_path, id_A=m["id_A"], iq_A=m["iq_A"], psi_d_Wb=m["psi_d_Wb"], psi_q_Wb=m["psi_q_Wb"],
+                        torque_fem_Nm=m["torque_fem_Nm"], torque_dq_Nm=m["torque_dq_Nm"],
+                        pole_pairs=np.int64(m["pole_pairs"]), angles_deg=np.asarray(m["angles_deg"], float),
+                        measured_iq_A=m["measured_iq_A"], meta_json=np.asarray(text))
+    js = npz_path.with_suffix(".json")
+    js.write_text(text, encoding="utf-8")
     return {"map_npz": str(npz_path), "map_json": str(js)}
 
 
 def load_map(path: str | Path) -> dict[str, Any]:
-    """Read a map written by :func:`save_map` (``.npz`` or its ``.json``)."""
+    """Read a map written by :func:`save_map` (``.npz`` or its ``.json``). ``meta`` comes from the
+    .npz (``meta_json``); a map without it (format 1) gets ``meta = {}`` and is refused on reuse."""
     p = Path(path)
     if p.suffix.lower() == ".json":
         p = p.with_suffix(".npz")
     if not p.is_file():
         raise ExperimentInputError(f"no dq map at {p}", "Pass the files.map_npz path of a dq_map / efficiency_map "
                                                         "result, or leave map_path out to measure a new map.")
-    with np.load(p) as z:
+    with np.load(p, allow_pickle=False) as z:
         m = {k: z[k] for k in z.files}
     m["pole_pairs"] = int(m["pole_pairs"])
-    js = p.with_suffix(".json")
-    m["meta"] = json.loads(js.read_text(encoding="utf-8")) if js.is_file() else {}
+    meta_text = m.pop("meta_json", None)
+    m["meta"] = json.loads(str(meta_text)) if meta_text is not None else {}
     return m
+
+
+def model_signature(model: Any) -> str:
+    """SHA-256 of what decides the flux linkage of a model: problem header (depth, units, type,
+    precision ...), materials, block labels (material, circuit, turns, magnetisation, position),
+    boundaries, circuit names and types, and the geometry points. Circuit CURRENTS are left out (the
+    experiments set them), so the same model saved with other currents keeps its signature."""
+    import hashlib
+
+    circuits = [{k: v for k, v in c.items() if not str(k).startswith("TotalAmps")} for c in model.circuits()]
+    geometry = getattr(model, "geometry", None) or {"points": list(model.points())}   # nodes, segments, arcs, labels
+    doc = {"header": model.header, "materials": model.materials(), "labels": model.block_labels(),
+           "boundaries": model.boundaries(), "circuits": circuits, "geometry": geometry}
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def check_reuse(m: dict, *, i_max: float, pole_pairs: int, flux_scale: int, circuits: Sequence[str],
+                model_signature: str) -> list[str]:
+    """Refuse a map that does not belong to this model (ExperimentInputError with a hint): format,
+    pole pairs, sector factor, circuits, model signature. Returns warnings for what is usable but
+    limited (i_max beyond the map's current range)."""
+    meta = m.get("meta") or {}
+    hint = "Measure a new map on this model (leave map_path out, or femm_experiment_dq_map), then reuse that one."
+    if meta.get("format") != MAP_FORMAT:
+        raise ExperimentInputError(f"map format {meta.get('format')!r} is not {MAP_FORMAT!r} (no identity stored)",
+                                   hint)
+    bad = []
+    if int(m["pole_pairs"]) != int(pole_pairs):
+        bad.append(f"pole pairs {m['pole_pairs']} vs {pole_pairs}")
+    if int(meta.get("flux_scale_to_full_machine") or 1) != int(flux_scale or 1):
+        bad.append(f"sector factor {meta.get('flux_scale_to_full_machine')} vs {flux_scale}")
+    if list(meta.get("circuits") or []) != list(circuits):
+        bad.append(f"circuits {meta.get('circuits')} vs {list(circuits)}")
+    if meta.get("model_signature") != model_signature:
+        bad.append("the model differs (geometry, materials, turns, boundaries or problem definition)")
+    if bad:
+        raise ExperimentInputError("the map was measured on another machine: " + "; ".join(bad), hint)
+    warn = []
+    lo, hi = float(np.min(m["id_A"])), float(np.max(m["iq_A"]))
+    if i_max > min(-lo, hi) * (1 + 1e-9):
+        warn.append(f"i_max {i_max:g} A exceeds the map's current range (id from {lo:g} A, iq to {hi:g} A): operating "
+                    "points are limited to the map")
+    return warn
 
 
 # ============================================================================= iron-loss waveforms
@@ -355,6 +402,41 @@ def _iron_elements(run: Run) -> tuple[np.ndarray, np.ndarray]:
     is_iron[ok] = np.asarray(lab_iron)[idx[ok]]
     fill[ok] = np.asarray(lab_fill)[idx[ok]]
     return is_iron, fill
+
+
+def element_volumes(area: Any, depth: float, unit_m: float, flux_scale: float = 1) -> np.ndarray:
+    """Element volumes in m^3 of the FULL machine: area (problem units^2) x depth (problem units) x
+    unit^3, times N on a 1/N sector, so the iron-loss sums are on the same footing as the flux
+    linkage (x N) and the air-gap torque (full machine already)."""
+    return np.asarray(area, dtype=float) * float(depth) * unit_m ** 3 * float(flux_scale)
+
+
+def resolved_orders(steps: int, slots: int | None, pole_pairs: int) -> str:
+    """Which harmonic orders of the electrical frequency a sweep of ``steps`` positions per period
+    resolves, and whether the stator slot harmonics Q/p +- 1 are among them (else they alias onto
+    lower orders and their eddy loss is undercounted)."""
+    top = (steps - 1) // 2
+    s = f"{steps} positions per electrical period resolve orders 1..{top}"
+    if slots:
+        qp = slots / pole_pairs
+        orders = [o for o in (qp - 1, qp + 1) if o > 0 and abs(o - round(o)) < 1e-9]
+        if orders:
+            hi = [int(round(o)) for o in orders]
+            if max(hi) <= top:
+                s += f"; the slot harmonics {hi[0]} and {hi[-1]} (Q/p -+ 1) are resolved"
+            else:
+                s += (f"; the slot harmonics {', '.join(map(str, hi))} (Q/p -+ 1) are NOT all resolved (they alias "
+                      f"onto lower orders): use loss_steps >= {2 * max(hi) + 2}")
+        else:
+            s += f"; Q/p = {qp:.4g} is fractional: slot harmonics per order not checked"
+    return s
+
+
+def planned_solves(n_id: int, n_iq: int, positions: int, mirror: bool = True) -> int:
+    """Solves of a dq map: grid points (iq >= 0 when mirrored, else both signs) x positions, plus the two
+    symmetry points at -iq when mirrored."""
+    n_q = n_iq if mirror else 2 * n_iq - 1
+    return n_id * n_q * positions + (2 * positions if mirror else 0)
 
 
 def loss_steps_default(slots: int | None, pole_pairs: int) -> int:
@@ -397,9 +479,9 @@ def waveform_sums(run: Run, rotor: Rotor, *, circuits: Sequence[str], pole_pairs
                         raise ExperimentInputError("element count mismatch between the .ans file and the live mesh",
                                                    "Re-run; the solution file must belong to the loaded mesh.")
                     depth = float(run.model.header.get("Depth") or 1.0)
-                    u = run.unit_m
-                    geo = {"centroid": el[:, 3:5], "volume": el[:, 5] * depth * u ** 3, "group": el[:, 6].astype(int),
-                           "iron": is_iron, "fill": fill}
+                    geo = {"centroid": el[:, 3:5],
+                           "volume": element_volumes(el[:, 5], depth, run.unit_m, run.flux_scale),
+                           "group": el[:, 6].astype(int), "iron": is_iron, "fill": fill}
                     geo["rotor"] = np.isin(geo["group"], list(rotor_groups))
                     out["geometry"] = geo
                 b = np.asarray([as_complex(x).real for x in _flat(ops.call("mo_getallb"))]).reshape(-1, 2)

@@ -90,11 +90,21 @@ def _map_meta(run: Run, m: dict, *, method, gap_boundary, gap_side, theta0_deg, 
             "i_max_A": i_max, "theta0_deg": theta0_deg, "circuits": list(circuits), "method": method,
             "gap_boundary": gap_boundary, "gap_side": gap_side, "angles_deg": m["angles_deg"],
             "span_deg_elec": span_deg_elec, "mirrored": m["mirrored"], "flux_scale_to_full_machine": run.flux_scale,
-            "symmetry": m.get("symmetry"), "checks": run.checks}
+            "model_signature": dqmap.model_signature(run.model), "symmetry": m.get("symmetry"), "checks": run.checks}
 
 
 def _pole_pairs(poles, pole_pairs) -> int:
     return estimate.resolve_pole_pairs(poles, pole_pairs, "dq map")
+
+
+def _budget(planned: int, max_solves: int | None, what: str) -> None:
+    """Refuse a run whose planned solve count exceeds the budget (default dqmap.DEFAULT_MAX_SOLVES)."""
+    cap = dqmap.DEFAULT_MAX_SOLVES if max_solves is None else int(max_solves)
+    if planned > cap:
+        raise ExperimentInputError(
+            f"{what} would need {planned} solves, above the budget of {cap}",
+            f"Reduce the grid (n_id, n_iq), positions or the iron-loss grid / steps, or pass max_solves={planned} "
+            "to accept the cost (about 0.2-0.8 s per solve on the templates).")
 
 
 # ============================================================================= dq_map
@@ -104,8 +114,8 @@ def dq_map(link, *, i_max: float, poles: int | None = None, pole_pairs: int | No
            span_deg_elec: float = dqmap.DEFAULT_SPAN_ELEC, method: str = "age", gap_boundary: str | None = None,
            gap_side: str = "inner", rotate_groups: Sequence[int] = (1,), torque_groups: Sequence[int] | None = None,
            center: Sequence[float] = (0.0, 0.0), circuits: Sequence[str] = ("A", "B", "C"), theta0_deg: float = 0.0,
-           mirror: bool = True, slots: int | None = None, out_dir=None, restore_path=None,
-           solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+           mirror: bool = True, slots: int | None = None, max_solves: int | None = None, out_dir=None,
+           restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
     """Flux-linkage map psi_d(id, iq), psi_q(id, iq) of a three-phase PM machine on the grid id from
     ``id_min`` (default -i_max) to 0 and iq from 0 to ``iq_max`` (default i_max), ``n_id`` x ``n_iq``
     points (peak phase amperes). Each point is the mean over ``positions`` rotor angles spread over
@@ -120,10 +130,14 @@ def dq_map(link, *, i_max: float, poles: int | None = None, pole_pairs: int | No
     ``dq_map_integrability`` (d psi_d/d iq = d psi_q/d id, 5 % of the self incremental
     inductance). Conventions: amplitude-invariant dq, theta_e = p * angle + theta0_deg (templates:
     0), full-machine values. Files: ``map_npz`` / ``map_json`` (load with dqmap.load_map, reuse in
-    efficiency_map(map_path=...)), csv, json, plots. Currents and rotor angle are restored."""
+    efficiency_map(map_path=...)), csv, json, plots. Currents and rotor angle are restored. The
+    planned solve count (``summary.planned_solves``) is checked before anything is solved against
+    ``max_solves`` (default 2000)."""
     p = _pole_pairs(poles, pole_pairs)
     dqmap.grid_axes(i_max, id_min, iq_max, n_id, n_iq)
     dqmap.positions_deg(p, positions, span_deg_elec)
+    planned = dqmap.planned_solves(n_id, n_iq, positions, mirror) + 1
+    _budget(planned, max_solves, "dq_map")
     run = Run(link, "dq_map", out_dir, restore_path, solve_timeout, tag)
     circuits = list(circuits)
     _preflight(run, method=method, gap_boundary=gap_boundary, gap_side=gap_side, rotate_groups=rotate_groups,
@@ -137,7 +151,8 @@ def dq_map(link, *, i_max: float, poles: int | None = None, pole_pairs: int | No
     _map_files(run, m, _map_meta(run, m, method=method, gap_boundary=gap_boundary, gap_side=gap_side,
                                  theta0_deg=theta0_deg, circuits=circuits, span_deg_elec=span_deg_elec, i_max=i_max))
     summary = dqmap.summary_numbers(m, fmap, i_max)
-    summary.update({"map_npz": run.files["map_npz"], "method": method, "angles_deg": angles})
+    summary.update({"map_npz": run.files["map_npz"], "method": method, "angles_deg": angles,
+                    "planned_solves": planned})
     cols, rows = _map_rows(m)
     mt = _mtpa_points(fmap, i_max)
     plots = [("flux", lambda path: plotting.plot_dq_maps(path, m["id_A"], m["iq_A"][len(m["iq_A"]) // 2:],
@@ -234,6 +249,47 @@ NEGLECTED = ("magnet eddy-current loss neglected", "PWM harmonic loss (copper an
              "2D model: no end-winding leakage inductance or end effects in the voltage equation")
 
 
+def efficiency_doubts(*, coeffs: dict | None, r_info: dict, mech: bool, slots: int | None, p: int, steps: int,
+                      loss_grid: int, voltage_limit: str, map_limited: bool, failed: bool) -> list[str]:
+    """Every limit of an efficiency-map result, as sentences (pure)."""
+    doubts = ["efficiency and losses are an ESTIMATE, not a measurement",
+              "operating points minimise the CURRENT (minimum current per torque), not the total loss: with iron "
+              "loss the loss-minimising point can lie elsewhere, mainly in field weakening, so the efficiency "
+              "shown can be below what a loss-optimal control reaches",
+              "motoring quadrant only (torque >= 0, iq >= 0); generating operation is not computed"]
+    if coeffs is None:
+        doubts.append("iron loss NOT included: copper-loss-only map (efficiency is optimistic, most at high speed)")
+    else:
+        doubts.append(f"iron loss from loss-law coefficients that are inputs, not validated for this steel: "
+                      f"{coeffs['source']}")
+        doubts.append("iron-loss law (kh f + ke f^2) B^2 per harmonic of the element flux density (alternating, no "
+                      "rotational or minor-loop correction); waveforms from static solves at "
+                      f"{loss_grid} x {loss_grid} operating points, interpolated over id-iq; "
+                      + dqmap.resolved_orders(steps, slots, p))
+        if slots and math.gcd(int(slots), p) < p:
+            doubts.append(f"rotor iron: one electrical period is not a period of the rotor-frame field when "
+                          f"gcd(slots, p) = {math.gcd(int(slots), p)} < p = {p}; rotor iron loss is approximate")
+    if r_info.get("source") == "estimated":
+        t = float(r_info.get("temperature_c", 20.0) or 20.0)
+        doubts.append(f"phase resistance estimated, not measured: {r_info.get('assumptions')}; {r_info.get('note')}")
+        if t < 80:
+            hot = [(1 + performance.ALPHA_CU * (x - 20)) / (1 + performance.ALPHA_CU * (t - 20)) for x in (100, 120)]
+            doubts.append(f"copper resistivity taken at {t:g} C: at a winding temperature of 100-120 C the resistance "
+                          f"and copper loss are {hot[0]:.2f}-{hot[1]:.2f}x higher (about 1.3-1.4x), so this copper loss "
+                          "is optimistic; pass winding temperature_c for a hot estimate")
+    else:
+        doubts.append("phase resistance given (r_phase): its temperature is the caller's; copper loss scales with it")
+    if not mech:
+        doubts.append("mechanical loss (bearings, windage) neglected")
+    doubts.extend(NEGLECTED)
+    doubts.append("voltage limit " + voltage_limit + ": no inverter voltage drop, dead time or overmodulation")
+    if map_limited:
+        doubts.append("the map does not cover the whole current circle: operating points limited to the map")
+    if failed:
+        doubts.append("a map check failed: the flux-linkage map itself is in doubt")
+    return doubts
+
+
 def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: float | None = None,
                    r_phase: float | None = None, winding: dict | None = None, speed_max_rpm: float | None = None,
                    n_speeds: int = 41, n_torques: int = 25, iron_loss: Any = None, loss_grid: int = 3,
@@ -245,8 +301,8 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
                    method: str = "age", gap_boundary: str | None = None, gap_side: str = "inner",
                    rotate_groups: Sequence[int] = (1,), torque_groups: Sequence[int] | None = None,
                    center: Sequence[float] = (0.0, 0.0), circuits: Sequence[str] = ("A", "B", "C"),
-                   theta0_deg: float = 0.0, mirror: bool = True, out_dir=None, restore_path=None,
-                   solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
+                   theta0_deg: float = 0.0, mirror: bool = True, max_solves: int | None = None, out_dir=None,
+                   restore_path=None, solve_timeout: float | None = 600.0, tag: str | None = None) -> dict:
     """Torque-speed envelope and efficiency ESTIMATE over speed and torque for a PM synchronous
     machine, from a flux-linkage map (measured here with the :func:`dq_map` options, or reused from
     ``map_path``) and the drive limits: ``i_max`` (peak phase current, A) and the peak phase voltage
@@ -296,6 +352,18 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
     for nm, v in (("mech_loss_W", mech_loss_W), ("mech_loss_W_per_rpm", mech_loss_W_per_rpm)):
         if not isinstance(v, (int, float)) or v < 0:
             raise ExperimentInputError(f"{nm} must be >= 0", "Constant and speed-proportional mechanical loss (W).")
+    if coeffs is not None and not slots and not loss_steps:
+        raise ExperimentInputError(
+            "the iron-loss sweep needs slots (the slot count) or an explicit loss_steps to resolve the slot harmonics",
+            "Pass slots=Q (templates: meta['slots']) so the sweep takes at least 3 Q/p positions per electrical "
+            "period, or loss_steps=N directly (N/2 - 1 is the highest order resolved; 24 slots / 4 poles needs >= 28).")
+    steps = loss_steps or dqmap.loss_steps_default(slots, p)
+    if coeffs is not None and steps < 12:
+        raise ExperimentInputError(f"loss_steps={steps} is too few", "Use at least 12 positions per electrical period.")
+    loss_solves = loss_grid * loss_grid * steps if coeffs is not None else 0
+    map_solves = 0 if map_path is not None else dqmap.planned_solves(n_id, n_iq, positions, mirror)
+    planned = map_solves + loss_solves + 1
+    _budget(planned, max_solves, "efficiency_map")
 
     run = Run(link, "efficiency_map", out_dir, restore_path, solve_timeout, tag)
     circuits = list(circuits)
@@ -304,21 +372,24 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
         _preflight(run, method=method, gap_boundary=gap_boundary, gap_side=gap_side, rotate_groups=rotate_groups,
                    torque_groups=torque_groups, center=center, circuits=circuits, pole_pairs=p, slots=slots)
         rotor = dqmap.Rotor(run, method, gap_boundary, gap_side, rotate_groups, torque_groups, center)
-    steps = loss_steps or dqmap.loss_steps_default(slots, p)
-    loss_solves = loss_grid * loss_grid * steps if coeffs is not None else 0
+    else:
+        run.warn_sector(center, slots, 2 * p, method)      # the sector factor the map must match
 
     # ---- map
     if map_path is not None:
         m = dqmap.load_map(map_path)
-        if m["pole_pairs"] != p:
-            raise ExperimentInputError(f"map {map_path} has {m['pole_pairs']} pole pairs, not {p}",
-                                       "Pass the poles of the machine the map was measured on.")
+        run.warnings.extend(dqmap.check_reuse(m, i_max=float(i_max), pole_pairs=p, flux_scale=run.flux_scale,
+                                              circuits=circuits, model_signature=dqmap.model_signature(run.model)))
+        mtheta = float((m.get("meta") or {}).get("theta0_deg", 0.0))
+        if abs(mtheta - theta0_deg) > 1e-9 and coeffs is not None:
+            run.warnings.append(f"theta0_deg {theta0_deg:g} differs from the map's {mtheta:g}: the iron-loss sweeps use "
+                                "the map's")
         for c in (m.get("meta") or {}).get("checks") or []:
             run.checks.append({**c, "name": c.get("name"), "message": f"(from the map file) {c.get('message')}"})
         run.files["map_npz"] = str(Path(map_path).with_suffix(".npz"))
         map_note = f"reused from {map_path}"
         fmap = performance.FluxMap.from_dict(m, torque_source)
-        theta0 = float((m.get("meta") or {}).get("theta0_deg", theta0_deg))
+        theta0 = mtheta
     else:
         m, _angles = _measure(run, rotor, circuits=circuits, p=p, theta0_deg=theta0_deg, i_max=i_max, id_min=id_min,
                               iq_max=iq_max, n_id=n_id, n_iq=n_iq, positions=positions, span_deg_elec=span_deg_elec,
@@ -425,30 +496,12 @@ def efficiency_map(link, *, i_max: float, v_dc: float | None = None, v_max: floa
                        "tolerance": None,
                        "message": "not checkable here: the loss models are not validated against measurement "
                                   f"({label}); see doubts. The map checks above cover the flux linkage and torque."})
-    doubts = ["efficiency and losses are an ESTIMATE, not a measurement"]
-    if coeffs is None:
-        doubts.append("iron loss NOT included: copper-loss-only map (efficiency is optimistic, most at high speed)")
-    else:
-        doubts.append(f"iron loss from loss-law coefficients that are inputs, not validated for this steel: "
-                      f"{coeffs['source']}")
-        doubts.append("iron-loss law (kh f + ke f^2) B^2 per harmonic of the element flux density (alternating, no "
-                      "rotational or minor-loop correction); waveforms from static solves at "
-                      f"{loss_grid} x {loss_grid} operating points, interpolated over id-iq; harmonics at or above "
-                      f"order {steps // 2} are not resolved")
-        if slots and math.gcd(int(slots), p) < p:
-            doubts.append(f"rotor iron: one electrical period is not a period of the rotor-frame field when "
-                          f"gcd(slots, p) = {math.gcd(int(slots), p)} < p = {p}; rotor iron loss is approximate")
-    if r_info.get("source") == "estimated":
-        doubts.append(f"phase resistance estimated, not measured: {r_info.get('assumptions')}; {r_info.get('note')}")
-    if mech_loss_W == 0 and mech_loss_W_per_rpm == 0:
-        doubts.append("mechanical loss (bearings, windage) neglected")
-    doubts.extend(NEGLECTED)
-    doubts.append("voltage limit " + summary["voltage_limit"] + ": no inverter voltage drop, dead time or "
-                  "overmodulation")
-    if drive.map_limited:
-        doubts.append("the map does not cover the whole current circle: operating points limited to the map")
-    if any(c.get("ok") is False for c in run.checks):
-        doubts.append("a map check failed: the flux-linkage map itself is in doubt")
+    doubts = efficiency_doubts(coeffs=coeffs, r_info=r_info, mech=bool(mech_loss_W or mech_loss_W_per_rpm),
+                               slots=slots, p=p, steps=steps, loss_grid=loss_grid,
+                               voltage_limit=summary["voltage_limit"], map_limited=drive.map_limited,
+                               failed=any(c.get("ok") is False for c in run.checks))
+    doubts.extend(f"map reuse: {w}" for w in run.warnings if "map's current range" in w)
+    summary["planned_solves"] = planned
 
     # ---- plots
     sp = speeds

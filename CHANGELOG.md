@@ -119,6 +119,15 @@ Torque-speed and efficiency map (PM machines)
   matches 5 off-grid direct solves within 0.022 %. Studio caps a dq / efficiency job at 1000 solves
   (cross-option check of grid and iron loss); every efficiency number carries "estimate" and the
   neglected losses (`summary.neglected_losses`, plot note, gallery caption, template page).
+- Review fixes: iron loss on a 1/N sector is full machine (element volumes x N; was 1/N); dq_map /
+  efficiency_map rows and summary are labelled full machine on a sector; partial-load rows are MTPA or
+  FW, MTPV only on the envelope; MTPA angle bound for maps whose iq range is below i_max (and a clean
+  refusal when the current circle misses the map); maps (format 2) carry their identity (model
+  signature, sector factor, circuits, i_max, theta0) inside the .npz and a mismatching `map_path` is
+  refused; iron loss needs `slots` or `loss_steps` and the doubt names the resolved harmonic orders;
+  planned solves checked against `max_solves` (default 2000); `phase_resistance` takes series turns per
+  path (R = rho N l / (a c) for c paths); doubts name the copper temperature (Studio: winding
+  temperature option), minimum-current (not minimum-loss) points and the motoring-only quadrant.
 - The MCP initialize handshake reports `serverInfo.version` = the package version (mcp 2 `version=`;
   the mcp 1.x fallback sets it on FastMCP's low-level server).
 

@@ -287,7 +287,10 @@ def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
         {"id": "efficiency_map", "title": "Torque-speed and efficiency map",
          "description": "Envelope (MTPA, field weakening, MTPV) and an efficiency ESTIMATE over speed and torque from "
                         "a flux-linkage map: copper loss from an estimated DC resistance (end turns assumed), iron "
-                        "loss optional (FEMM 5 example coefficients for M-19). Never graded PASS.",
+                        "loss optional (FEMM 5 example coefficients for M-19). Never graded PASS. Cost at grid 7: "
+                        f"{dq_map_solves(7)} solves for the map"
+                        + (f" + {iron_solves} for the iron loss (9 operating points x one electrical period)"
+                           if d["age"] else "") + ".",
          "options": [imax,
                      _opt("v_dc", "DC link voltage", "float", d["v_dc"], "V", min=0.1, max=1e5,
                           hint="phase-voltage limit v_dc / sqrt(3) (linear SVPWM)"),
@@ -298,6 +301,9 @@ def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
                                    "none": "none (copper loss only)"}[c] for c in iron_choices]),
                      _opt("fill_factor", "slot fill factor", "float", 0.45, "1", min=0.05, max=0.9,
                           hint="copper share of the slot area for the resistance estimate"),
+                     _opt("temperature_c", "winding temperature", "float", 20.0, "degC", min=-40.0, max=220.0,
+                          hint="copper resistivity temperature for the resistance estimate (20 C is optimistic: at "
+                               "100-120 C copper loss is 1.31-1.39 x higher)"),
                      grid],
          "chart": chart, "default": False, "iron_solves": iron_solves},
     ]
@@ -445,7 +451,8 @@ def call_spec(offer_id: str, opts: dict, meta: dict) -> tuple[str, list, dict]:
 
         kw.update({"v_dc": opts["v_dc"], "speed_max_rpm": opts["speed_max_rpm"] or None,
                    "iron_loss": None if opts["iron_loss"] == "none" else opts["iron_loss"],
-                   "winding": experiments_dqmap.winding_from_template(meta, fill_factor=opts["fill_factor"])})
+                   "winding": experiments_dqmap.winding_from_template(meta, fill_factor=opts["fill_factor"],
+                                                                     temperature_c=opts["temperature_c"])})
         return "experiments_dqmap.efficiency_map", [], kw
     if offer_id == "torque_vs_slip":
         kw = dict(meta["slip_test"])

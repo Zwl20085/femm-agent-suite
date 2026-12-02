@@ -314,6 +314,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                rotate_groups: list[int] | None = None, torque_groups: list[int] | None = None,
                                center: list[float] | None = None, circuits: list[str] | None = None,
                                theta0_deg: float = 0.0, mirror: bool = True, slots: int | None = None,
+                               max_solves: int | None = None,
                                session: str = "main") -> dict:
         """Flux-linkage map of a 3-phase PM machine: psi_d(id, iq), psi_q(id, iq) and torque on an
         n_id x n_iq grid, id from id_min (default -i_max) to 0, iq from 0 to iq_max (default i_max); amperes
@@ -328,13 +329,16 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         dq_map_integrability (d psi_d/d iq = d psi_q/d id, 5 %). Cost: n_id * n_iq * positions + 6 solves
         (7 x 7: 153; ~0.2-0.7 s each on the templates). Returns psi_pm, incremental Ld/Lq, MTPA torque at
         i_max, files.map_npz (reuse: femm_experiment_efficiency_map(map_path=...)), plots. Example:
-        femm_experiment_dq_map(i_max=12, poles=4, gap_boundary="AGE", slots=24)."""
+        femm_experiment_dq_map(i_max=12, poles=4, gap_boundary="AGE", slots=24). The planned solve count is
+        refused above `max_solves` (default 2000) before anything is solved; a reused map carries its model's
+        signature, sector factor and circuits."""
         return run_tool(ctx, session, lambda s: _run(
             s, experiments_dqmap.dq_map, i_max=i_max, poles=poles, pole_pairs=pole_pairs, id_min=id_min,
             iq_max=iq_max, n_id=n_id, n_iq=n_iq, positions=positions, span_deg_elec=span_deg_elec, method=method,
             gap_boundary=gap_boundary, gap_side=gap_side, rotate_groups=tuple(rotate_groups or (1,)),
             torque_groups=torque_groups, center=tuple(center or (0.0, 0.0)),
-            circuits=tuple(circuits or ("A", "B", "C")), theta0_deg=theta0_deg, mirror=mirror, slots=slots),
+            circuits=tuple(circuits or ("A", "B", "C")), theta0_deg=theta0_deg, mirror=mirror, slots=slots,
+            max_solves=max_solves),
             need="document")
 
     @mcp.tool()
@@ -349,7 +353,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                                        gap_boundary: str | None = None, gap_side: str = "inner",
                                        rotate_groups: list[int] | None = None, n_id: int = 7, n_iq: int = 7,
                                        positions: int = 3, center: list[float] | None = None,
-                                       theta0_deg: float = 0.0, session: str = "main") -> dict:
+                                       theta0_deg: float = 0.0, max_solves: int | None = None,
+                                       session: str = "main") -> dict:
         """Torque-speed envelope and efficiency ESTIMATE of a PM synchronous machine (motoring, steady
         state, sinusoidal currents) from a flux-linkage map: measured here (same options as
         femm_experiment_dq_map) or reused with `map_path` (a dq_map result's files.map_npz). Limits: `i_max`
@@ -368,7 +373,10 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         power / efficiency, loss model), `doubts` (always: estimate, neglected magnet/PWM/AC/stray loss) and
         plots (envelope, efficiency, trajectory, flux). The verdict is never PASS (loss models unvalidated).
         Example: femm_experiment_efficiency_map(i_max=12, v_dc=300, poles=4, slots=24, gap_boundary="AGE",
-        r_phase=0.3, iron_loss="m19_femm_example")."""
+        r_phase=0.3, iron_loss="m19_femm_example"). Iron loss needs `slots` (or `loss_steps`); a `map_path`
+        measured on another model (signature, sector factor, circuits or poles differ) is refused. Planned solves
+        (map + loss sweeps) are checked against `max_solves` (default 2000) first. Regions: partial-load rows
+        MTPA or FW; MTPV only on the envelope. Operating points minimise current, not loss; motoring only."""
         return run_tool(ctx, session, lambda s: _run(
             s, experiments_dqmap.efficiency_map, i_max=i_max, v_dc=v_dc, v_max=v_max, r_phase=r_phase,
             winding=winding, speed_max_rpm=speed_max_rpm, iron_loss=iron_loss, poles=poles, pole_pairs=pole_pairs,
@@ -376,7 +384,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             mech_loss_W=mech_loss_W, mech_loss_W_per_rpm=mech_loss_W_per_rpm, map_path=map_path,
             torque_source=torque_source, method=method, gap_boundary=gap_boundary, gap_side=gap_side,
             rotate_groups=tuple(rotate_groups or (1,)), n_id=n_id, n_iq=n_iq, positions=positions,
-            center=tuple(center or (0.0, 0.0)), theta0_deg=theta0_deg), need="document")
+            center=tuple(center or (0.0, 0.0)), theta0_deg=theta0_deg, max_solves=max_solves), need="document")
 
     @mcp.tool()
     def femm_build_benchmark(kind: str, path: str | None = None, params: dict | None = None,

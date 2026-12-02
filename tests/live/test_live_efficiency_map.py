@@ -290,6 +290,47 @@ def test_off_grid_under_saturation_b2(femm_install, tmp_path_factory):
         link.close()
 
 
+SECTOR_IRON_TOL = 0.03
+"""Iron-loss sums of a 1/N sector (element volumes x N) vs the full machine, fixed before the run: flux
+linkage of sector and full machine agree within 0.05 % (facts, "Sector models"), but the loss sums integrate
+B^2 element by element over two different meshes, which carries more mesh noise; 3 % is the level at which a
+missing or doubled factor N (50 % / 100 %) is unmistakable and mesh noise is not."""
+
+
+def test_iron_loss_on_sectors_is_full_machine(femm_install, tmp_path_factory):
+    """Review finding 1: the waveform sums used drawn-element volumes (a sector gave 1/N of the full iron loss)."""
+    sums = {}
+    for n in (None, 2, 4):
+        out = tmp_path_factory.mktemp(f"sector{n or 1}")
+        link = ipc.launch(femm_install, port=ipc.pick_free_port(49900))
+        try:
+            model = (out / "spm.fem").as_posix()
+            params = {"rotor_method": "age"} if n is None else {"sector": n}
+            meta = templates.build(link, "spm", model, **params)
+            res = ed.efficiency_map(link, i_max=11.0, v_dc=72.0, r_phase=0.13, iron_loss="m19_femm_example",
+                                    loss_grid=2, n_id=3, n_iq=3, n_speeds=5, n_torques=4, poles=meta["poles"],
+                                    slots=meta["slots"], gap_boundary="AGE", rotate_groups=meta["rotate_groups"],
+                                    out_dir=out, restore_path=model)
+            z = np.load(res["files"]["iron_loss_npz"])
+            sums[n or 1] = {k: np.asarray(z[k], float) for k in ("H_stator", "E_stator", "H_rotor", "E_rotor")}
+            sums[n or 1]["psi_pm"] = res["summary"]["psi_pm_Wb"]
+            if n:
+                fm = res.get("full_machine") or {}
+                assert not (fm.get("columns") or {}).get("as_drawn"), fm       # finding 2: nothing labelled as drawn
+        finally:
+            link.close()
+    full = sums[1]
+    for n in (2, 4):
+        s = sums[n]
+        for part in ("stator", "rotor"):
+            for k in ("H", "E"):
+                ref = full[f"{k}_stator"]                  # rotor sums are small: judge them against the stator's
+                err = float(np.max(np.abs(s[f"{k}_{part}"] - full[f"{k}_{part}"]) / ref))
+                RESULTS[f"sector {n}: {k}_{part} vs full, max diff / stator sum"] = err
+                assert err <= SECTOR_IRON_TOL, (n, part, k, err)
+        RESULTS[f"sector {n}: psi_pm vs full"] = s["psi_pm"] / full["psi_pm"] - 1
+
+
 def test_mcp_tools_small_map(tools):
     tools.ok("femm_template_build", name="spm", params={"rotor_method": "age"})
     r = tools.ok("femm_experiment_dq_map", i_max=10.0, poles=4, n_id=4, n_iq=4, gap_boundary="AGE", slots=12)

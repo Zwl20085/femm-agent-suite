@@ -166,6 +166,14 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   loss_grid^2 x one electrical period of solves (ipm: 324 of 478 solves, 6 min in all; spm 1.5 min).
   The verdict is CHECK at best (`efficiency_is_an_estimate` is informational); report the
   efficiency with its `doubts` (magnet eddy, PWM, AC copper, stray loss neglected; R estimated).
+- **Regions.** Partial-load rows are `MTPA` (unconstrained minimum current) or `FW` (voltage-limited);
+  `MTPV` appears only on the envelope (voltage limit with the current below I_max). Points minimise
+  current, not total loss; motoring only.
+- **Cost and reuse.** The planned solve count (map + loss sweeps + 1) is checked before any solve
+  against `max_solves` (default 2000) and reported as `summary.planned_solves`. Iron loss needs `slots`
+  (or `loss_steps`): the doubt names the resolved harmonic orders. A `map_path` carries its model's
+  signature, sector factor, circuits and poles and is refused on another model. On a 1/N sector every
+  number is already full machine (iron-loss volumes x N too); `full_machine` says so.
 - **Torque axis** is the electromagnetic torque (`torque_source` "dq" default, keeps P_in = P_mech + P_cu
   exactly; "fem" interpolates the FEM torque). Motoring only.
 
