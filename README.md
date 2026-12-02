@@ -39,8 +39,8 @@ sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
 ## Three ways to use it
 
 **1. FEMM Studio, a local web page.** Pick a template, edit its parameters, watch the geometry
-update, run the solve and experiments, and read the results with a PASS / CHECK / FAIL badge on each
-number.
+update, run the solve and experiments, read the results with a PASS / CHECK / FAIL badge on each
+number, and compare a run with an earlier one.
 
 ```powershell
 pip install femm-studio               # after installing FEMM 5

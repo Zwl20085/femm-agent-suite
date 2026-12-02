@@ -282,6 +282,53 @@ def test_geometry_faces_of_fixture():
     json.dumps(g)
 
 
+def test_magnet_polarity_rule():
+    from femm_agent import femfile
+
+    g = geometry.preview_geometry(femfile.parse_file(FIX / "spm_age.fem"))
+    mags = [lab for lab in g["labels"] if lab["class"] == "magnet"]
+    assert [m["polarity"] for m in mags] == ["out", "in", "out", "in"]          # alternating poles of the 4-pole spm
+    assert [m["direction"] for m in mags] == [0.0, 270.0, 180.0, 90.0]
+    pol = {f["label"]: f["polarity"] for f in g["faces"] if f["class"] == "magnet"}
+    assert sorted(pol.values()) == ["in", "in", "out", "out"]                   # faces carry their label's polarity
+    P = geometry.magnet_polarity
+    # V magnet at 45 deg polar angle, magnetised 30 deg off the radius either way: still outward
+    assert P(10 * 0.7071, 10 * 0.7071, 45 + 30) == "out" and P(7.07, 7.07, 45 - 30) == "out"
+    assert P(7.07, 7.07, 45 + 180 - 60) == "in"
+    assert P(7.07, 7.07, 45 + 90) == "side" and P(7.07, 7.07, 45 + 75) == "side"    # tangential (parallel) magnetisation
+    assert P(7.07, 7.07, 45 + 69) == "out"                                      # cos 69 deg = 0.358 > 0.35
+    assert P(5.0, 2.0, 0.0, axisymmetric=True) == "out" and P(5.0, 2.0, 90.0, axisymmetric=True) == "side"
+    assert P(3.0, 4.0, None) == "side"
+    D = geometry.magnet_direction
+    assert D(0, "theta", 0.0, 2.0) == pytest.approx(90.0) and D(0, "theta + 180", 2.0, 0.0) == pytest.approx(180.0)
+    assert D(0, "theta-90", 0.0, 2.0) == pytest.approx(0.0) and D(0, "45*sin(theta)", 1, 1) is None and D(30, None, 1, 1) == 30
+
+
+def test_geometry_splits_edges_at_t_junctions():
+    """A divider ending mid-edge (on a segment, and on an arc) splits that edge as FEMM's mesher does:
+    four regions, each owning one label (unsplit, the walk merged them into fewer faces)."""
+    from femm_agent import femfile
+
+    m = femfile.parse_file(FIX / "tjunction.fem")
+    verts, edges = geometry.planar_graph(m)
+    assert (0, 4) in edges and (1, 4) in edges and (0, 1) not in edges      # bottom edge split at node 4
+    assert (3, 5) in edges and (2, 5) in edges and (2, 3) not in edges      # top edge split at node 5
+    g = geometry.preview_geometry(m)
+    assert g["closed_outlines"] == 4 and g["counts"]["unlabelled_faces"] == 0
+    assert sorted(f["label"] for f in g["faces"]) == [0, 1, 2, 3]
+    areas = sorted(round(f["area"], 1) for f in g["faces"])
+    assert areas[2:] == [100.0, 100.0] and 76 < areas[0] <= areas[1] < 78.6   # quarter discs (sampled arcs)
+    # the arc stays one boundary polyline from node 2 to node 3 through the apex (10, 20)
+    assert len(g["boundaries"]) == 1 and g["boundaries"][0]["boundary"] == "A=0"
+    pts = g["boundaries"][0]["pts"]
+    assert pts[0] == [20.0, 10.0] and pts[-1] == [0.0, 10.0] and any(abs(p[0] - 10) < 1e-6 and abs(p[1] - 20) < 1e-6 for p in pts)
+    # templates' own drawings have no T-junction: the same faces as before the split was added
+    # (spm_age: 21 faces, the unlabelled one is the air-gap element band, which carries no label)
+    for name, faces, unlabelled in (("ccore.fem", 12, 0), ("spm_age.fem", 21, 1)):
+        c = geometry.preview_geometry(femfile.parse_file(FIX / name))["counts"]
+        assert (c["faces"], c["unlabelled_faces"]) == (faces, unlabelled), name
+
+
 # ============================================================================= jobs
 
 def test_job_lifecycle_and_sse(studio):
@@ -334,6 +381,91 @@ def test_job_lifecycle_and_sse(studio):
     tail = c.getresponse().read().decode()
     assert tail.count("data: ") == 2 + 1          # the two events after the last id seen, and the end marker
     c.close()
+
+
+def _two_cogging_jobs(st, steps=(13, 13)):
+    ids = []
+    for k, n in enumerate(steps):
+        params = dict(SPM_AGE, **({"magnet_t": 3.5} if k else {}))
+        v = req(st, "POST", "/api/jobs", {"template": "spm", "params": params,
+                                          "experiments": [{"id": "cogging", "options": {"steps": n}}]})[1]
+        ids.append(v["result"]["job"]["id"])
+    for j in ids:
+        wait_job(st, j)
+    return ids
+
+
+def test_compare_jobs_content(studio):
+    ja, jb = _two_cogging_jobs(studio, (13, 25))
+    s, v, _ = req(studio, "GET", f"/api/jobs/{jb}/compare/{ja}")          # this job (B) against an earlier one (A)
+    assert s == 200 and v["ok"], v
+    c = v["result"]
+    assert c["a"]["id"] == ja and c["b"]["id"] == jb and c["same_template"]
+    assert [(p["name"], p["a"], p["b"]) for p in c["params"]] == [("magnet_t", 3.0, 3.5)]
+    ra, rb = (wait_job(studio, j)["result"] for j in (ja, jb))
+    assert c["verdict"] == studio_app.combined_verdict(ra["verdict"], rb["verdict"])
+    assert len(c["headline"]) == len(ra["headline"]) + 1                 # + |B| max of the field map
+    for h in c["headline"]:
+        assert h["verdict"] == studio_app.combined_verdict(h["verdict_a"], h["verdict_b"])     # the weaker of the two
+        if h["a"] is not None and h["b"] is not None:
+            assert h["diff"] == pytest.approx(h["b"] - h["a"])
+    (e,) = c["experiments"]
+    assert e["id"] == "cogging" and e["title"] == "Cogging torque" and e["options_b"]["steps"] == 25
+    assert e["verdict"] == studio_app.combined_verdict(e["verdict_a"], e["verdict_b"])
+    assert e["curve"]["x"] == "angle_deg" and len(e["curve"]["a"]) == 13 and len(e["curve"]["b"]) == 25
+    assert e["summary"] and all({"key", "a", "b", "diff", "rel_diff", "differs"} <= set(r) for r in e["summary"])
+    # the experiment output came from its own JSON (full rows), not from the compact copy
+    assert any(col["rows_compared"] >= 1 for col in e["columns"])
+    assert any(d.startswith(f"A ({ja})") for d in c["doubts"]) and any(d.startswith(f"B ({jb})") for d in c["doubts"])
+    if c["verdict"] != "PASS":
+        assert "weaker verdict" in c["doubts"][0] and f"as a whole is {c['verdict']}" in c["doubts"][0]
+    assert studio_app.combined_verdict("PASS", "PASS") == "PASS"
+    assert studio_app.combined_verdict("PASS", "CHECK") == "CHECK" and studio_app.combined_verdict("PASS", None) == "CHECK"
+    assert studio_app.combined_verdict("CHECK", "FAIL") == "FAIL"
+
+
+def test_compare_endpoint_security_and_validation(studio):
+    ja, jb = _two_cogging_jobs(studio)
+    path = f"/api/jobs/{jb}/compare/{ja}"
+    assert req(studio, "GET", path, token=False)[0] == 401
+    assert req(studio, "GET", path, token=False, headers={"X-Studio-Token": "wrong"})[0] == 401
+    assert req(studio, "GET", f"{path}?token={studio.srv.token}", token=False)[0] == 200       # GET may use ?token=
+    assert req(studio, "GET", path, host="evil.example:%d" % studio.srv.port)[0] == 403
+    assert req(studio, "GET", path, headers={"Origin": "http://evil.example"})[0] == 403
+    assert req(studio, "POST", path, {})[0] == 404                       # read-only: no POST route
+    s, v, _ = req(studio, "GET", f"/api/jobs/{jb}/compare/{jb}")
+    assert s == 400 and "itself" in v["error"]["message"]
+    for bad in ("..%2F..%2Fsecret", "20260101-000000-zzzzzz", "x", "%2e%2e", "20260101-000000-abcdef%2F..",
+                "C:%5Cwindows"):
+        s, v, _ = req(studio, "GET", f"/api/jobs/{jb}/compare/{bad}")
+        assert s == 404, (bad, s)
+    assert req(studio, "GET", f"/api/jobs/20260101-000000-abcdef/compare/{ja}")[0] == 404     # unknown job
+    assert req(studio, "GET", f"/api/jobs/{jb}/compare/{ja}/extra")[0] == 404
+    # a job that has not finished cannot be compared
+    studio.delay = 0.2
+    run = req(studio, "POST", "/api/jobs", {"template": "spm", "params": SPM_AGE,
+                                            "experiments": [{"id": "cogging", "options": {"steps": 61}}]})[1]["result"]["job"]["id"]
+    s, v, _ = req(studio, "GET", f"/api/jobs/{run}/compare/{ja}")
+    assert s == 409 and "no result yet" in v["error"]["message"] and v["error"]["hint"]
+    req(studio, "POST", f"/api/jobs/{run}/cancel", {})
+    wait_job(studio, run)
+
+
+def test_job_images_have_dark_twins_but_downloads_stay_light(studio):
+    jid = _two_cogging_jobs(studio, (13,))[0]
+    res = wait_job(studio, jid)["result"]
+    paths = {f["path"] for f in res["files"]}
+    assert not any(p.endswith(".dark.png") for p in paths)               # downloads list only the light images
+    assert res["dark"]["field_B.png"] == "field_B.dark.png"
+    pngs = [p for p in paths if p.endswith(".png")]
+    assert len(pngs) >= 3 and set(res["dark"]) == set(pngs)               # field map + cogging torque + harmonics
+    s, data, h = req(studio, "GET", f"/api/jobs/{jid}/files/field_B.dark.png")
+    assert s == 200 and data[:4] == b"\x89PNG" and h["Content-Type"] == "image/png"
+    # without dark images (Studio option) nothing extra is written
+    studio.dark_images = False
+    jid2 = _two_cogging_jobs(studio, (13,))[0]
+    res2 = wait_job(studio, jid2)["result"]
+    assert res2["dark"] == {} and not list(Path(res2["output_dir"]).rglob("*.dark.png"))
 
 
 def test_bad_job_requests(studio):

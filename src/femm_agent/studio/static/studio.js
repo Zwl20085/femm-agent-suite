@@ -9,12 +9,19 @@
     inductor: "Inductors", transformer: "Transformers", conductor: "Conductors" };
   const GROUP_TITLES = { geometry: "Geometry", stator: "Stator", rotor: "Rotor", magnets: "Magnets", winding: "Winding",
     excitation: "Excitation", materials: "Materials", domain: "Domain", mesh: "Mesh", solver: "Solver" };
+  // secondary parameter groups start collapsed (their changes still show as a badge on the group)
+  const SECONDARY_GROUPS = new Set(["mesh", "domain", "solver"]);
   const CLASS_TITLES = { steel: "steel", magnet: "magnet", copper: "copper", air: "air", nomesh: "no mesh" };
+  const UNIT_ABBR = { millimeters: "mm", centimeters: "cm", meters: "m", inches: "in", mils: "mil", micrometers: "µm" };
+  // sequential ramp of the live (id, iq) grid: the same steps as plotting.py's |B| ramp in each theme
+  const RAMPS = { light: ["#f4f8fd", "#9ec5f0", "#2a78d6", "#14407a", "#0a1f3d"], dark: ["#1d2630", "#173f70", "#2a6fc4", "#6aa5f0", "#dce9fb"] };
 
   const S = {
-    token: "", status: null, catalogue: null, tpl: null, schema: null, values: {}, errors: {},
-    preview: null, previewSeq: 0, validateTimer: null, offerSel: {}, offerOpts: {},
-    job: null, es: null, stages: [], stageState: {}, chart: null, view: null, follow: null, queueTimer: null,
+    token: "", status: null, catalogue: null, tpl: null, schema: null, values: {}, errors: {}, shownErrors: new Set(),
+    preview: null, previewSeq: 0, validateTimer: null, offerSel: {}, offerOpts: {}, groupOpen: {},
+    job: null, es: null, stages: [], stageState: {}, view: null, follow: null, queueTimer: null, queueJobs: [],
+    charts: {}, chartOrder: [], chartSel: null, chartPinned: false, autoField: false, drawPending: false,
+    shown: null,
   };
 
   // ------------------------------------------------------------------ utilities
@@ -30,9 +37,10 @@
     for (const k of kids) if (k !== null && k !== undefined) e.append(k);
     return e;
   }
-  function sv(tag, attrs) {
+  function sv(tag, attrs, text) {
     const e = document.createElementNS(SVGNS, tag);
     for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) e.setAttribute(k, v);
+    if (text !== undefined && text !== null) e.textContent = text;
     return e;
   }
   function fmt(v) {
@@ -43,27 +51,31 @@
     if (a >= 1e5 || a < 1e-3) return v.toExponential(3).replace("e+", "e");
     return Number(v.toPrecision(4)).toString();
   }
+  function signed(v) { return v === null || v === undefined ? "n/a" : (v > 0 ? "+" : "") + fmt(v); }
   function bytes(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? Math.round(n / 1024) + " kB" : n + " B"; }
-  function badge(word) {
+  function badge(word, title) {
     const w = word === "PASS" || word === "FAIL" || word === "CHECK" ? word : "NA";
-    return el("span", { class: "badge " + w, title: verdictTitle(w), text: w === "NA" ? "N/A" : w });
+    return el("span", { class: "badge " + w, title: title || verdictTitle(w), text: w === "NA" ? "N/A" : w });
   }
   function verdictTitle(w) {
     return { PASS: "every applicable check passed", CHECK: "inconclusive: some checks not applicable or not run",
       FAIL: "a check failed: do not use this number before finding why", NA: "not applicable" }[w];
   }
-  function setHidden(node, hidden) { node.hidden = !!hidden; }
-  function store(get, key, val) {
+  function sstore(get, key, val) {
     try { return get ? sessionStorage.getItem(key) : sessionStorage.setItem(key, val); } catch (e) { return null; }
   }
+  function lstore(get, key, val) {
+    try { return get ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch (e) { return null; }
+  }
+  function theme() { return window.femmTheme ? window.femmTheme.theme() : (document.documentElement.dataset.theme || "light"); }
   function readToken() {
     const m = location.hash.match(/token=([A-Za-z0-9_\-]+)/);
     if (m) {
-      store(false, "femmStudioToken", m[1]);
+      sstore(false, "femmStudioToken", m[1]);
       try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ }
       return m[1];
     }
-    return store(true, "femmStudioToken") || "";
+    return sstore(true, "femmStudioToken") || "";
   }
   async function api(path, body) {
     const opts = { headers: { "X-Studio-Token": S.token } };
@@ -91,6 +103,10 @@
     node.append(el("span", { text: err.message || String(err) }));
     if (err.hint) node.append(el("span", { class: "hint", text: err.hint }));
     node.hidden = false;
+  }
+  function sameValue(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a === b;
+    return JSON.stringify(a) === JSON.stringify(b);
   }
 
   // ------------------------------------------------------------------ status and doctor
@@ -125,6 +141,109 @@
     return true;
   }
 
+  // ------------------------------------------------------------------ panes: resize, collapse, remembered per browser
+  const PANES = { left: null, right: null, noLeft: false, noRight: false };
+  const PANE_MIN = 220, CENTRE_MIN = 360;
+
+  function narrow() { return window.matchMedia("(max-width: 900px)").matches; }
+  function paneMax() { return Math.max(PANE_MIN, Math.min(640, Math.round(window.innerWidth * 0.45))); }
+  function paneWidth(side) {
+    const p = side === "left" ? $("#pane-left") : $("#pane-right");
+    return Math.round(p.getBoundingClientRect().width) || (side === "left" ? 320 : 350);
+  }
+  function loadPanes() {
+    try { Object.assign(PANES, JSON.parse(localStorage.getItem("femmStudioPanes") || "{}")); } catch (e) { /* defaults */ }
+    applyPanes();
+  }
+  function savePanes() { lstore(false, "femmStudioPanes", JSON.stringify(PANES)); }
+  function applyPanes() {
+    const L = $("#layout");
+    // keep the centre at least CENTRE_MIN wide: shrink remembered widths proportionally on a smaller window
+    let lw = PANES.left, rw = PANES.right;
+    const room = window.innerWidth - 52 - CENTRE_MIN;
+    const want = (PANES.noLeft ? 0 : lw || 320) + (PANES.noRight ? 0 : rw || 350);
+    if ((lw || rw) && want > room && room > 0) {
+      const f = room / want;
+      if (lw) lw = Math.max(PANE_MIN, Math.round(lw * f));
+      if (rw) rw = Math.max(PANE_MIN, Math.round(rw * f));
+    }
+    if (lw) L.style.setProperty("--left-w", lw + "px"); else L.style.removeProperty("--left-w");
+    if (rw) L.style.setProperty("--right-w", rw + "px"); else L.style.removeProperty("--right-w");
+    L.classList.toggle("no-left", !!PANES.noLeft);
+    L.classList.toggle("no-right", !!PANES.noRight);
+    $("#toggle-left").setAttribute("aria-pressed", PANES.noLeft ? "true" : "false");
+    $("#toggle-right").setAttribute("aria-pressed", PANES.noRight ? "true" : "false");
+    $("#toggle-left").title = PANES.noLeft ? "Show the parameters pane" : "Hide the parameters pane";
+    $("#toggle-right").title = PANES.noRight ? "Show the run and results pane" : "Hide the run and results pane";
+    for (const side of ["left", "right"]) {
+      const sp = $("#split-" + side);
+      const hidden = side === "left" ? PANES.noLeft : PANES.noRight;
+      sp.setAttribute("aria-valuemin", String(PANE_MIN));
+      sp.setAttribute("aria-valuemax", String(paneMax()));
+      sp.setAttribute("aria-valuenow", String(hidden ? 0 : paneWidth(side)));
+      sp.setAttribute("aria-valuetext", hidden ? "hidden" : paneWidth(side) + " pixels");
+    }
+    requestAnimationFrame(() => { updateGeoOverlays(); if (S.view === "live") drawChart(); });
+  }
+  function togglePane(side) {
+    if (side === "left") PANES.noLeft = !PANES.noLeft; else PANES.noRight = !PANES.noRight;
+    savePanes();
+    applyPanes();
+  }
+  function setPaneWidth(side, w) {
+    w = Math.max(PANE_MIN, Math.min(paneMax(), Math.round(w)));
+    PANES[side] = w;
+    if (side === "left") PANES.noLeft = false; else PANES.noRight = false;
+    applyPanes();
+  }
+  function wirePanes() {
+    for (const side of ["left", "right"]) {
+      const sp = $("#split-" + side);
+      let drag = null;
+      sp.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        drag = { x: e.clientX, w: (side === "left" ? PANES.noLeft : PANES.noRight) ? 0 : paneWidth(side) };
+        sp.setPointerCapture(e.pointerId);
+        sp.classList.add("dragging");
+        document.body.classList.add("resizing");
+        e.preventDefault();
+      });
+      sp.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x;
+        setPaneWidth(side, drag.w + (side === "left" ? dx : -dx));
+      });
+      const end = () => {
+        if (!drag) return;
+        drag = null;
+        sp.classList.remove("dragging");
+        document.body.classList.remove("resizing");
+        savePanes();
+      };
+      sp.addEventListener("pointerup", end);
+      sp.addEventListener("pointercancel", end);
+      sp.addEventListener("dblclick", () => togglePane(side));
+      sp.addEventListener("keydown", (e) => {
+        const grow = side === "left" ? "ArrowRight" : "ArrowLeft";
+        const shrink = side === "left" ? "ArrowLeft" : "ArrowRight";
+        const step = e.shiftKey ? 64 : 16;
+        if (e.key === grow) setPaneWidth(side, paneWidth(side) + step);
+        else if (e.key === shrink) setPaneWidth(side, paneWidth(side) - step);
+        else if (e.key === "Home") setPaneWidth(side, PANE_MIN);
+        else if (e.key === "End") setPaneWidth(side, paneMax());
+        else if (e.key === "Enter" || e.key === " ") togglePane(side);
+        else return;
+        e.preventDefault();
+        savePanes();
+      });
+    }
+    $("#toggle-left").addEventListener("click", () => togglePane("left"));
+    $("#toggle-right").addEventListener("click", () => togglePane("right"));
+    let t = null;
+    window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(applyPanes, 80); });
+    loadPanes();
+  }
+
   // ------------------------------------------------------------------ templates and the form
   async function loadTemplates() {
     const r = await api("/api/templates");
@@ -138,7 +257,7 @@
       sel.append(g);
     }
     sel.disabled = false;
-    const last = store(true, "femmStudioTemplate");
+    const last = sstore(true, "femmStudioTemplate");
     const names = r.result.families.flatMap((f) => f.templates.map((t) => t.name));
     sel.value = names.includes(last) ? last : names.includes("ipm") ? "ipm" : names[0];
     sel.addEventListener("change", () => selectTemplate(sel.value));
@@ -146,13 +265,14 @@
   }
 
   async function selectTemplate(name) {
-    store(false, "femmStudioTemplate", name);
+    sstore(false, "femmStudioTemplate", name);
     const r = await api("/api/templates/" + encodeURIComponent(name));
     if (!r.ok) { showMsg($("#form-error"), r.error); return; }
     S.tpl = name;
     S.schema = r.result;
     S.values = {};
     S.errors = {};
+    S.shownErrors = new Set();
     for (const p of S.schema.parameters) S.values[p.name] = p.default;
     $("#template-desc").textContent = S.schema.description;
     $("#template-units").textContent = "lengths in " + S.schema.units;
@@ -168,9 +288,21 @@
     const form = $("#params");
     form.textContent = "";
     for (const g of S.schema.groups) {
-      const fs = el("fieldset", {}, el("legend", { text: prettyGroup(g) }));
-      for (const p of S.schema.parameters.filter((q) => q.group === g)) fs.append(paramRow(p));
-      form.append(fs);
+      const params = S.schema.parameters.filter((q) => q.group === g);
+      const key = S.tpl + ":" + g;
+      const open = key in S.groupOpen ? S.groupOpen[key] : !SECONDARY_GROUPS.has(g);
+      const d = el("details", { class: "pgroup", "data-group": g, open: open ? true : null });
+      d.append(el("summary", {}, el("span", { text: prettyGroup(g) }), el("span", { class: "gcount", text: String(params.length) }),
+        el("span", { class: "gbadge changed", hidden: true }), el("span", { class: "gbadge invalid", hidden: true })));
+      const rows = el("div", { class: "rows" });
+      for (const p of params) rows.append(paramRow(p));
+      d.append(rows);
+      d.addEventListener("toggle", () => { S.groupOpen[key] = d.open; });
+      d.addEventListener("pointerenter", () => highlightGroup(g));
+      d.addEventListener("pointerleave", () => { if (!d.contains(document.activeElement)) highlightGroup(null); });
+      d.addEventListener("focusin", () => highlightGroup(g));
+      d.addEventListener("focusout", (e) => { if (!d.contains(e.relatedTarget)) highlightGroup(null); });
+      form.append(d);
     }
     updateFormState();
   }
@@ -186,8 +318,8 @@
     const id = "p-" + p.name;
     const row = el("div", { class: "prow", "data-name": p.name });
     const msg = el("div", { class: "msg error", id: id + "-msg", role: "alert", hidden: true });
-    const desc = el("div", { class: "pdesc", id: id + "-desc",
-      text: p.description + (rangeText(p) ? ` [${rangeText(p)}]` : "") + (p.nullable ? " (empty = auto)" : "") });
+    const text = p.description + (rangeText(p) ? ` [${rangeText(p)}]` : "") + (p.nullable ? " (empty = auto)" : "");
+    const desc = el("div", { class: "pdesc", id: id + "-desc", text });
     let input;
     if (p.type === "bool") {
       input = el("input", { type: "checkbox", id });
@@ -216,7 +348,12 @@
       title: `Reset to default (${p.default === null ? "auto" : p.default})`, text: "↺" });
     reset.addEventListener("click", () => { setInput(p, input, p.default); onParam(p, input); input.focus(); });
     const cell = p.type === "bool" ? el("div", { class: "boolcell" }, input) : input;
-    row.append(el("label", { for: id, text: p.name }), cell, el("span", { class: "unit", text: p.unit === "-" ? "" : p.unit }),
+    // the key stays the label (parity with the Python API); the description is its tooltip and shows under the
+    // focused row (or under every row with "descriptions" ticked)
+    // break long keys only after an underscore (the key stays whole and copyable)
+    const label = el("label", { for: id, title: text });
+    p.name.split("_").forEach((part, i, all) => { label.append(part + (i < all.length - 1 ? "_" : "")); if (i < all.length - 1) label.append(el("wbr")); });
+    row.append(label, cell, el("span", { class: "unit", text: p.unit === "-" ? "" : p.unit }),
       reset, desc, msg);
     return row;
   }
@@ -250,6 +387,12 @@
     const input = row.querySelector("[data-param]");
     showMsg(row.querySelector(".msg"), err);
     if (input) input.setAttribute("aria-invalid", err ? "true" : "false");
+    if (err) {
+      S.shownErrors.add(name);
+      const g = row.closest("details.pgroup");
+      if (g && !g.open) g.open = true;           // never hide a problem inside a collapsed group
+    } else S.shownErrors.delete(name);
+    updateGroupBadges();
     return true;
   }
 
@@ -268,11 +411,25 @@
     schedule(450);
   }
 
+  function updateGroupBadges() {
+    if (!S.schema) return;
+    document.querySelectorAll("details.pgroup").forEach((d) => {
+      const ps = S.schema.parameters.filter((q) => q.group === d.dataset.group);
+      const changed = ps.filter((q) => JSON.stringify(S.values[q.name]) !== JSON.stringify(q.default) || S.errors[q.name]).length;
+      const invalid = ps.filter((q) => S.errors[q.name] || S.shownErrors.has(q.name)).length;
+      const [bc, bi] = d.querySelectorAll(".gbadge");
+      bc.hidden = !changed; bc.textContent = `${changed} changed`;
+      bi.hidden = !invalid; bi.textContent = `${invalid} to fix`;
+    });
+  }
+
   function updateFormState() {
     const n = Object.keys(S.errors).length;
     const changed = S.schema ? S.schema.parameters.filter((p) => JSON.stringify(S.values[p.name]) !== JSON.stringify(p.default)).length : 0;
     $("#form-state").textContent = n ? `${n} field${n > 1 ? "s" : ""} to fix` : changed ? `${changed} changed from default` : "all defaults";
+    updateGroupBadges();
     updateRunButton();
+    updateStale();
   }
 
   function resetAll() {
@@ -347,6 +504,7 @@
     drawGeometry(r.result.geometry, S.lastTpl !== tpl);
     S.lastTpl = tpl;
     renderOffers(r.result.offers);
+    markMappedGroups();
     const ms = Math.round(performance.now() - t0);
     geoState(r.result.cached ? `preview (cached, ${ms} ms)` : `preview built in ${ms} ms`);
     updateRunButton();
@@ -367,7 +525,7 @@
   }
 
   // ------------------------------------------------------------------ geometry drawing (SVG, pan/zoom)
-  const G = { box: null, vb: null, drag: null, phases: {} };
+  const G = { box: null, vb: null, drag: null, phases: {}, faceEls: [], bdryEls: [], axisym: false, units: "", userZoomed: false, hover: null };
 
   function phaseIndex(c) {
     if (!(c in G.phases)) G.phases[c] = Object.keys(G.phases).length;
@@ -380,43 +538,81 @@
     return d;
   }
 
+  // Refit rule: a new template always fits. For the same template the view is kept while the user
+  // is zoomed in on a detail (view narrower than 98 % of the previous fit); otherwise it refits when
+  // the drawing's box changes by more than 25 % (width, height, or centre shift relative to the old
+  // size). It also refits whenever the new drawing no longer overlaps the view at all.
+  function needsRefit(oldBox, newBox) {
+    if (!oldBox || !G.vb) return true;
+    const ch = Math.max(Math.abs(newBox.w / oldBox.w - 1), Math.abs(newBox.h / oldBox.h - 1),
+      Math.abs((newBox.x + newBox.w / 2) - (oldBox.x + oldBox.w / 2)) / oldBox.w,
+      Math.abs((newBox.y + newBox.h / 2) - (oldBox.y + oldBox.h / 2)) / oldBox.h);
+    const v = G.vb;
+    const overlaps = v.x < newBox.x + newBox.w && newBox.x < v.x + v.w && v.y < newBox.y + newBox.h && newBox.y < v.y + v.h;
+    if (!overlaps) return true;
+    const zoomedIn = G.userZoomed && v.w < oldBox.w * 0.98;
+    return !zoomedIn && ch > 0.25;
+  }
+
+  function magnetTitle(pol) {
+    return { out: "magnet, magnetised outward", in: "magnet, magnetised inward", side: "magnet, magnetised along the tangent or by a formula" }[pol] || "magnet";
+  }
+
   function drawGeometry(g, refit) {
     const svg = $("#geo");
     svg.textContent = "";
     geoOverlay(null);
     G.phases = {};
+    G.axisym = g.problem_type === "axisymmetric";
+    G.units = UNIT_ABBR[g.units] || g.units || "";
     for (const c of g.circuits || []) phaseIndex(c);
     const bb = g.bbox || { xmin: -1, xmax: 1, ymin: -1, ymax: 1 };
     const w = bb.xmax - bb.xmin || 1;
     const h = bb.ymax - bb.ymin || 1;
     const pad = 0.04 * Math.max(w, h);
-    G.box = { x: bb.xmin - pad, y: -bb.ymax - pad, w: w + 2 * pad, h: h + 2 * pad };
-    if (refit || !G.vb) G.vb = { ...G.box };
+    const box = { x: bb.xmin - pad, y: -bb.ymax - pad, w: w + 2 * pad, h: h + 2 * pad };
+    // axisymmetric: keep the r = 0 axis in the fitted view
+    if (G.axisym && box.x > -pad) { const dx = box.x + pad; box.x -= dx; box.w += dx; }
+    if (refit || needsRefit(G.box, box)) { G.vb = { ...box }; G.userZoomed = false; }
+    G.box = box;
     applyView();
     const scene = sv("g", { id: "scene" });
     const present = new Set();
-    for (const f of g.faces) {
+    G.faceEls = [];
+    G.faces = g.faces;
+    if (G.axisym) {
+      const span = Math.max(w, h) * 50;
+      scene.append(sv("line", { class: "axisline", x1: 0, x2: 0, y1: -(bb.ymax + span), y2: -(bb.ymin - span) }));
+    }
+    g.faces.forEach((f, i) => {
       let cls = "face ";
       if (f.class === "copper" && f.circuit) { cls += "c-copper ph-" + phaseIndex(f.circuit); present.add("ph:" + f.circuit); }
+      else if (f.class === "magnet") { const pol = f.polarity || "side"; cls += "c-magnet mag-" + pol; present.add("mag:" + pol); }
       else if (f.class) { cls += "c-" + f.class; present.add(f.class); }
       else cls += "c-none";
       if (f.turns !== null && f.turns < 0) cls += " neg";
       const p = sv("path", { d: pathOf(f.pts) + "Z", class: cls, "fill-rule": "evenodd" });
-      p.addEventListener("pointerenter", () => {
-        $("#geo-info").textContent = f.material ? `${f.material} (${CLASS_TITLES[f.class] || f.class})` +
-          (f.circuit ? `, circuit ${f.circuit}, ${f.turns > 0 ? "+" : ""}${f.turns} turns` : "") : "region without its own label";
-      });
+      const text = f.material ? `${f.material} (${f.class === "magnet" ? magnetTitle(f.polarity) : CLASS_TITLES[f.class] || f.class})` +
+        (f.circuit ? `, circuit ${f.circuit}, ${f.turns > 0 ? "+" : ""}${f.turns} turns` : "") + (f.group ? `, group ${f.group}` : "") : "region without its own label";
+      p.addEventListener("pointerenter", () => { G.hover = p; $("#geo-info").textContent = text; });
+      p.addEventListener("pointerleave", () => { if (G.hover === p) { G.hover = null; $("#geo-info").textContent = ""; } });
+      G.faceEls.push(p);
       scene.append(p);
-    }
+    });
+    G.bdryEls = [];
     for (const b of g.boundaries) {
       present.add("bdry");
-      scene.append(sv("path", { d: pathOf(b.pts), class: "bdry" }, null));
+      const p = sv("path", { d: pathOf(b.pts), class: "bdry" });
+      p.append(sv("title", {}, "boundary " + b.boundary));
+      G.bdryEls.push(p);
+      scene.append(p);
     }
     const span = Math.max(w, h);
     for (const lab of g.labels) {
-      if (lab.class === "magnet" && typeof lab.magdir === "number") {
+      const dir = typeof lab.direction === "number" ? lab.direction : (lab.magdir_formula ? null : lab.magdir);
+      if (lab.class === "magnet" && typeof dir === "number") {
         const L = span * 0.028;
-        const t = (lab.magdir * Math.PI) / 180;
+        const t = (dir * Math.PI) / 180;
         const dx = Math.cos(t) * L, dy = Math.sin(t) * L;
         const x0 = lab.x - dx / 2, y0 = lab.y - dy / 2, x1 = lab.x + dx / 2, y1 = lab.y + dy / 2;
         const hx = Math.cos(t + 2.6) * L * 0.38, hy = Math.sin(t + 2.6) * L * 0.38;
@@ -431,22 +627,63 @@
     }
     svg.append(scene);
     renderLegend(present, g);
-    svg.setAttribute("aria-label", `Geometry of ${S.tpl}: ${g.counts.faces} regions, ${g.counts.labels} block labels`);
+    svg.setAttribute("aria-label", `Geometry of ${S.tpl}: ${g.counts.faces} regions, ${g.counts.labels} block labels` +
+      (G.axisym ? ", axisymmetric (r horizontal, z vertical, axis at r = 0)" : ""));
+    updateGeoOverlays();
+    if (S.hlGroup) highlightGroup(S.hlGroup);
   }
 
   function renderLegend(present, g) {
     const lg = $("#legend");
     lg.textContent = "";
-    for (const c of ["steel", "magnet", "air", "nomesh"]) if (present.has(c)) lg.append(el("span", {}, el("i", { class: "sw c-" + c }), CLASS_TITLES[c]));
+    for (const c of ["steel", "air", "nomesh"]) if (present.has(c)) lg.append(el("span", {}, el("i", { class: "sw c-" + c }), CLASS_TITLES[c]));
+    if (present.has("mag:out")) lg.append(el("span", {}, el("i", { class: "sw mag-out" }), "magnet → outward"));
+    if (present.has("mag:in")) lg.append(el("span", {}, el("i", { class: "sw mag-in" }), "magnet → inward"));
+    if (present.has("mag:side")) lg.append(el("span", {}, el("i", { class: "sw c-magnet" }), "magnet, other direction"));
     for (const c of Object.keys(G.phases)) if (present.has("ph:" + c)) lg.append(el("span", {}, el("i", { class: "sw ph-" + phaseIndex(c) }), "phase " + c));
     if (present.has("copper")) lg.append(el("span", {}, el("i", { class: "sw c-copper" }), "conductor"));
     if (present.has("bdry")) lg.append(el("span", {}, el("i", { class: "sw bdry" }), "boundary condition"));
-    lg.append(el("span", { class: "muted", text: `→ magnetisation, ⊙ +turns, ⊗ −turns · ${g.counts.labels} labels, ${g.counts.faces} regions, units ${g.units}` }));
+    const pol = present.has("mag:out") || present.has("mag:in") ?
+      (G.axisym ? " (relative to +r)" : " (relative to the radius from the origin)") : "";
+    lg.append(el("span", { class: "muted", text: `→ magnetisation${pol}, ⊙ +turns, ⊗ −turns · ${g.counts.labels} labels, ${g.counts.faces} regions, units ${g.units}` +
+      (G.axisym ? " · axisymmetric: r across, z up" : "") }));
   }
 
   function applyView() {
     const v = G.vb;
     $("#geo").setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+    updateGeoOverlays();
+  }
+
+  // screen pixels per model unit, and the offset of the viewBox inside the svg (preserveAspectRatio meet)
+  function viewScale() {
+    const svg = $("#geo");
+    const cw = svg.clientWidth, ch = svg.clientHeight;
+    if (!cw || !ch || !G.vb) return null;
+    const k = Math.min(cw / G.vb.w, ch / G.vb.h);
+    return { k, ox: (cw - G.vb.w * k) / 2, oy: (ch - G.vb.h * k) / 2, cw, ch };
+  }
+
+  function niceLength(target) {
+    const mag = Math.pow(10, Math.floor(Math.log10(target)));
+    let best = mag;
+    for (const m of [1, 2, 5]) if (m * mag <= target) best = m * mag;
+    return best;
+  }
+
+  function updateGeoOverlays() {
+    const sc = $("#geo-scale"), ax = $("#geo-axis");
+    const s = viewScale();
+    if (!s || !S.preview) { sc.hidden = true; ax.hidden = true; return; }
+    const L = niceLength(110 / s.k);
+    sc.querySelector(".bar").style.width = Math.round(L * s.k) + "px";
+    sc.querySelector(".lbl").textContent = `${fmt(L)} ${G.units}`;
+    sc.hidden = false;
+    if (G.axisym) {
+      const px = s.ox + (0 - G.vb.x) * s.k;
+      ax.hidden = px < 0 || px > s.cw - 40;
+      ax.style.left = Math.round(px) + "px";
+    } else ax.hidden = true;
   }
 
   function svgPoint(evt) {
@@ -457,6 +694,18 @@
     return m ? pt.matrixTransform(m.inverse()) : { x: G.vb.x + G.vb.w / 2, y: G.vb.y + G.vb.h / 2 };
   }
 
+  function cursorText(evt) {
+    const s = viewScale();
+    if (!s) return "";
+    const p = svgPoint(evt);
+    const x = p.x, y = -p.y;
+    const d = Math.max(0, Math.min(4, Math.ceil(-Math.log10(1 / s.k)) + 1));
+    const f = (v) => (Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v).toFixed(d);
+    if (G.axisym) return `r ${f(x)}  z ${f(y)} ${G.units}`;
+    const th = (Math.atan2(y, x) * 180) / Math.PI;
+    return `x ${f(x)}  y ${f(y)} ${G.units} · r ${f(Math.hypot(x, y))}  θ ${th.toFixed(1)}°`;
+  }
+
   function zoomAt(f, cx, cy) {
     if (!G.vb) return;
     const v = G.vb;
@@ -464,11 +713,12 @@
     const nw = v.w * f, nh = v.h * f;
     if (nw > G.box.w * 20 || nw < G.box.w / 400) return;
     G.vb = { x: nx, y: ny, w: nw, h: nh };
+    G.userZoomed = true;
     applyView();
   }
   function zoomCentre(f) { if (G.vb) zoomAt(f, G.vb.x + G.vb.w / 2, G.vb.y + G.vb.h / 2); }
-  function fit() { if (G.box) { G.vb = { ...G.box }; applyView(); } }
-  function pan(dx, dy) { if (G.vb) { G.vb.x += dx * G.vb.w; G.vb.y += dy * G.vb.h; applyView(); } }
+  function fit() { if (G.box) { G.vb = { ...G.box }; G.userZoomed = false; applyView(); } }
+  function pan(dx, dy) { if (G.vb) { G.vb.x += dx * G.vb.w; G.vb.y += dy * G.vb.h; G.userZoomed = true; applyView(); } }
 
   function wireGeometry() {
     const svg = $("#geo");
@@ -480,11 +730,17 @@
       svg.classList.add("dragging");
     });
     svg.addEventListener("pointermove", (e) => {
+      $("#geo-cursor").textContent = cursorText(e);
       if (!G.drag) return;
       const d = G.drag;
       const scale = Math.max(d.vb.w / d.w, d.vb.h / d.h);
       G.vb = { ...d.vb, x: d.vb.x - (e.clientX - d.x) * scale, y: d.vb.y - (e.clientY - d.y) * scale };
+      G.userZoomed = true;
       applyView();
+    });
+    svg.addEventListener("pointerleave", () => {
+      $("#geo-cursor").textContent = "";
+      if (!G.drag) { G.hover = null; $("#geo-info").textContent = ""; }
     });
     const end = () => { G.drag = null; svg.classList.remove("dragging"); };
     svg.addEventListener("pointerup", end);
@@ -504,6 +760,53 @@
     $("#zoom-in").addEventListener("click", () => zoomCentre(1 / 1.25));
     $("#zoom-out").addEventListener("click", () => zoomCentre(1.25));
     $("#zoom-fit").addEventListener("click", fit);
+    if (window.ResizeObserver) new ResizeObserver(() => updateGeoOverlays()).observe($("#stage"));
+  }
+
+  // ------------------------------------------------------------------ parameter group -> regions
+  // Which preview regions a parameter group shapes, from the preview data alone: magnets -> magnet
+  // regions; winding / excitation -> conductors; rotor -> the regions of the builder's rotate_groups
+  // (or its groups.rotor); stator -> groups.stator, else the steel outside the rotor groups; domain ->
+  // the largest air region and the boundary-condition edges. Geometry, materials, mesh and solver
+  // touch everything and are not mapped.
+  function groupPicker(group) {
+    const pv = S.preview;
+    if (!pv || !G.faces) return null;
+    const meta = pv.meta || {};
+    const named = meta.groups || {};
+    const rotor = new Set([...(Array.isArray(meta.rotate_groups) ? meta.rotate_groups : []), ...(typeof named.rotor === "number" ? [named.rotor] : [])]);
+    if (group === "magnets") return G.faces.some((f) => f.class === "magnet") ? { face: (f) => f.class === "magnet" } : null;
+    if (group === "winding" || group === "excitation") return G.faces.some((f) => f.class === "copper") ? { face: (f) => f.class === "copper" } : null;
+    if (group === "rotor" && rotor.size) return { face: (f) => rotor.has(f.group) && f.class && f.class !== "air" };
+    if (group === "stator") {
+      if (typeof named.stator === "number") return { face: (f) => f.group === named.stator && f.class !== "air" };
+      if (rotor.size) return { face: (f) => f.class === "steel" && !rotor.has(f.group) };
+      return null;
+    }
+    if (group === "domain") {
+      let big = -1, idx = -1;
+      G.faces.forEach((f, i) => { if (f.class === "air" && f.area > big) { big = f.area; idx = i; } });
+      return { face: (f, i) => i === idx, bdry: true };
+    }
+    return null;
+  }
+
+  function highlightGroup(group) {
+    S.hlGroup = group;
+    const scene = document.getElementById("scene");
+    if (!scene) return;
+    const pick = group ? groupPicker(group) : null;
+    scene.classList.toggle("dim", !!pick);
+    G.faceEls.forEach((p, i) => p.classList.toggle("hl", !!(pick && pick.face(G.faces[i], i))));
+    G.bdryEls.forEach((p) => p.classList.toggle("hl", !!(pick && pick.bdry)));
+  }
+
+  function markMappedGroups() {
+    document.querySelectorAll("details.pgroup").forEach((d) => {
+      const m = !!groupPicker(d.dataset.group);
+      d.classList.toggle("mapped", m);
+      d.querySelector("summary").title = m ? "Hover or focus to highlight the regions this group shapes" : "";
+    });
   }
 
   // ------------------------------------------------------------------ experiments offered
@@ -579,11 +882,12 @@
     else if (document.querySelector(".offer.on [aria-invalid=true]")) why = "an experiment option is out of range";
     btn.disabled = !!why;
     const n = selectedExperiments().length;
-    note.textContent = why || `${n} experiment${n === 1 ? "" : "s"} + health check + field map`;
+    note.textContent = why || `${n} experiment${n === 1 ? "" : "s"} + health check + field map · Ctrl+Enter`;
   }
 
   // ------------------------------------------------------------------ jobs
   async function run() {
+    if ($("#run").disabled) return;
     showMsg($("#run-error"), null);
     const body = { template: S.tpl, params: changedParams(), experiments: selectedExperiments() };
     $("#run").disabled = true;
@@ -597,15 +901,20 @@
       return;
     }
     renderQueue(r.result.queue);
-    follow(r.result.job.id, true);
+    follow(r.result.job.id, true, true);
   }
 
-  function follow(jobId, switchView) {
+  function follow(jobId, switchView, fromRun) {
     if (S.es) { S.es.close(); S.es = null; }
     S.follow = jobId;
     S.stages = [];
     S.stageState = {};
-    S.chart = null;
+    S.charts = {};
+    S.chartOrder = [];
+    S.chartSel = null;
+    S.chartPinned = false;
+    // a run without a sweep shows the field map when it finishes, unless the user picks a tab meanwhile
+    S.autoField = !!fromRun;
     $("#live").hidden = false;
     $("#live-empty").hidden = true;
     $("#live-title").textContent = "Job " + jobId;
@@ -614,6 +923,7 @@
     $("#log").textContent = "";
     $("#chart").textContent = "";
     $("#chart-title").textContent = "";
+    renderChartTabs();
     setProgress(0, "");
     $("#cancel-live").hidden = false;
     $("#cancel-live").onclick = () => cancel(jobId);
@@ -668,25 +978,35 @@
         setProgress((S.curStage.index + ev.step / ev.total) / S.curStage.count, "");
         $("#live-sub").textContent = `${ev.offer.replace(/_/g, " ")}: step ${ev.step}/${ev.total}, ${ev.solves} solves, ${ev.elapsed_s.toFixed(1)} s`;
       }
-      if (S.chart && S.chart.offer === ev.offer && ev.values) {
-        const x = ev.values[S.chart.x], y = ev.values[S.chart.y];
-        if (typeof x === "number" && typeof y === "number") { S.chart.pts.push([x, y]); drawChart(); }
+      const c = S.charts[ev.offer];
+      if (c && ev.values && addPoint(c, ev.values)) {
+        S.autoField = false;
+        if (S.chartSel === ev.offer) scheduleDraw();
       }
     } else if (ev.type === "health") {
       logLine(`health check: ${ev.verdict} (${ev.summary.passed} passed, ${ev.summary.failed} failed, ${ev.summary.not_applicable} n/a)`);
     } else if (ev.type === "experiment_done") {
       S.stageState[ev.offer] = "ok";
+      if (S.charts[ev.offer]) S.charts[ev.offer].state = "ok";
       renderStages();
+      renderChartTabs();
+      if (S.chartSel === ev.offer) scheduleDraw();
       logLine(`${ev.offer}: done, checks ${ev.verdict}`);
     } else if (ev.type === "experiment_error") {
       S.stageState[ev.offer] = "err";
+      if (S.charts[ev.offer]) S.charts[ev.offer].state = "err";
       renderStages();
+      renderChartTabs();
+      if (S.chartSel === ev.offer) scheduleDraw();
       logLine(`${ev.offer}: ${ev.message}`);
     } else if (ev.type === "log") {
       logLine(ev.message);
     } else if (ev.type === "done") {
       for (const s of S.stages) if (S.stageState[s] === "running") S.stageState[s] = ev.state === "done" ? "ok" : "err";
+      for (const c of Object.values(S.charts)) if (c.state === "running") c.state = ev.state === "done" ? "ok" : "err";
       renderStages();
+      renderChartTabs();
+      scheduleDraw();
       setProgress(ev.state === "done" ? 1 : (S.curStage ? S.curStage.index / S.curStage.count : 0), ev.state === "done" ? "done" : "failed");
       $("#live-sub").textContent = ev.state === "done" ? `finished in ${ev.t.toFixed(1)} s, model health ${ev.verdict}` :
         ev.state === "cancelled" ? "cancelled" : "failed: " + (ev.error ? ev.error.message : "");
@@ -711,6 +1031,7 @@
     const ul = $("#queue");
     ul.textContent = "";
     jobs = jobs || [];
+    S.queueJobs = jobs;
     $("#queue-panel").hidden = !jobs.length;
     const active = jobs.filter((j) => j.state === "queued" || j.state === "running");
     $("#queue-summary").textContent = active.length ? `${active.length} job${active.length > 1 ? "s" : ""} active` : "";
@@ -726,15 +1047,68 @@
       } else li.append(el("span"));
       ul.append(li);
     }
+    renderCompareChoices();
     clearTimeout(S.queueTimer);
     if (active.length) S.queueTimer = setTimeout(refreshQueue, 2000);
   }
 
-  // ------------------------------------------------------------------ live chart
+  // ------------------------------------------------------------------ live charts: one per experiment of the job
   function startChart(offer) {
-    S.chart = { title: offer.title, offer: offer.id, x: offer.chart.x, y: offer.chart.y, xlabel: offer.chart.xlabel, ylabel: offer.chart.ylabel, pts: [] };
-    $("#chart-title").textContent = offer.title + " (live)";
+    if (!S.charts[offer.id]) {
+      const spec = offer.chart;
+      S.charts[offer.id] = { id: offer.id, title: offer.title, kind: spec.kind || "line", x: spec.x, y: spec.y, z: spec.z,
+        xlabel: spec.xlabel, ylabel: spec.ylabel, zlabel: spec.zlabel, pts: [], cells: new Map(), state: "running" };
+      S.chartOrder.push(offer.id);
+    }
+    S.charts[offer.id].state = "running";
+    if (!S.chartPinned || !S.chartSel) S.chartSel = offer.id;
+    renderChartTabs();
     drawChart();
+  }
+
+  function addPoint(c, values) {
+    const x = values[c.x], y = values[c.y];
+    if (typeof x !== "number" || typeof y !== "number") return false;
+    if (c.kind === "grid") {
+      const z = values[c.z];
+      if (typeof z !== "number") return false;
+      const key = x + "|" + y;
+      const cell = c.cells.get(key) || { x, y, sum: 0, n: 0 };
+      cell.sum += z; cell.n += 1;
+      c.cells.set(key, cell);
+      return true;
+    }
+    c.pts.push([x, y]);
+    return true;
+  }
+
+  function scheduleDraw() {
+    if (S.drawPending) return;
+    S.drawPending = true;
+    requestAnimationFrame(() => { S.drawPending = false; drawChart(); });
+  }
+
+  function renderChartTabs() {
+    const box = $("#chart-tabs");
+    box.textContent = "";
+    if (S.chartOrder.length < 2) { box.hidden = true; updateChartTitle(); return; }
+    box.hidden = false;
+    for (const id of S.chartOrder) {
+      const c = S.charts[id];
+      const mark = { ok: "✓", err: "✕", running: "●" }[c.state] || "";
+      const b = el("button", { type: "button", "aria-pressed": id === S.chartSel ? "true" : "false",
+        title: `${c.title}: ${c.state === "running" ? "running" : c.state === "ok" ? "done" : "failed"}` },
+        c.title, el("span", { class: "st " + c.state, "aria-hidden": "true", text: mark }));
+      b.addEventListener("click", () => { S.chartSel = id; S.chartPinned = true; renderChartTabs(); drawChart(); });
+      box.append(b);
+    }
+    updateChartTitle();
+  }
+
+  function updateChartTitle() {
+    const c = S.charts[S.chartSel];
+    $("#chart-title").textContent = c ? `${c.title} (${c.state === "running" ? "live" : c.state === "ok" ? "final" : "stopped"})` +
+      (c.kind === "grid" ? ` · ${c.cells.size} (i_d, i_q) points, colour = mean ${c.zlabel || c.z} over the rotor positions solved` : "") : "";
   }
 
   function niceTicks(lo, hi, n) {
@@ -754,33 +1128,101 @@
     return String(Number(v.toPrecision(3)));
   }
 
-  function drawChart() {
-    const svg = $("#chart");
-    const c = S.chart;
-    svg.textContent = "";
-    if (!c) return;
+  // axes, grid and labels into an svg; returns the data -> pixel maps
+  function axes(svg, xs, ys, xlabel, ylabel, rightPad) {
     const W = svg.clientWidth || 600, H = svg.clientHeight || 260;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    const m = { l: 74, r: 14, t: 10, b: 38 };
-    const xs = c.pts.map((p) => p[0]), ys = c.pts.map((p) => p[1]);
-    const xt = niceTicks(xs.length ? Math.min(...xs) : 0, xs.length ? Math.max(...xs) : 1, 6);
-    const yt = niceTicks(ys.length ? Math.min(...ys) : -1, ys.length ? Math.max(...ys) : 1, 5);
+    const m = { l: 64, r: 14 + (rightPad || 0), t: 10, b: 36 };
+    const xt = niceTicks(xs.length ? Math.min(...xs) : 0, xs.length ? Math.max(...xs) : 1, Math.max(3, Math.min(6, Math.floor(W / 90))));
+    const yt = niceTicks(ys.length ? Math.min(...ys) : -1, ys.length ? Math.max(...ys) : 1, H < 220 ? 4 : 5);
     const X = (v) => m.l + ((v - xt.lo) / (xt.hi - xt.lo)) * (W - m.l - m.r);
     const Y = (v) => H - m.b - ((v - yt.lo) / (yt.hi - yt.lo)) * (H - m.t - m.b);
     for (const v of yt.ticks) {
       svg.append(sv("line", { class: "grid", x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }));
-      const t = sv("text", { class: "tick", x: m.l - 6, y: Y(v) + 3, "text-anchor": "end" }); t.textContent = tickFmt(v); svg.append(t);
+      svg.append(sv("text", { class: "tick", x: m.l - 6, y: Y(v) + 3, "text-anchor": "end" }, tickFmt(v)));
     }
-    for (const v of xt.ticks) {
-      const t = sv("text", { class: "tick", x: X(v), y: H - m.b + 14, "text-anchor": "middle" }); t.textContent = tickFmt(v); svg.append(t);
-    }
+    for (const v of xt.ticks) svg.append(sv("text", { class: "tick", x: X(v), y: H - m.b + 14, "text-anchor": "middle" }, tickFmt(v)));
     svg.append(sv("line", { class: "axis", x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }));
     svg.append(sv("line", { class: "axis", x1: m.l, x2: m.l, y1: m.t, y2: H - m.b }));
-    const xl = sv("text", { class: "alabel", x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle" }); xl.textContent = c.xlabel; svg.append(xl);
-    const yl = sv("text", { class: "alabel", x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` }); yl.textContent = c.ylabel; svg.append(yl);
-    if (!c.pts.length) return;
-    svg.append(sv("polyline", { class: "series", points: c.pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ") }));
-    c.pts.forEach((p, i) => svg.append(sv("circle", { class: "pt" + (i === c.pts.length - 1 ? " last" : ""), cx: X(p[0]), cy: Y(p[1]), r: i === c.pts.length - 1 ? 4 : 2.5 })));
+    svg.append(sv("text", { class: "alabel", x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle" }, xlabel || ""));
+    svg.append(sv("text", { class: "alabel", x: 12, y: (m.t + H - m.b) / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` }, ylabel || ""));
+    return { X, Y, W, H, m, xt, yt };
+  }
+
+  function drawLines(svg, series, xlabel, ylabel) {
+    svg.textContent = "";
+    const all = series.flatMap((s) => s.pts);
+    const a = axes(svg, all.map((p) => p[0]), all.map((p) => p[1]), xlabel, ylabel);
+    for (const s of series) {
+      if (!s.pts.length) continue;
+      svg.append(sv("polyline", { class: "series" + (s.cls ? " " + s.cls : ""), points: s.pts.map((p) => `${a.X(p[0])},${a.Y(p[1])}`).join(" ") }));
+      s.pts.forEach((p, i) => {
+        const last = s.live && i === s.pts.length - 1;
+        svg.append(sv("circle", { class: "pt" + (s.cls ? " " + s.cls : "") + (last ? " last" : ""), cx: a.X(p[0]), cy: a.Y(p[1]), r: last ? 4 : 2.5 }));
+      });
+    }
+  }
+
+  function rampColor(t) {
+    const r = RAMPS[theme()] || RAMPS.light;
+    t = Math.max(0, Math.min(1, t)) * (r.length - 1);
+    const i = Math.min(r.length - 2, Math.floor(t)), f = t - i;
+    const a = parseInt(r[i].slice(1), 16), b = parseInt(r[i + 1].slice(1), 16);
+    const ch = (s) => Math.round(((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f);
+    return "#" + [16, 8, 0].map((s) => ch(s).toString(16).padStart(2, "0")).join("");
+  }
+
+  function minStep(vals) {
+    const u = Array.from(new Set(vals)).sort((p, q) => p - q);
+    let s = Infinity;
+    for (let i = 1; i < u.length; i++) s = Math.min(s, u[i] - u[i - 1]);
+    return Number.isFinite(s) ? s : null;
+  }
+
+  function drawGrid(svg, c) {
+    svg.textContent = "";
+    const cells = Array.from(c.cells.values());
+    const xs = cells.map((q) => q.x), ys = cells.map((q) => q.y);
+    const dx = minStep(xs), dy = minStep(ys);
+    // half a grid step of room around the outer cells
+    const ex = xs.length ? [Math.min(...xs) - (dx || 0) / 2, Math.max(...xs) + (dx || 0) / 2] : [];
+    const ey = ys.length ? [Math.min(...ys) - (dy || 0) / 2, Math.max(...ys) + (dy || 0) / 2] : [];
+    const a = axes(svg, ex, ey, c.xlabel, c.ylabel, 70);
+    if (!cells.length) return;
+    const zs = cells.map((q) => q.sum / q.n);
+    const zlo = Math.min(...zs), zhi = Math.max(...zs);
+    const pw = dx ? Math.abs(a.X(dx) - a.X(0)) : 18, ph = dy ? Math.abs(a.Y(0) - a.Y(dy)) : 18;
+    const w = Math.max(4, Math.min(48, pw * 0.86)), h = Math.max(4, Math.min(48, ph * 0.86));
+    cells.forEach((q, i) => {
+      const z = zs[i];
+      const r = sv("rect", { class: "cell", x: a.X(q.x) - w / 2, y: a.Y(q.y) - h / 2, width: w, height: h, rx: 2,
+        fill: rampColor(zhi > zlo ? (z - zlo) / (zhi - zlo) : 0.5) });
+      r.append(sv("title", {}, `i_d ${fmt(q.x)} A, i_q ${fmt(q.y)} A: ${c.zlabel || c.z} ${fmt(z)} (mean of ${q.n} rotor position${q.n > 1 ? "s" : ""})`));
+      svg.append(r);
+    });
+    // colour key
+    const gid = "ramp-" + theme();
+    const defs = sv("defs");
+    const lg = sv("linearGradient", { id: gid, x1: 0, y1: 1, x2: 0, y2: 0 });
+    (RAMPS[theme()] || RAMPS.light).forEach((col, i, arr) => lg.append(sv("stop", { offset: i / (arr.length - 1), "stop-color": col })));
+    defs.append(lg);
+    svg.append(defs);
+    const kx = a.W - 54, ky0 = a.m.t + 22, ky1 = a.H - a.m.b - 8;
+    svg.append(sv("text", { class: "lg", x: a.W - 4, y: a.m.t + 10, "text-anchor": "end" }, c.zlabel || c.z));
+    svg.append(sv("rect", { x: kx, y: ky0, width: 12, height: ky1 - ky0, fill: `url(#${gid})`, class: "cell" }));
+    svg.append(sv("text", { class: "tick", x: kx + 16, y: ky0 + 8 }, tickFmt(zhi)));
+    svg.append(sv("text", { class: "tick", x: kx + 16, y: ky1 }, tickFmt(zlo)));
+  }
+
+  function drawChart() {
+    const svg = $("#chart");
+    const c = S.charts[S.chartSel];
+    svg.textContent = "";
+    updateChartTitle();
+    if (!c) return;
+    svg.setAttribute("aria-label", `${c.title}: live chart`);
+    if (c.kind === "grid") drawGrid(svg, c);
+    else drawLines(svg, [{ pts: c.pts, live: c.state === "running" }], c.xlabel, c.ylabel);
   }
 
   // ------------------------------------------------------------------ results
@@ -790,14 +1232,36 @@
     const res = r.result.result;
     if (!res) return;
     renderResult(jobId, res);
+    if (S.autoField && res.field && res.field.png && !Object.values(S.charts).some((c) => c.pts.length || c.cells.size)) showView("field");
+    S.autoField = false;
+  }
+
+  // images: the dark twin (plotting.dark_companions) in the dark theme when the job has one
+  function setImage(img, jobId, rel, dark) {
+    img.dataset.job = jobId;
+    img.dataset.rel = rel;
+    img.dataset.dark = dark && dark[rel] ? dark[rel] : "";
+    themeImage(img);
+  }
+  function themeImage(img) {
+    if (!img.dataset.rel) return;
+    const rel = theme() === "dark" && img.dataset.dark ? img.dataset.dark : img.dataset.rel;
+    const url = fileUrl(img.dataset.job, rel);
+    if (img.getAttribute("src") !== url) img.src = url;
+  }
+  function rethemeImages() {
+    document.querySelectorAll("img[data-rel]").forEach(themeImage);
+    if (S.view === "live") drawChart();
+    if (S.lastCompare) renderCompare(S.lastCompare);
   }
 
   function renderResult(jobId, res) {
+    S.shown = { jobId, res };
     $("#results-empty").hidden = true;
     $("#results").hidden = false;
     const pane = $(".pane.right");
     pane.scrollTop = $("#results-panel").offsetTop - pane.offsetTop - 8;
-    if (S.chart) $("#chart-title").textContent = S.chart.title + " (final)";
+    updateChartTitle();
     const v = $("#verdict");
     v.className = "verdict " + res.verdict;
     v.textContent = "";
@@ -805,6 +1269,7 @@
     v.append(badge(res.verdict), el("div", {}, el("strong", { text: `Model health ${res.verdict}` }),
       el("div", { class: "small muted", text: hs ? `${hs.passed} passed, ${hs.failed} failed, ${hs.not_applicable} not applicable · ${S.tpl === res.template ? "" : res.template + " · "}job ${jobId}` : "health check did not run" })));
     renderUsed(jobId, res);
+    updateStale();
     const tb = $("#headline tbody");
     tb.textContent = "";
     const fieldRow = res.field && typeof res.field.B_max_T === "number" ? [{ label: "|B| max (element)", value: res.field.B_max_T, unit: "T", verdict: res.verdict, source: "field map" }] : [];
@@ -813,6 +1278,10 @@
         el("td", { class: "num", text: fmt(h.value) }), el("td", { class: "unitc", text: h.unit === "1" ? "" : h.unit }), el("td", {}, badge(h.verdict))));
     }
     if (!tb.children.length) tb.append(el("tr", {}, el("td", { colspan: "4", class: "muted", text: "no experiment numbers (health check and field map only)" })));
+    S.lastCompare = null;
+    $("#compare-block").hidden = true;
+    $("#compare-block").textContent = "";
+    renderCompareChoices();
     const et = $("#estimates tbody");
     et.textContent = "";
     for (const e of res.estimates || []) {
@@ -844,7 +1313,7 @@
       for (const c of checks) d.append(el("div", { class: "rule" }, badge(c.verdict), el("span", { class: "rname", text: c.name }), el("span", { class: "rmsg", text: c.message || "" })));
       rules.append(d);
     }
-    // downloads
+    // downloads (light images only; the dark twins are for the page)
     const dl = $("#downloads");
     dl.textContent = "";
     for (const f of res.files || []) {
@@ -859,15 +1328,16 @@
     $("#copy-snippet").onclick = () => copy(res.snippet, $("#copy-snippet"));
     $("#copy-folder").onclick = () => copy(res.output_dir, $("#copy-folder"));
     // centre views
+    const dark = res.dark || {};
     if (res.field && res.field.png) {
-      $("#field-img").src = fileUrl(jobId, res.field.png);
-      $("#field-cap").textContent = `|B| per element, ${res.field.elements} elements, max ${fmt(res.field.B_max_T)} T (p99 ${fmt(res.field.B_p99_T)} T) · model health ${res.verdict}`;
+      setImage($("#field-img"), jobId, res.field.png, dark);
+      $("#field-cap").textContent = `|B| per element, ${res.field.elements} elements, max ${fmt(res.field.B_max_T)} T (p99 ${fmt(res.field.B_p99_T)} T) · model health ${res.verdict} · click to enlarge`;
       $("#field-fig").hidden = false; $("#field-empty").hidden = true;
       dotTab("field");
     }
     const anim = (res.experiments || {}).animation;
     if (anim && anim.files && anim.files.gif) {
-      $("#anim-img").src = fileUrl(jobId, anim.files.gif);
+      setImage($("#anim-img"), jobId, anim.files.gif, null);
       $("#anim-cap").textContent = `${anim.animation ? anim.animation.frames : ""} frames, fixed |B| scale 0-${anim.animation ? fmt(anim.animation.b_max_T) : "?"} T, fixed flux-line levels. A sequence of magnetostatic solutions, not a transient simulation.`;
       $("#anim-fig").hidden = false; $("#anim-empty").hidden = true;
       dotTab("animation");
@@ -877,12 +1347,129 @@
     for (const [k, x] of Object.entries(res.experiments || {})) {
       for (const [fk, path] of Object.entries(x.files || {})) {
         if (!fk.startsWith("png_") || !path.endsWith(".png")) continue;
-        plots.append(el("figure", {}, el("img", { src: fileUrl(jobId, path), alt: `${k} ${fk.slice(4)} plot`, loading: "lazy" }),
-          el("figcaption", { class: "small muted" }, `${k.replace(/_/g, " ")}: ${fk.slice(4)} `, badge(x.verdict))));
+        const title = `${k.replace(/_/g, " ")}: ${fk.slice(4)}`;
+        const img = el("img", { alt: `${k} ${fk.slice(4)} plot`, loading: "lazy" });
+        setImage(img, jobId, path, dark);
+        const btn = el("button", { type: "button", class: "zoomable", title: "Open larger", "aria-label": `Open the ${title} plot larger` }, img);
+        btn.addEventListener("click", () => openLightbox(img, title));
+        plots.append(el("figure", {}, btn, el("figcaption", { class: "small muted" }, title + " ", badge(x.verdict))));
       }
     }
     $("#plots-empty").hidden = !!plots.children.length;
     if (plots.children.length) dotTab("plots");
+  }
+
+  // the form no longer matches the parameters of the job on display
+  function updateStale() {
+    const box = $("#stale");
+    if (!S.shown || !S.schema) { box.hidden = true; return; }
+    const res = S.shown.res;
+    let text = "";
+    if (res.template !== S.tpl) text = `Form edited since this job: the form holds ${S.tpl}, this job ran ${res.template}.`;
+    else {
+      const diff = S.schema.parameters.filter((p) => !(res.params && p.name in res.params && sameValue(res.params[p.name], S.values[p.name])) || S.errors[p.name]).map((p) => p.name);
+      if (diff.length) text = `Form edited since this job: ${diff.slice(0, 6).join(", ")}${diff.length > 6 ? ` and ${diff.length - 6} more` : ""}. The numbers below are for the job's parameters.`;
+    }
+    box.textContent = text;
+    box.hidden = !text;
+  }
+
+  // ------------------------------------------------------------------ job vs job
+  function jobLabel(j) {
+    const t = j.finished ? new Date(j.finished * 1000).toLocaleTimeString() : "";
+    return `${j.template}: ${j.experiments.join(", ") || "solve + checks"} · ${t} · ${j.id.slice(-6)}`;
+  }
+  function renderCompareChoices() {
+    const sel = $("#compare-with");
+    const cur = sel.value;
+    sel.textContent = "";
+    const me = S.shown && S.shown.jobId;
+    const others = (S.queueJobs || []).filter((j) => j.state === "done" && j.id !== me);
+    if (!others.length) sel.append(el("option", { value: "", text: "no other finished job yet" }));
+    for (const j of others) sel.append(el("option", { value: j.id, text: jobLabel(j) }));
+    if (others.some((j) => j.id === cur)) sel.value = cur;
+    sel.disabled = !others.length;
+    $("#compare-go").disabled = !others.length || !me;
+  }
+
+  async function compareWith() {
+    const other = $("#compare-with").value;
+    if (!S.shown || !other) return;
+    const box = $("#compare-block");
+    box.hidden = false;
+    box.textContent = "comparing…";
+    const r = await api(`/api/jobs/${S.shown.jobId}/compare/${other}`);
+    if (!r.ok) { box.textContent = ""; box.append(el("div", { class: "msg error" }, el("span", { text: r.error.message }), el("span", { class: "hint", text: r.error.hint || "" }))); return; }
+    S.lastCompare = r.result;
+    renderCompare(r.result);
+  }
+
+  function relText(p) { return typeof p === "number" ? (p > 0 ? "+" : "") + (Math.abs(p) >= 100 ? p.toFixed(0) : p.toFixed(1)) + " %" : ""; }
+
+  function renderCompare(c) {
+    const box = $("#compare-block");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(el("div", { class: "chdr" }, el("strong", { class: "small", text: `This job (B) vs ${c.a.id} (A)` }),
+      badge(c.verdict, "verdict of the differences: the weaker of the two jobs' model health")));
+    if (!c.same_template) box.append(el("p", { class: "small muted", text: `Different templates: A ${c.a.template}, B ${c.b.template}.` }));
+    // parameters
+    if (c.params.length) {
+      const t = el("table", { class: "numbers" }, el("caption", { class: "sr", text: "Parameters that differ" }),
+        el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Parameter" }), el("th", { scope: "col", class: "num", text: "A" }),
+          el("th", { scope: "col", class: "num", text: "B" }), el("th", { scope: "col", text: "Unit" }))));
+      const tb = el("tbody");
+      for (const p of c.params) tb.append(el("tr", {}, el("td", { class: "mono", text: p.name }), el("td", { class: "num", text: showValue(p.a) }),
+        el("td", { class: "num", text: showValue(p.b) }), el("td", { class: "unitc", text: p.unit === "-" || p.unit === "1" ? "" : p.unit })));
+      t.append(tb);
+      box.append(el("div", { class: "h2", text: "Parameters that differ" }), t);
+    } else box.append(el("p", { class: "small muted", text: "Same parameters." }));
+    // headline deltas, each with the verdict of the difference
+    const t = el("table", { class: "numbers" }, el("caption", { class: "sr", text: "Headline numbers, B against A" }),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Quantity" }), el("th", { scope: "col", class: "num", text: "A" }),
+        el("th", { scope: "col", class: "num", text: "B" }), el("th", { scope: "col", class: "num", text: "B − A" }), el("th", { scope: "col", text: "Checks" }))));
+    const tb = el("tbody");
+    for (const h of c.headline) {
+      const vb = h.verdict ? badge(h.verdict, `difference of a ${h.verdict_a || "n/a"} and a ${h.verdict_b || "n/a"} number: the weaker verdict`)
+        : el("span", { class: "badge NA", text: "N/A", title: "only in one job" });
+      tb.append(el("tr", {}, el("td", {}, h.label, el("span", { class: "src", text: (h.source || "").replace(/_/g, " ") + (h.unit && h.unit !== "1" ? ` · ${h.unit}` : "") })),
+        el("td", { class: "num", text: fmt(h.a) }), el("td", { class: "num", text: fmt(h.b) }),
+        el("td", { class: "num" }, signed(h.diff), h.rel_pct !== null && h.rel_pct !== undefined ? el("span", { class: "src", text: relText(h.rel_pct) }) : null),
+        el("td", {}, vb)));
+    }
+    t.append(tb);
+    box.append(el("div", { class: "h2", text: "Headline numbers" }), t);
+    // experiments with overlaid curves
+    for (const e of c.experiments) {
+      box.append(el("div", { class: "h2" }, e.title + " ", badge(e.verdict, `A ${e.verdict_a}, B ${e.verdict_b}: the weaker verdict`)));
+      if (e.curve) {
+        const svg = sv("svg", { class: "cmp", role: "img", "aria-label": `${e.title}: A solid, B dashed` });
+        box.append(svg);
+        drawLines(svg, [{ pts: e.curve.a }, { pts: e.curve.b, cls: "b" }], e.curve.xlabel, e.curve.ylabel);
+        box.append(el("div", { class: "small muted" }, el("span", { class: "key" }, el("i"), `A ${c.a.id.slice(-6)}`),
+          el("span", { class: "key" }, el("i", { class: "b" }), `B ${c.b.id.slice(-6)} (this job)`)));
+      }
+      const diffs = e.summary.filter((s) => s.differs);
+      box.append(el("p", { class: "small muted", text: `${e.n_differences} value${e.n_differences === 1 ? "" : "s"} differ by more than ${Math.round(e.rtol * 100)} % (summary values and curve columns)` }));
+      if (diffs.length) {
+        const d = el("details", {}, el("summary", { class: "small", text: `Summary values that differ (${diffs.length})` }));
+        const tt = el("table", { class: "numbers" });
+        const b2 = el("tbody");
+        for (const s of diffs.slice(0, 60)) b2.append(el("tr", {}, el("td", { class: "mono small", text: s.key }), el("td", { class: "num", text: fmt(s.a) }),
+          el("td", { class: "num", text: fmt(s.b) }), el("td", { class: "num", text: relText(s.a ? (s.b - s.a) / Math.abs(s.a) * 100 : null) })));
+        tt.append(b2);
+        d.append(tt);
+        box.append(d);
+      }
+    }
+    if (c.only_a.length || c.only_b.length) box.append(el("p", { class: "small muted", text: `Not compared: ${[...c.only_a.map((o) => o + " (A only)"), ...c.only_b.map((o) => o + " (B only)")].join(", ")}.` }));
+    if (c.doubts.length) {
+      const d = el("details", { open: c.verdict !== "PASS" ? true : null }, el("summary", { class: "small", text: `Doubts (${c.doubts.length})` }));
+      const ul = el("ul", { class: "doubts" });
+      for (const x of c.doubts) ul.append(el("li", { text: x }));
+      d.append(ul);
+      box.append(d);
+    }
   }
 
   // ------------------------------------------------------------------ parameters a job ran with
@@ -962,6 +1549,41 @@
     setTimeout(() => { btn.textContent = old; }, 1400);
   }
 
+  // ------------------------------------------------------------------ lightbox (click to zoom)
+  function openLightbox(img, title) {
+    const dlg = $("#lightbox");
+    const big = $("#lb-img");
+    big.dataset.job = img.dataset.job || "";
+    big.dataset.rel = img.dataset.rel || "";
+    big.dataset.dark = img.dataset.dark || "";
+    if (big.dataset.rel) themeImage(big); else big.src = img.src;
+    big.alt = img.alt;
+    big.classList.toggle("light-only", img.classList.contains("light-only"));
+    $("#lb-title").textContent = title || img.alt;
+    lbZoom("fit");
+    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+    $("#lb-close").focus();
+  }
+  function lbZoom(mode) {
+    const body = $("#lb-body"), big = $("#lb-img");
+    body.classList.toggle("fit", mode === "fit");
+    const nw = big.naturalWidth || 0;
+    big.style.width = mode === "fit" || !nw ? "" : (mode === "2x" ? nw * 2 : nw) + "px";
+    big.style.maxWidth = mode === "fit" ? "" : "none";
+    for (const [id, m] of [["#lb-fit", "fit"], ["#lb-1x", "1x"], ["#lb-2x", "2x"]]) $(id).setAttribute("aria-pressed", m === mode ? "true" : "false");
+  }
+  function wireLightbox() {
+    const dlg = $("#lightbox");
+    $("#lb-close").addEventListener("click", () => dlg.close());
+    $("#lb-fit").addEventListener("click", () => lbZoom("fit"));
+    $("#lb-1x").addEventListener("click", () => lbZoom("1x"));
+    $("#lb-2x").addEventListener("click", () => lbZoom("2x"));
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });     // backdrop
+    $("#lb-img").addEventListener("dblclick", () => lbZoom($("#lb-body").classList.contains("fit") ? "1x" : "fit"));
+    $("#field-zoom").addEventListener("click", () => openLightbox($("#field-img"), "|B| field map"));
+    $("#anim-zoom").addEventListener("click", () => openLightbox($("#anim-img"), "Rotation animation"));
+  }
+
   // ------------------------------------------------------------------ views
   function showView(name) {
     S.view = name;
@@ -973,46 +1595,65 @@
     });
     document.querySelectorAll(".view").forEach((v) => { v.hidden = v.id !== "view-" + name; });
     if (name === "live") drawChart();
+    if (name === "geometry") updateGeoOverlays();
   }
   function wireTabs() {
     const tabs = Array.from(document.querySelectorAll(".tabs [role=tab]"));
     tabs.forEach((t, i) => {
-      t.addEventListener("click", () => showView(t.dataset.view));
+      t.addEventListener("click", () => { S.autoField = false; showView(t.dataset.view); });
       t.addEventListener("keydown", (e) => {
         let j = null;
         if (e.key === "ArrowRight") j = (i + 1) % tabs.length;
         else if (e.key === "ArrowLeft") j = (i - 1 + tabs.length) % tabs.length;
-        if (j !== null) { e.preventDefault(); tabs[j].focus(); showView(tabs[j].dataset.view); }
+        if (j !== null) { e.preventDefault(); S.autoField = false; tabs[j].focus(); showView(tabs[j].dataset.view); }
       });
     });
     showView("geometry");
   }
 
   // ------------------------------------------------------------------ start
-  function applyTheme(t) {
-    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-    else delete document.documentElement.dataset.theme;
-    $("#theme").textContent = "theme: " + (t || "system");
-    try { if (t) localStorage.setItem("femmStudioTheme", t); else localStorage.removeItem("femmStudioTheme"); } catch (e) { /* ignore */ }
+  function themeLabel() {
+    const c = window.femmTheme ? window.femmTheme.choice() : "system";
+    $("#theme").textContent = "theme: " + c + (c === "system" ? ` (${theme()})` : "");
   }
   function wireTheme() {
-    let t = null;
-    try { t = localStorage.getItem("femmStudioTheme"); } catch (e) { t = null; }
-    applyTheme(t);
+    themeLabel();
     $("#theme").addEventListener("click", () => {
-      const cur = document.documentElement.dataset.theme || null;
-      applyTheme(cur === null ? "light" : cur === "light" ? "dark" : null);
+      if (!window.femmTheme) return;
+      const c = window.femmTheme.choice();
+      window.femmTheme.set(c === "system" ? "light" : c === "light" ? "dark" : "system");
     });
+    document.addEventListener("femm-theme", () => { themeLabel(); rethemeImages(); });
+  }
+
+  function wireDescriptions() {
+    const cb = $("#show-desc");
+    cb.checked = lstore(true, "femmStudioDescs") === "1";
+    const apply = () => { $("#params").classList.toggle("descs", cb.checked); lstore(false, "femmStudioDescs", cb.checked ? "1" : "0"); };
+    cb.addEventListener("change", apply);
+    apply();
   }
 
   async function start() {
     wireTheme();
     S.token = readToken();
+    wirePanes();
     wireTabs();
     wireGeometry();
+    wireLightbox();
+    wireDescriptions();
     $("#reset-all").addEventListener("click", resetAll);
     $("#run").addEventListener("click", run);
+    $("#compare-go").addEventListener("click", compareWith);
     $("#params").addEventListener("submit", (e) => e.preventDefault());
+    // Ctrl+Enter / Cmd+Enter runs when the form is valid (the Run button's own checks)
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        if ($("#lightbox").open) return;
+        e.preventDefault();
+        run();
+      }
+    });
     window.addEventListener("resize", () => { if (S.view === "live") drawChart(); });
     if (!(await loadStatus())) return;
     await loadTemplates();
