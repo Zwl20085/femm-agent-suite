@@ -10,7 +10,6 @@ import collections
 import hashlib
 import json
 import math
-import random
 import re
 import shutil
 import threading
@@ -72,11 +71,10 @@ def _jsonable(x: Any) -> Any:
 
 
 def default_engine_factory(cwd: str):
-    """Launch a headless FEMM 5 on a free port (randomised start so parallel users do not collide)."""
+    """Launch a headless FEMM 5 on a port the OS picks (retried once if another process takes it)."""
     from .. import ipc
 
-    port = ipc.pick_free_port(start=49200 + random.randint(0, 700))
-    return ipc.launch(port=port, cwd=cwd)
+    return ipc.launch(port=0, cwd=cwd)
 
 
 def femm_installed() -> bool:
@@ -540,7 +538,9 @@ class Studio:
                     if job.cancel_requested:
                         kill_link(job.link)
                 try:
-                    with experiments_core.progress(forward):
+                    # the job engine is closed after the last experiment and health / field ran before
+                    # them, so no experiment needs the closing re-solve of the restored model
+                    with experiments_core.progress(forward), experiments_core.final_solve(False):
                         r = offers.run_offer(job.link, oid, opts, meta, job.dir, model)
                 except Exception as e:
                     if job.cancel_requested:

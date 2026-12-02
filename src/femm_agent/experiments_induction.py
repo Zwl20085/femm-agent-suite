@@ -243,7 +243,6 @@ def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: flo
                           "torque_from_bar_loss_Nm": pb_k / (s * w_sync) if s > 0 else None, "bar_loss_W": pb_k,
                           "rotor_loss_W": pr_k, **{f"psi_{c}_Wb": abs(psi_k[c]) for c in circuits}},
                          len(angles) * len(vals))
-                ops.close_post()
     finally:
         if turned:
             ops.rotate_groups(rotor_groups, -turned, cx, cy)

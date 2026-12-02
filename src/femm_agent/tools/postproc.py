@@ -150,7 +150,19 @@ def fetch_bulk(s: Session, key: str) -> tuple[list[list[Any]], list[str], str]:
     if key not in table:
         raise ToolInputError(f"{key!r} is not available for {s.physics}", f"Use one of {list(table)} or 'all'.")
     cmd, ncol, cols, where = table[key]
-    flat = as_list(s.post_call(cmd))
+    # fast path: an all-real reply parsed without the per-token regex (same values and int/float types
+    # as parse_reply, ipc.parse_number_list); complex (AC) or other replies take the parsed route
+    call_text = getattr(s.link, "call_text", None)
+    flat = None
+    if callable(call_text):
+        from .. import ipc
+
+        text = call_text(f"{s.post}_{cmd}")
+        flat = ipc.parse_number_list(text)
+        if flat is None:
+            flat = as_list(ipc.parse_reply(text))
+    else:
+        flat = as_list(s.post_call(cmd))
     if len(flat) % ncol:
         raise ToolInputError(f"{s.post}_{cmd} returned {len(flat)} values, not a multiple of {ncol}",
                              f"The loaded solution looks stale or partial: re-solve with femm_solve() and retry "
