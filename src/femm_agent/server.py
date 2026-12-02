@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import logging
 import sys
 import traceback
@@ -62,6 +63,50 @@ COMPACT_NOTE = (" Compact profile: only a core subset of the femm tools is regis
 log = logging.getLogger("femm_agent")
 
 
+def _strip_titles(schema: Any) -> Any:
+    """A JSON schema without pydantic's generated ``title`` keys (``"title": "Check Version"`` per
+    property, ``"femm_statusArguments"`` at the top): they repeat the parameter name and carry nothing for
+    the caller. Property NAMES are never touched (femm_report has a parameter called ``title``)."""
+    if isinstance(schema, list):
+        return [_strip_titles(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    any_of = schema.get("anyOf")
+    if (isinstance(any_of, list) and len(any_of) == 2 and {"type": "null"} in any_of):
+        other = next(x for x in any_of if x != {"type": "null"})
+        if isinstance(other, dict) and isinstance(other.get("type"), str) and set(other) <= {"type"}:
+            # {"anyOf": [{"type": "number"}, {"type": "null"}]} -> {"type": ["number", "null"]} (same meaning)
+            schema = {**{k: v for k, v in schema.items() if k != "anyOf"}, "type": [other["type"], "null"]}
+    out = {}
+    for k, v in schema.items():
+        if k == "title" and isinstance(v, str):
+            continue
+        if k in ("properties", "$defs", "definitions") and isinstance(v, dict):
+            out[k] = {name: _strip_titles(s) for name, s in v.items()}
+        else:
+            out[k] = _strip_titles(v)
+    return out
+
+
+class _LeanToolList:
+    """The MCP server with a leaner ``tools/list``: descriptions dedented (``inspect.cleandoc``) and the
+    generated schema titles dropped, and a nullable scalar written as {"type": [T, "null"]}. Only the advertised list changes: argument validation still uses
+    the full schema each tool was registered with. ``list_tools`` is a public method on both mcp 2.x
+    MCPServer and 1.x FastMCP, and both serve ``tools/list`` through it. Mixed in front of the server class
+    in :func:`_make_server`."""
+
+    async def list_tools(self) -> list[Any]:
+        tools = await super().list_tools()  # type: ignore[misc]
+        out = []
+        for t in tools:
+            field = "input_schema" if "input_schema" in type(t).model_fields else "inputSchema"
+            upd = {field: _strip_titles(getattr(t, field))}
+            if t.description:
+                upd["description"] = inspect.cleandoc(t.description)
+            out.append(t.model_copy(update=upd))
+        return out
+
+
 class _Registrar:
     """Wraps the MCP server so each `@mcp.tool()` is also recorded (name -> function, group)."""
 
@@ -89,6 +134,10 @@ class _Registrar:
         return getattr(self._server, item)
 
 
+def _server_class() -> type:
+    return type("FemmServer", (_LeanToolList, _Server), {})
+
+
 def _make_server(instructions: str = INSTRUCTIONS) -> Any:
     """The MCP server with serverInfo.version = femm_agent.__version__ in the initialize handshake.
     mcp >= 2 (MCPServer) takes ``version=``; mcp 1.x FastMCP has no such parameter (not tested here: the
@@ -97,9 +146,9 @@ def _make_server(instructions: str = INSTRUCTIONS) -> Any:
     from . import __version__
 
     try:
-        return _Server("femm", instructions=instructions, version=__version__)
+        return _server_class()("femm", instructions=instructions, version=__version__)
     except TypeError:          # mcp 1.x FastMCP: no version parameter
-        server = _Server("femm", instructions=instructions)
+        server = _server_class()("femm", instructions=instructions)
         low = getattr(server, "_mcp_server", None)
         if low is not None and hasattr(low, "version"):
             low.version = __version__

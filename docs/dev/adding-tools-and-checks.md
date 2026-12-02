@@ -31,7 +31,11 @@ it needs (document / solution), what to call before and after, what it returns, 
 `checked` / `next` / `doubts` behaviour. Document each parameter with
 `Annotated[T, Field(description="...")]` (pydantic ships with `mcp`); `tests/test_agent_docs.py`
 fails if a parameter other than `session` is documented neither there nor by name in the docstring.
-Long physics explanations belong in the skills (`femm-experiments`, `femm-postprocess`, ...), which
+A parameter whose name, type and the docstring already make it clear may instead be named in a compact
+`Args` sentence of the docstring. `server._LeanToolList.list_tools` dedents the descriptions, drops
+pydantic's generated schema `title`s and writes a nullable scalar as `{"type": [T, "null"]}` in the
+advertised list (validation keeps the full schema); `tests/test_agent_docs.py` caps the `tools/list`
+size of both profiles, so lower the ceiling when you shrink it. Long physics explanations belong in the skills (`femm-experiments`, `femm-postprocess`, ...), which
 the tool docstring may point to. Never rename a parameter, change its order or default, or change a
 tool's behaviour as a side effect of a documentation change.
 

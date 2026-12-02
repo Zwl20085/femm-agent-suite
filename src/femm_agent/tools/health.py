@@ -22,7 +22,6 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         """Analytic sanity references in SI units (m, A, T, H, N, N*m). Call with no name to list every
         formula with its argument names, unit and expected FEM agreement. Examples:
         femm_estimate("ccore_gap_b", {"turns": 200, "current": 2, "gap": 0.002, "iron_path": 0.18, "mu_r": 2000});
-        femm_estimate("dq_torque", {"poles": 4, "psi_d": 0.05, "psi_q": 0, "i_d": 0, "i_q": 10});
         femm_estimate("skin_depth", {"freq": 1000, "sigma": 58e6}). Pole counts: `poles` (= 2p, preferred)
         or `pole_pairs` (alias), exactly one. `carter_factor` is an alias of `carter_coefficient`.
         Returns {name, value, unit, formula, assumptions, expected_fea_tolerance_pct}. Pass your FEMM

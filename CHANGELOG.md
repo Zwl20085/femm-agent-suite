@@ -285,6 +285,12 @@ Agent documentation
   descriptions are a short contract with per-parameter descriptions, the physics detail is in the
   femm-experiments skill. Skill descriptions are at most 450 characters, with their trigger phrases
   checked by a test.
+- The advertised `tools/list` is leaner (validation unchanged): descriptions dedented, pydantic's
+  generated schema titles dropped, nullable scalars as `{"type": [T, "null"]}`; long docstrings
+  (`femm_animate_rotation`, `femm_health_check`, `femm_estimate`, the dq / efficiency maps) cut to a
+  contract. Full profile 108,531 -> 94,762 bytes, compact 57,437 (stdio, mcp 2.3.0); a test caps both.
+- The "no magnetics document" hint also names `femm_template_build`. `tests/test_security.py` finds
+  the material data through the package, so the CI sdist job installs normally (not editable).
 
 ## 0.2.1 (2026-11-09)
 

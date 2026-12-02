@@ -353,9 +353,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             pole_pairs: Annotated[int | None, _f(_POLE_PAIRS)] = None,
             id_min: Annotated[float | None, _f("Most negative id, A peak; default -i_max (id runs id_min..0).")] = None,
             iq_max: Annotated[float | None, _f("Largest iq, A peak; default i_max (iq runs 0..iq_max).")] = None,
-            n_id: Annotated[int, _f("Grid points in id.")] = 7,
-            n_iq: Annotated[int, _f("Grid points in iq.")] = 7,
-            positions: Annotated[int, _f("Rotor positions averaged per grid point.")] = 3,
+            n_id: int = 7, n_iq: int = 7, positions: int = 3,
             span_deg_elec: Annotated[float, _f("Electrical degrees spanned by the positions.")] = 60.0,
             method: Annotated[str, _f("'age' (default: step gap_boundary, gap torque) or 'rotate' (turn "
                                       "rotate_groups, WST torque on torque_groups).")] = "age",
@@ -371,7 +369,8 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             max_solves: Annotated[int | None, _f(_MAX_SOLVES)] = None,
             session: str = "main") -> dict:
         """Flux-linkage map of a 3-phase PM machine: psi_d(id, iq), psi_q(id, iq) and torque on an
-        n_id x n_iq grid (amplitude-invariant dq, theta_e = p * rotor angle + theta0_deg). Checks:
+        n_id x n_iq grid, each point the mean of `positions` rotor angles (amplitude-invariant dq,
+        theta_e = p * rotor angle + theta0_deg). Checks:
         torque_dq_vs_fem, dq_symmetry_in_iq, dq_map_integrability. Cost n_id * n_iq * positions + 6
         solves (7 x 7: 153). Returns psi_pm, incremental Ld/Lq, MTPA torque at i_max, files.map_npz
         (reuse with femm_experiment_efficiency_map(map_path=...)) and plots. Needs a magnetics document;
@@ -401,28 +400,25 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             poles: Annotated[int | None, _f(_POLES)] = None,
             pole_pairs: Annotated[int | None, _f(_POLE_PAIRS)] = None,
             slots: Annotated[int | None, _f(_SLOTS + " Needed for iron loss.")] = None,
-            n_speeds: Annotated[int, _f("Speed points of the map.")] = 41,
-            n_torques: Annotated[int, _f("Torque points of the map.")] = 25,
+            n_speeds: int = 41, n_torques: int = 25,
             loss_grid: Annotated[int, _f("Iron loss at loss_grid x loss_grid (id, iq) points.")] = 3,
             loss_steps: Annotated[int | None, _f("Rotor positions per iron-loss period (default from slots).")] = None,
-            mech_loss_W: Annotated[float, _f("Constant mechanical loss, W.")] = 0.0,
-            mech_loss_W_per_rpm: Annotated[float, _f("Mechanical loss per rpm, W/rpm.")] = 0.0,
+            mech_loss_W: float = 0.0, mech_loss_W_per_rpm: float = 0.0,
             map_path: Annotated[str | None, _f("A dq map to reuse (files.map_npz of femm_experiment_dq_map; same model only).")] = None,
             torque_source: Annotated[str, _f("'dq' (default) or 'fem' (interpolated FEM torque).")] = "dq",
             method: Annotated[str, _f("'age' (default, needed for iron loss) or 'rotate'.")] = "age",
             gap_boundary: Annotated[str | None, _f(_GAP_BOUNDARY)] = None,
             gap_side: Annotated[str, _f(_GAP_SIDE)] = "inner",
             rotate_groups: Annotated[list[int] | None, _f(_ROTATE_GROUPS + " Default [1].")] = None,
-            n_id: Annotated[int, _f("dq map grid points in id.")] = 7,
-            n_iq: Annotated[int, _f("dq map grid points in iq.")] = 7,
-            positions: Annotated[int, _f("Rotor positions averaged per dq map point.")] = 3,
+            n_id: int = 7, n_iq: int = 7, positions: int = 3,
             center: Annotated[list[float] | None, _f(_CENTER)] = None,
             theta0_deg: Annotated[float, _f("d-axis electrical angle from phase A at rotor angle 0 (templates: 0).")] = 0.0,
             max_solves: Annotated[int | None, _f(_MAX_SOLVES + " Counts map + iron-loss sweeps.")] = None,
             session: str = "main") -> dict:
         """Torque-speed envelope and efficiency ESTIMATE of a PM synchronous machine (motoring, steady
         state, sinusoidal currents) from a dq flux-linkage map, measured here (as femm_experiment_dq_map)
-        or reused via map_path. Each (speed, torque) takes the minimum-current point inside the current
+        or reused via map_path (dq grid n_id x n_iq, `positions` per point). Map n_speeds x n_torques;
+        mechanical loss mech_loss_W + mech_loss_W_per_rpm * rpm. Each (speed, torque) takes the minimum-current point inside the current
         and voltage limits: MTPA, field weakening (FW), MTPV on the envelope. Returns rows per operating
         point (speed, torque, id, iq, |i|, |v|, pf, losses, efficiency, region), envelope, mtpa, summary,
         plots and `doubts`. The verdict is never PASS: report the efficiency with its doubts. Needs a
