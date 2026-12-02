@@ -651,9 +651,8 @@ def launch(install: FemmInstall | None = None, headless: bool = True, port: int 
     first exchange), so parallel threads never start two engines on one port. With an auto port,
     any failure before the engine answered its first request (it exited, never listened, the
     connection was reset or refused, another client was first) is retried on a fresh port, up to
-    ``AUTO_PORT_ATTEMPTS`` tries. A process is killed only when this call started it AND nothing else
-    can be using it (it never accepted our connection, or did not answer us); an engine that is
-    alive but serves another client is left to exit when that client disconnects.
+    ``AUTO_PORT_ATTEMPTS`` tries. Only a process this call started is ever killed (after a failed
+    start); an engine the connection reached that is not ours only loses that connection.
 
     Engine lifetime: a headless engine started here is closed at normal interpreter exit (atexit)
     and, on Windows, belongs to a kill-on-close job object, so it dies with this process even when
@@ -718,18 +717,14 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
         # made just before it exits reaches the holder, which never answers)
         _handshake(link, proc, "setcurrentdirectory(" + encode_arg((cwd or os.getcwd()).replace("\\", "/")) + ")", 15.0)
     except (FemmError, FemmLinkError) as e:
-        # reset / refused / "already connected to another client" / no answer: we may have reached an
-        # engine that is not ours, or ours may be serving someone who connected first
-        link.proc = None                      # close() must not wait for or kill it: decided below
+        # reset / refused / "already connected to another client" / no answer: the connection reached an
+        # engine that is not ours (ours lost the port; measured: an engine started on a port another femm
+        # engine holds keeps running unbound, one on a port a plain socket holds exits with code 1).
+        # Only our socket is closed on that engine, and only the process this call started is killed
+        # (left alive it would linger unbound until this process exits).
+        link.proc = None
         link.close(quit_engine=False, wait_lock=1.0)
-        time.sleep(0.05)
-        if proc.poll() is None:
-            if "already connected" in str(e) or _reset(e):
-                # our engine is alive and another client got it first: killing it would break that client;
-                # it exits by itself when that client disconnects (measured engine behaviour)
-                pass
-            else:
-                _kill_own(proc)               # ours, alive, and it did not answer us: nobody is using it
+        _kill_own(proc)
         raise _PortTaken(f"no answer from {exe.name} on port {port}: {e}") from None
     if headless:
         _track(link)
@@ -766,11 +761,6 @@ def _handshake(link: FemmLink, proc, line: str, timeout: float) -> None:
     reply = data[: data.index(b"\n")].decode("utf-8", errors="replace").rstrip("\r")
     if reply.startswith("error:"):
         raise FemmError(reply[6:].strip(), command=line)
-
-
-def _reset(e: Exception) -> bool:
-    low = str(e).lower()
-    return any(k in low for k in ("10053", "10054", "reset", "aborted", "lost", "broken pipe", "10061", "refused"))
 
 
 def _kill_own(proc: subprocess.Popen) -> None:

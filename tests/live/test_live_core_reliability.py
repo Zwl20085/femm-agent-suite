@@ -128,6 +128,38 @@ def test_parallel_auto_launches_each_get_their_own_engine(femm_install, tmp_path
                     lk.close()
 
 
+def test_launch_onto_a_port_held_by_another_engine_leaves_that_engine_alone(femm_install, tmp_path, monkeypatch):
+    """The OS 'gives' us the port of a running engine with a client (race simulated): our engine cannot
+    bind, our handshake reaches the other engine and is refused. The launch must kill only its own engine,
+    retry on a fresh port, and the other engine must keep serving its client."""
+    other = ipc.launch(femm_install, port=0, cwd=str(tmp_path))
+    real = ipc.os_free_port
+    calls = []
+
+    def first_taken(host="127.0.0.1"):
+        calls.append(1)
+        return other.port if len(calls) == 1 else real(host)
+
+    started = []
+    real_popen = ipc.subprocess.Popen
+
+    def popen(*a, **k):
+        p = real_popen(*a, **k)
+        started.append(p)
+        return p
+
+    monkeypatch.setattr(ipc, "os_free_port", first_taken)
+    monkeypatch.setattr(ipc.subprocess, "Popen", popen)
+    try:
+        lk = ipc.launch(femm_install, port=0, cwd=str(tmp_path))
+        assert lk.port != other.port and lk.raw("1+1") == 2 and len(calls) == 2
+        assert started[0].poll() is not None                     # our first engine was stopped, not left unbound
+        assert other.proc.poll() is None and other.raw("2+3") == 5
+        lk.close()
+    finally:
+        other.close()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="kill-on-close job object is Windows only")
 @pytest.mark.parametrize("when", ["startup", "solve"])
 def test_engine_dies_with_a_hard_killed_parent(femm_install, tmp_path, when):

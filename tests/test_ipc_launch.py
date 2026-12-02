@@ -20,6 +20,7 @@ class FakeProc:
 
     started: list["FakeProc"] = []
     reject = "message"            # how a second client is turned away: "message" or "reset"
+    stay_unbound = False          # True: a port it cannot bind leaves it running unbound (femm-qt, measured)
 
     def __init__(self, args, cwd=None, **kw):
         self.port = int(args[args.index("--port") + 1])
@@ -38,6 +39,8 @@ class FakeProc:
             srv.bind(("127.0.0.1", self.port))
         except OSError:
             srv.close()
+            if FakeProc.stay_unbound:         # runs on without a socket until it is killed
+                return
             time.sleep(0.25)                  # femm-qt takes a while to give up, so its launcher may
             self.returncode = 1               # meanwhile connect to the engine that holds the port
             return
@@ -175,31 +178,37 @@ def test_auto_port_taken_is_retried_on_a_fresh_port(fake_engines, monkeypatch):
         holder.close()
 
 
-def test_engine_serving_another_client_is_not_killed(fake_engines, monkeypatch):
-    """Our engine is alive but another client connected first: the handshake is refused, the launch
-    retries on a fresh port, and the engine that serves the other client is left running."""
-    real_connect = ipc._try_connect
-    stolen = {}
-
-    def connect_after_a_thief(host, port, timeout):
-        if not stolen:
-            s = real_connect(host, port, timeout)
-            if s is None:
-                return None
-            stolen["sock"] = s                # someone else got there first
-        return real_connect(host, port, timeout)
-
-    monkeypatch.setattr(ipc, "_try_connect", connect_after_a_thief)
-    lk = ipc.launch(fake_engines, port=0)
+def test_a_foreign_engine_on_the_port_is_never_killed(fake_engines, monkeypatch):
+    """Another engine (not started by this launch) already listens on the port the OS gave us and serves a
+    client. Our engine cannot bind (like femm-qt it then keeps running unbound); our handshake reaches the
+    foreign one and is refused. The launch kills ITS OWN process, retries on a fresh port, and the foreign
+    engine and its client are untouched."""
+    holder = socket.socket()
+    holder.bind(("127.0.0.1", 0))
+    port = holder.getsockname()[1]
+    holder.close()
+    foreign = FakeProc(["femm_headless.exe", "--port", str(port)])      # started by somebody else
+    deadline = time.time() + 5
+    while foreign.srv is None and time.time() < deadline:
+        time.sleep(0.01)
+    client = socket.create_connection(("127.0.0.1", port))
+    FakeProc.stay_unbound = True
+    ports = iter([port])
+    real = ipc.os_free_port
+    monkeypatch.setattr(ipc, "os_free_port", lambda host="127.0.0.1": next(ports, None) or real(host))
     try:
-        first = FakeProc.started[0]
-        assert lk.proc is not first and lk.raw("1+1", timeout=5) == 2
-        assert not first.killed and first.poll() is None              # still serving the thief
-        stolen["sock"].sendall(b"1+1\n")
-        assert stolen["sock"].recv(16) == b"2\n"
-    finally:
+        lk = ipc.launch(fake_engines, port=0)
+        ours_first = FakeProc.started[1]
+        assert lk.port != port and lk.raw("1+1", timeout=5) == 2
+        assert ours_first.killed                                   # our unbound engine does not linger
+        assert not foreign.killed and foreign.poll() is None       # the foreign engine is untouched
+        client.sendall(b"1+1\n")
+        assert client.recv(16) == b"2\n"
         lk.close(wait_lock=1)
-        stolen["sock"].close()
+    finally:
+        FakeProc.stay_unbound = False
+        client.close()
+        foreign.kill()
 
 
 def test_explicit_port_in_use_is_an_error_with_a_hint(fake_engines):
