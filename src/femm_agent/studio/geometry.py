@@ -114,7 +114,50 @@ def _tolerance(verts: list[tuple[float, float]]) -> float:
     return max(max(xs) - min(xs), max(ys) - min(ys), 1e-6) * 1e-7
 
 
-def _on_segment(P, a: int, b: int, tol: float) -> list[tuple[float, int]]:
+class _NodeIndex:
+    """Lookup structures over the model nodes so that finding the nodes on an edge costs about the number
+    of nodes near it, not all of them: nodes sorted by x (segments take an x window), and per circle the
+    nodes within a loose tolerance of it sorted by polar angle (arcs take an angle window). The exact
+    tests of :func:`_on_segment` / :func:`_on_arc` then run on those few candidates, so the result is the
+    one of the former all-node search (tests/test_geometry_scaling.py compares them)."""
+
+    def __init__(self, P, tol: float):
+        import numpy as np
+
+        self.P = P
+        self.tol = tol
+        self.order = np.argsort(P[:, 0], kind="stable")
+        self.xs = P[self.order, 0]
+        self.circles: dict[tuple[int, int, int], tuple[Any, Any]] = {}
+
+    def x_window(self, lo: float, hi: float):
+        import numpy as np
+
+        i0 = int(np.searchsorted(self.xs, lo, side="left"))
+        i1 = int(np.searchsorted(self.xs, hi, side="right"))
+        return np.sort(self.order[i0:i1])
+
+    def on_circle(self, cx: float, cy: float, r: float):
+        """(node indices, their polar angles in degrees ascending) within 4 x tol of the circle, cached per
+        circle. The key is quantised to tol, so two arcs sharing a key differ by less than tol in cx, cy
+        and r (at most 2.5 tol in distance), and every node within tol of either arc is inside the 4 x tol
+        band; arcs of one circle whose centres round differently just get their own entry."""
+        import numpy as np
+
+        q = max(self.tol, 1e-300)
+        key = (round(cx / q), round(cy / q), round(r / q))
+        hit = self.circles.get(key)
+        if hit is None:
+            P = self.P
+            dist = np.hypot(P[:, 0] - cx, P[:, 1] - cy)
+            idx = np.nonzero(np.abs(dist - r) <= 4.0 * self.tol + 1e-12 * r)[0]
+            th = np.degrees(np.arctan2(P[idx, 1] - cy, P[idx, 0] - cx))
+            o = np.argsort(th, kind="stable")
+            hit = self.circles[key] = (idx[o], th[o])
+        return hit
+
+
+def _on_segment(P, a: int, b: int, tol: float, index: _NodeIndex | None = None) -> list[tuple[float, int]]:
     """Nodes strictly inside segment a-b (T-junctions), as (fraction along a->b, node index)."""
     import numpy as np
 
@@ -124,7 +167,9 @@ def _on_segment(P, a: int, b: int, tol: float) -> list[tuple[float, int]]:
     if L2 == 0.0:
         return []
     lo, hi = np.minimum(pa, pb) - tol, np.maximum(pa, pb) + tol
-    cand = np.nonzero((P[:, 0] >= lo[0]) & (P[:, 0] <= hi[0]) & (P[:, 1] >= lo[1]) & (P[:, 1] <= hi[1]))[0]
+    pool = index.x_window(lo[0], hi[0]) if index is not None else np.arange(len(P))
+    Q = P[pool]
+    cand = pool[np.nonzero((Q[:, 0] >= lo[0]) & (Q[:, 0] <= hi[0]) & (Q[:, 1] >= lo[1]) & (Q[:, 1] <= hi[1]))[0]]
     out = []
     L = math.sqrt(L2)
     for i in cand:
@@ -138,7 +183,8 @@ def _on_segment(P, a: int, b: int, tol: float) -> list[tuple[float, int]]:
     return sorted(out)
 
 
-def _on_arc(P, a: int, b: int, ang: float, tol: float) -> tuple[tuple[float, float, float], list[tuple[float, int]]]:
+def _on_arc(P, a: int, b: int, ang: float, tol: float,
+            index: _NodeIndex | None = None) -> tuple[tuple[float, float, float], list[tuple[float, int]]]:
     """Centre/radius of the arc and the nodes strictly inside it, as (swept angle in degrees from a, node)."""
     import numpy as np
 
@@ -146,12 +192,28 @@ def _on_arc(P, a: int, b: int, ang: float, tol: float) -> tuple[tuple[float, flo
     r = abs(r)
     if not (math.isfinite(cx) and math.isfinite(cy) and r > 0):
         return (cx, cy, r), []
-    dist = np.hypot(P[:, 0] - cx, P[:, 1] - cy)
-    cand = np.nonzero(np.abs(dist - r) <= tol)[0]
     a0 = math.atan2(P[a][1] - cy, P[a][0] - cx)
     sweep = abs(ang)
     sgn = 1.0 if ang >= 0 else -1.0
     eps = math.degrees(tol / r)
+    if index is None:
+        pool = np.arange(len(P))
+    else:
+        # nodes near this circle whose polar angle lies in the arc's span (plus a margin), wrap-around aware
+        idx, th = index.on_circle(cx, cy, r)
+        start = math.degrees(a0) if sgn > 0 else math.degrees(a0) - sweep
+        margin = 4.0 * eps + 1e-9
+        lo, hi = start - margin, start + sweep + margin
+        sel = []
+        for shift in (-360.0, 0.0, 360.0):
+            i0 = int(np.searchsorted(th, lo + shift, side="left"))
+            i1 = int(np.searchsorted(th, hi + shift, side="right"))
+            if i1 > i0:
+                sel.append(idx[i0:i1])
+        pool = np.unique(np.concatenate(sel)) if sel else np.zeros(0, dtype=int)
+    Q = P[pool]
+    dist = np.hypot(Q[:, 0] - cx, Q[:, 1] - cy)
+    cand = pool[np.nonzero(np.abs(dist - r) <= tol)[0]]
     out = []
     for i in cand:
         if i == a or i == b:
@@ -167,7 +229,10 @@ def planar_graph(model: femfile.FemmFile, arc_step_deg: float = 3.0,
     """Vertices (model nodes first, then interior arc samples) and undirected edges {(i, j), i < j}.
 
     A node lying inside a segment or an arc (a T-junction: another edge ends there) splits that edge,
-    as FEMM's mesher does; without the split the half-edge walk would merge the regions on either side."""
+    as FEMM's mesher does; without the split the half-edge walk would merge the regions on either side.
+    The search for those nodes goes through a :class:`_NodeIndex` (x-sorted nodes, nodes per circle by
+    angle), so it is near-linear in the number of nodes: 8000 co-circular nodes took 19 s with the
+    former all-node search per edge."""
     import numpy as np
 
     verts = [(float(x), float(y)) for x, y in model.points()]
@@ -176,6 +241,7 @@ def planar_graph(model: femfile.FemmFile, arc_step_deg: float = 3.0,
         prims = primitives(model)
     P = np.asarray(verts, dtype=float).reshape(-1, 2)
     tol = _tolerance(verts)
+    index = _NodeIndex(P, tol)
 
     def add(a: int, b: int) -> None:
         if a != b:
@@ -184,11 +250,11 @@ def planar_graph(model: femfile.FemmFile, arc_step_deg: float = 3.0,
     for e in prims:
         a, b, ang = e["a"], e["b"], e["angle"]
         if not ang:
-            chain = [a] + [i for _, i in _on_segment(P, a, b, tol)] + [b]
+            chain = [a] + [i for _, i in _on_segment(P, a, b, tol, index)] + [b]
             for u, v in zip(chain, chain[1:]):
                 add(u, v)
             continue
-        (cx, cy, r), inner = _on_arc(P, a, b, ang, tol)
+        (cx, cy, r), inner = _on_arc(P, a, b, ang, tol, index)
         sgn = 1.0 if ang >= 0 else -1.0
         cuts = [(0.0, a)] + inner + [(abs(ang), b)]
         a0 = math.atan2(verts[a][1] - cy, verts[a][0] - cx)
