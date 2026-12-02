@@ -79,6 +79,7 @@ experiments -> postprocess.
 
 ## Tool map by phase
 
+<!-- BEGIN GENERATED: router-tools (scripts/sync_agent_docs.py; edit the source, not this table) -->
 | Phase | Tools |
 |---|---|
 | Session | `femm_status` `femm_doctor` `femm_session_open` `femm_session_close` `femm_session_list` `femm_selftest` `femm_star_repo` |
@@ -90,9 +91,12 @@ experiments -> postprocess.
 | Post-processing | `femm_point_values` `femm_block_integral` `femm_line_integral` `femm_circuit_results` `femm_select_block` `femm_mesh_arrays` `femm_field_stats` `femm_gap_results` `femm_save_bitmap` `femm_make_plot` |
 | Scripting | `femm_call` `femm_eval` `femm_run_script` `femm_run_lua` `femm_journal` `femm_export_pyfemm_script` |
 | Knowledge | `femm_api_search` `femm_api_get` `femm_manual_section` `femm_examples_list` `femm_facts` `femm_guide` |
-| Experiments | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_experiment_torque_vs_slip` `femm_experiment_dq_map` `femm_experiment_efficiency_map` `femm_build_benchmark` `femm_template_list` `femm_template_describe` `femm_template_build` |
-| Analytic layer (offline) | `femm_estimate` `femm_units_convert` `femm_check_rule` |
+| Experiments and templates | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_experiment_torque_vs_slip` `femm_experiment_dq_map` `femm_experiment_efficiency_map` `femm_build_benchmark` `femm_template_list` `femm_template_describe` `femm_template_build` |
+| Analytic layer | `femm_estimate` `femm_units_convert` `femm_check_rule` |
 | Judgement and reports | `femm_health_check` `femm_report` `femm_compare_results` `femm_file_summary` `femm_animate_rotation` `femm_plot_field` |
+
+98 tools in 12 groups (the full profile).
+<!-- END GENERATED: router-tools -->
 
 One line per tool with when and why: `references/tool-map.md`. What changed from FEMM 4.2 (and
 which habits now break): `references/femm5-vs-42.md`. Known-answer tasks that check the

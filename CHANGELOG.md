@@ -256,6 +256,17 @@ Agent documentation
 - The sdist now carries `.claude-plugin/`, `.mcp.json`, `CLAUDE.md` and `video/README.md`, so the
   offline tests pass from an unpacked sdist (links to the excluded GIF / MP4 files are skipped only
   there); CI runs that check (`tests.yml` job `sdist`, and in `release.yml`).
+- `scripts/sync_agent_docs.py --write / --check` regenerates the tables in the skills that are
+  projections of code or data, between `<!-- BEGIN GENERATED: id -->` markers: the router's tool
+  table and the tool-map counts (from the registered tool groups), the FEMM 4.2 rename tables (from
+  `name_index.json`), the message-hint and input-error-class tables (from `MESSAGE_HINTS` and every
+  `tool_input` exception), the `femm_check_rule` and health-check rule names and the estimate
+  inventory. `tests/test_agent_docs.py` runs it and checks in both directions what a generator
+  cannot own: every registered tool has a tool-map row in its group's section and every `femm_*`
+  name in any Markdown file is registered; relative links and `#anchors` resolve; skill reference
+  files exist and none is orphaned; estimate registry parity and the counts in prose; the skills
+  badge; every template in femm-machine-design and the examples README; rename targets exist in the
+  material data; the hand-written hint table quotes the code; skill frontmatter.
 
 ## 0.2.1 (2026-11-09)
 

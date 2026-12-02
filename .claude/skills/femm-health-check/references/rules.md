@@ -67,3 +67,68 @@ of max B at the boundary, FAIL without it) and the Studio passes it on.
 - Inside `mi_makeABC` shells the field is not physical; do not judge field decay there.
 - The WST block integral does not see across an air-gap element (reads about 1e-16 N*m); the health
   check reports the gap torque instead.
+
+## Inventories (generated from the code)
+
+Every rule `femm_check_rule` accepts, with its arguments:
+
+<!-- BEGIN GENERATED: check-rule-names (scripts/sync_agent_docs.py; edit the source, not this table) -->
+| `femm_check_rule` name | Arguments |
+|---|---|
+| `energy_consistency` | energy, flux_linkages, currents, linear, tolerance |
+| `energy_coenergy_linear` | energy, coenergy, linear, tolerance, has_magnets |
+| `flux_conservation` | flux_in, flux_out, tolerance, leakage_allowed |
+| `saturation` | b_magnitude, areas, b_limit, max_fraction, region |
+| `linear_material_overflux` | b_magnitude, b_limit |
+| `mesh_size` | n_elements, min_elements, max_elements |
+| `mesh_quality` | min_angles, requested_min_angle, bad_angle, max_bad_fraction |
+| `solver_precision` | precision, max_precision |
+| `boundary_distance` | b_boundary_max, b_max, max_ratio, has_open_boundary, flux_contained, abc_shells |
+| `force_consistency` | f_a, f_b, label_a, label_b, tolerance, scale, name |
+| `curve_consistency` | a, b, label_a, label_b, tolerance, name |
+| `torque_ripple` | torque |
+| `zero_mean` | values, tolerance, name |
+| `skin_depth_resolution` | delta, min_element_size, min_ratio |
+| `pm_operating_point` | bm, br, hm, min_fraction, label |
+| `compare_to_estimate` | name, fem_value, estimate, tolerance, why |
+| `power_balance_ac (alias: power_balance)` | p_input, p_losses, tolerance |
+<!-- END GENERATED: check-rule-names -->
+
+<!-- BEGIN GENERATED: health-check-rules (scripts/sync_agent_docs.py; edit the source, not this table) -->
+Rule names `femm_health_check` reports (and accepts in `not_applicable`): `solution_matches_model`, `mesh_element_count`, `mesh_min_angle`, `solver_precision`, `energy_equals_coenergy`, `energy_vs_flux_linkage`, `saturation_steel`, `linear_iron_unphysical_B`, `outer_boundary_far_enough`, `torque_action_reaction`, `torque_route`, `force_x_action_reaction`, `force_y_action_reaction`, `ac_power_balance`, `flux_conservation`, `pm_operating_point`.
+<!-- END GENERATED: health-check-rules -->
+
+<!-- BEGIN GENERATED: estimates (scripts/sync_agent_docs.py; edit the source, not this table) -->
+26 closed-form estimates (`femm_estimate`; SI units; aliases: `carter_factor` = `carter_coefficient`).
+
+| Estimate | Unit | Expected FEM agreement | Arguments |
+|---|---|---:|---|
+| `solenoid_b_infinite` | T | 10 % (default) | turns, current, length |
+| `solenoid_b_axis_finite` | T | 2 % | turns, current, length, radius, z |
+| `thick_solenoid_b_center` | T | 2 % | current_density, r_inner, r_outer, length |
+| `loop_b_axis` | T | 2 % | current, radius, z, turns |
+| `solenoid_inductance_long` | H | 10 % (default) | turns, area, length, mu_r |
+| `wire_inductance_per_length` | H/m | 2 % | radius, return_radius |
+| `straight_wire_b` | T | 2 % | current, distance |
+| `ccore_gap_b` | T | 2 % | turns, current, gap, iron_path, mu_r |
+| `ccore_inductance` | H | 60 % | turns, area, gap, iron_path, mu_r |
+| `reluctance` | A-turn/Wb | 10 % (default) | length, area, mu_r |
+| `maxwell_force` | N | 6 % | b, area |
+| `carter_coefficient` | - | 10 % (default) | slot_pitch, slot_opening, gap |
+| `pm_load_line` | {Pc: -, Bm: T, Hm: A/m, Bg: T} | 10 % (default) | br, mu_r, magnet_length, gap, area_ratio, leakage, reluctance_factor |
+| `spm_gap_b` | T | 15 % | br, mu_r, magnet_thickness, gap, carter |
+| `spm_flux_linkage_fundamental` | Wb | 20 % | bg, radius, stack_length, poles (or pole_pairs), turns_per_phase, winding_factor, magnet_arc_fraction |
+| `ipm_gap_b` | T | 25 % | br, mu_r, magnet_width, magnet_thickness, pole_arc, gap, carter, leakage_flux |
+| `demag_margin` | - | 10 % (default) | bm, br |
+| `dq_torque` | N*m | 8 % | poles (or pole_pairs), psi_d, psi_q, i_d, i_q |
+| `dq_torque_from_inductances` | N*m | 15 % | poles (or pole_pairs), psi_pm, ld, lq, i_d, i_q |
+| `emf_from_flux_linkage` | V | 10 % (default) | psi_peak, rpm, poles (or pole_pairs) |
+| `cogging_period_deg` | deg (mechanical) | 10 % (default) | slots, poles (or pole_pairs) |
+| `parallel_plate_capacitance` | F | 10 % (default) | area, gap, eps_r |
+| `coax_capacitance_per_length` | F/m | 2 % | inner_radius, outer_radius, eps_r |
+| `bar_resistance` | Ohm | 2 % | length, area, sigma |
+| `skin_depth` | m | 10 % (default) | freq, sigma, mu_r |
+| `round_wire_internal_impedance` | Ohm/m (complex) | 5 % | radius, sigma, freq, mu_r |
+
+`femm_estimate(name)` returns the formula and its assumptions; `fem_value=` grades a FEM number.
+<!-- END GENERATED: estimates -->

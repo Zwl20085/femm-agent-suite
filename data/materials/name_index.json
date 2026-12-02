@@ -907,6 +907,18 @@
   "304 Stainless Steel": "304 Stainless Steel",
   "316 Stainless Steel": "316 Stainless Steel"
  },
+ "fem42_legacy_notes": {
+  "M-19 Steel": "61 B-H points, Sigma 1.923 MS/m, d_lam 0.3556 mm; `M-19` is the Metals Handbook DC curve (33 points, Sigma 2.03)",
+  "M-22 Steel": "`M-22` (handbook curve) also exists",
+  "M-27 Steel": "`M-27` (handbook curve) also exists",
+  "M-43 Steel": "`M-43 and M-36` also exists",
+  "Pure Iron": "`Pure iron, annealed` is the Metals Handbook curve",
+  "Iron": "`Pure iron, annealed` is the Metals Handbook curve",
+  "1010 Steel": "every 10xx / 1117 grade also has a `(1400°F)` annealed curve",
+  "Alnico 5": "LNG37 and LNG44 variants exist",
+  "Ceramic 8": "`Ceramic 8B` also exists",
+  "18 AWG": "the other AWG and SWG wire gauges are unchanged too"
+ },
  "fem42_favourites": {
   "M-19 Steel": {
    "fem42_name_status": "absent from matlib.dat; still used as an embedded block in examples (CoggingTorque.fem, lrk.fem, ThrustBearing.fem, my_SPM_motor_AGB.fem)",

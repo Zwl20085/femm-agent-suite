@@ -21,6 +21,10 @@ FEMM 5 (v5.0 06Oct2026, Windows, headless) with suite 0.3.0:
 | `templates/run_efficiency_map.py [--quick] [--no-iron]` | dq flux-linkage map of the ipm (V) template, torque-speed envelope (MTPA, field weakening, MTPV) and an efficiency ESTIMATE with copper and iron loss; verdict never PASS, `doubts` listed | this script's own output was not recorded; the efficiency-map experiment at the ipm defaults (12 A / 170 V) gave base speed 3566 rpm, peak torque 4.434 N m, peak efficiency 96.3 % (estimate), see `docs/femm5-facts.md` | about 6 min (`--quick` less) |
 | `templates/run_solenoid.py` | force along the stroke, stress tensor vs virtual work, vs the estimate | 2.461 N at 2 mm (1.066 x estimate) to 28.993 N at 0.4 mm (PASS) | 5 s |
 
+The two remaining templates, `coilgun` (axisymmetric) and `round_wire` (AC skin effect), have no
+script of their own: `femm_build_benchmark` / `femm_template_build` or FEMM Studio build them, and
+their measured numbers are on their pages in [`docs/templates/`](../docs/templates/README.md).
+
 The same steps are one call each for an agent (`femm_template_build`, then
 `femm_experiment_cogging`, `femm_experiment_torque_vs_slip`, ...) and one click each in FEMM Studio.
 Every template's parameters are listed in [`docs/templates/`](../docs/templates/README.md).
