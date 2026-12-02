@@ -55,7 +55,7 @@ template's builder returns, never on its name (`studio/offers.py`):
 
 | Metadata key(s) | Offered (pre-selected in bold) | Templates today |
 |---|---|---|
-| `rotate_groups` + `poles` | **cogging** (needs `slots`), back-EMF (circuits), torque vs angle under a dq drive and Ld/Lq (three circuits), rotation animation | spm, ipm, spm_outer |
+| `rotate_groups` + `poles` | **cogging** (needs `slots`), back-EMF (circuits), torque vs angle under a dq drive and Ld/Lq (three circuits), flux-linkage map and torque-speed / efficiency map (three circuits and a `magnet`; iron loss offered only with an air-gap element), rotation animation | spm, ipm, spm_outer |
 | `air_gap_boundary` + `air_gap_rotor_side = 'outer'` | the rotating experiments run with `gap_side='outer'` (outer angle stepped, torque sign flipped) | spm_outer |
 | `slip_test` (+ `rotor_angles_one_pitch`) | **torque vs slip** with a live torque-slip curve; options: largest slip, number of slips (0 plus log-spaced up to it), averaging over the rotor positions of one bar pitch | induction |
 | `motion` = {groups, direction, step?, steps?} | **force vs position** (group, step x / y and steps from the key) | solenoid, ccore, coilgun |

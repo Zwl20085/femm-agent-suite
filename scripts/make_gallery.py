@@ -11,7 +11,9 @@ flux lines, and runs the experiment that characterises the device:
   over one electrical period at open circuit (a sequence of magnetostatic solves);
 * induction: torque vs slip; inductor_ei: L(I); solenoid: force vs stroke;
 * transformer: field at open circuit and at short circuit (ampere-turn balanced secondary);
-* ccore, coilgun, round_wire: the solve and its estimate.
+* ccore, coilgun, round_wire: the solve and its estimate;
+* ipm_v_efficiency: the torque-speed envelope and efficiency estimate of the V-magnet ipm with the
+  Studio's default drive limits (``ipm_v_efficiency_map.png``; about 6 min).
 
 It also writes ``how_it_works.gif`` (the SPM rotated and solved step by step, beside the commands the
 suite sent to FEMM for each frame). File names are fixed (``<case>_geometry.png``, ``<case>_field.png``,
@@ -57,8 +59,11 @@ CASES = [
     ("ccore", "ccore", {}, "C-core actuator"),
     ("coilgun", "coilgun", {}, "Coil and iron slug (axisymmetric coilgun)"),
     ("round_wire", "round_wire", {}, "Round copper wire, 50 Hz"),
+    ("ipm_v_efficiency", "ipm", {"layout": "v"}, "Interior-PM motor, V magnets: torque-speed and efficiency map"),
 ]
 ROTATING = {"spm", "ipm_v", "ipm_flat", "spm_outer"}
+EFFICIENCY = {"ipm_v_efficiency"}
+NEGLECTED_TEXT = "magnet eddy, PWM, AC copper, stray and mechanical loss neglected"       # the efficiency-map figure only (no geometry / field / cogging again)
 
 
 # ============================================================================= small helpers
@@ -793,6 +798,111 @@ def run_case(link, key: str, name: str, params: dict, title: str, out: Path, wor
     return head
 
 
+def run_efficiency_case(link, key: str, name: str, params: dict, title: str, out: Path, work: Path, args) -> dict:
+    """Torque-speed envelope and efficiency estimate with the Studio's default drive limits
+    (offers.pm_drive_defaults) and iron loss from the FEMM 5 example's M-19 coefficients: one figure,
+    efficiency contours over speed and torque beside the operating trajectory in the id-iq plane."""
+    import numpy as np
+
+    from femm_agent import experiments_dqmap, templates
+    from femm_agent.studio import offers
+
+    t0 = time.time()
+    d = work / key
+    d.mkdir(parents=True, exist_ok=True)
+    model = (d / f"{key}.fem").as_posix()
+    meta = templates.build(link, name, model, **params)
+    lim = offers.pm_drive_defaults(meta)
+    r = experiments_dqmap.efficiency_map(
+        link, i_max=lim["i_max"], v_dc=lim["v_dc"], winding=experiments_dqmap.winding_from_template(meta),
+        iron_loss=lim["iron_loss"] if lim["iron_loss"] != "none" else None, poles=meta["poles"], slots=meta["slots"],
+        method="age", gap_boundary=meta["air_gap_boundary"], gap_side=meta["air_gap_rotor_side"],
+        rotate_groups=meta["rotate_groups"], out_dir=d / "exp", restore_path=model)
+    s = r["summary"]
+    files = {f"{key}_map.png": efficiency_figure(r, lim, out / "ipm_v_efficiency_map.png")}
+    checks = {c["name"]: (sig(c["value"]) if isinstance(c["value"], float) else c["value"]) for c in r["health"]}
+    return {"template": name, "parameters_changed": params, "i_max_A": lim["i_max"], "v_dc_V": lim["v_dc"],
+            "r_phase_ohm": sig(s["r_phase_ohm"]), "base_speed_rpm": sig(s["base_speed_rpm"]),
+            "max_speed_rpm": sig(s["max_speed_rpm"]) if s["max_speed_rpm"] else None,
+            "peak_torque_Nm": sig(s["peak_torque_Nm"]), "max_power_W": sig(s["max_power_W"]),
+            "peak_efficiency": sig(s["peak_efficiency"]), "peak_efficiency_at": s["peak_efficiency_at"],
+            "loss_model": s["loss_model"], "checks": checks, "verdict": r["health_summary"]["verdict"],
+            "solves": r["timing"]["solves"], "files": {"ipm_v_efficiency_map.png": files[f"{key}_map.png"]},
+            "seconds": round(time.time() - t0, 1)}
+
+
+def efficiency_figure(r: dict, lim: dict, path: Path) -> int:
+    """The gallery figure from an efficiency_map result (its json works too): efficiency contours over
+    speed and torque (values below 70 % share the lowest colour) beside the id-iq trajectory."""
+    import numpy as np
+
+    from femm_agent import experiments_dqmap
+
+    s = r["summary"]
+    cols = r["columns"]
+    rows = r["rows"]
+    speeds = sorted({q[cols.index("speed_rpm")] for q in rows})
+    levels = sorted({q[cols.index("torque_Nm")] for q in rows})
+    eta = np.full((len(levels), len(speeds)), np.nan)
+    for q in rows:
+        if q[cols.index("efficiency")] is not None:
+            eta[levels.index(q[cols.index("torque_Nm")]), speeds.index(q[cols.index("speed_rpm")])] = \
+                100 * q[cols.index("efficiency")]
+    env = r["envelope"]
+    ec = r["envelope_columns"]
+    plt = _plt()
+    from matplotlib.colors import LinearSegmentedColormap
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.4, 4.3), dpi=100, gridspec_kw={"width_ratios": [1.35, 1]})
+    fig.patch.set_facecolor(SURFACE)
+    cmap = LinearSegmentedColormap.from_list("b", BLUES)
+    top = float(np.nanmax(eta))
+    lv = [x for x in (70, 80, 85, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98) if x < top]
+    cs = a1.contourf(speeds, levels, np.clip(eta, 70, None), levels=lv + [top + 1e-6], cmap=cmap)
+    ln = a1.contour(speeds, levels, eta, levels=lv[1:], colors=INK2, linewidths=0.5)
+    a1.clabel(ln, fontsize=7, fmt="%g")
+    es = [e[ec.index("speed_rpm")] for e in env if e[ec.index("torque_Nm")]]
+    et = [e[ec.index("torque_Nm")] for e in env if e[ec.index("torque_Nm")]]
+    a1.plot(es, et, color=INK, lw=1.6, label="max torque (envelope)")
+    a1.axvline(s["base_speed_rpm"], color=INK2, lw=0.8, ls=":", label=f"base speed {s['base_speed_rpm']:.0f} rpm")
+    cb = fig.colorbar(cs, ax=a1, shrink=0.85)
+    cb.set_label("efficiency, estimate (%); below 70 one colour", fontsize=8)
+    cb.ax.tick_params(labelsize=7)
+    a1.set_title(f"Efficiency estimate, copper + iron ({lim['i_max']:g} A peak, {lim['v_dc']:g} V dc)", fontsize=9,
+                 loc="left", color=INK)
+    a1.set_xlabel("speed (rpm)")
+    a1.set_ylabel("torque (N*m)")
+    a1.legend(frameon=True, facecolor=SURFACE, edgecolor="none", fontsize=7, loc="lower left")
+    m = experiments_dqmap.dqmap.load_map(r["files"]["map_npz"])
+    half = len(m["iq_A"]) // 2
+    I_d, I_q = np.meshgrid(m["id_A"], m["iq_A"][half:], indexing="ij")
+    tq = m["torque_fem_Nm"][:, half:]
+    c2 = a2.contour(I_d, I_q, tq, levels=8, colors="#c9ced4", linewidths=0.8)
+    a2.clabel(c2, fontsize=6, fmt="%.2g")
+    th = np.linspace(np.pi / 2, np.pi, 80)
+    a2.plot(lim["i_max"] * np.cos(th), lim["i_max"] * np.sin(th), "--", color=INK2, lw=1, label="current limit")
+    mt = r["mtpa"]
+    a2.plot([q[1] for q in mt], [q[2] for q in mt], color="#2a78d6", lw=2, label="MTPA")
+    a2.plot([e[ec.index("id_A")] for e in env if e[ec.index("torque_Nm")]],
+            [e[ec.index("iq_A")] for e in env if e[ec.index("torque_Nm")]], "-o", ms=2.5, color=FLUX, lw=1.6,
+            label="max torque vs speed")
+    a2.set_aspect("equal")
+    a2.set_xlim(m["id_A"][0], 0)
+    a2.set_ylim(0, m["iq_A"][-1])
+    a2.set_title("id-iq plane (FEM torque contours, N*m)", fontsize=9, loc="left", color=INK)
+    a2.set_xlabel("i_d (A)")
+    a2.set_ylabel("i_q (A)")
+    a2.legend(frameon=False, fontsize=7, loc="lower left")
+    for ax in (a1, a2):
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    fig.text(0.01, 0.01, "Static solves (flux-linkage map averaged over rotor positions), not a transient simulation.\n"
+                         "Efficiency is an ESTIMATE: copper (estimated DC R) + iron (FEMM 5 example coefficients); "
+                         f"{NEGLECTED_TEXT}.", fontsize=7, color=INK2)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    return save_png(fig, path, colors=96)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out_dir", nargs="?", default=str(ROOT / "docs" / "images" / "gallery"))
@@ -828,7 +938,8 @@ def main(argv=None) -> int:
             if only and key not in only:
                 continue
             print(f"[{key}] ...", file=sys.stderr, flush=True)
-            headlines[key] = run_case(link, key, name, params, title, out, work, args)
+            run = run_efficiency_case if key in EFFICIENCY else run_case
+            headlines[key] = run(link, key, name, params, title, out, work, args)
             print(f"[{key}] {headlines[key]['seconds']} s", file=sys.stderr, flush=True)
     finally:
         link.close()

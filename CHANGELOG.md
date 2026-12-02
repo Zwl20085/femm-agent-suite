@@ -7,7 +7,7 @@ and agents share; six new parametric models (two PM machines, an induction motor
 transformer, a solenoid), a winding designer, an induction-motor torque-slip experiment, live
 progress for every experiment, a rotor-rotation animation, and a local web GUI. Measured live on
 FEMM 5 build 06Oct2026; numbers in `docs/femm5-facts.md` ("Machine templates", "Induction, inductor,
-transformer and solenoid templates", "Air-gap element with the rotor outside"). 96 MCP tools.
+transformer and solenoid templates", "Air-gap element with the rotor outside"). 98 MCP tools.
 
 Templates
 
@@ -88,6 +88,48 @@ Experiments
   data (secant mutuals at one test current per winding are not the same ampere-turns;
   M12(0.1 A) = M21(0.05 A) on the M-19 transformer) and stays a hard 3 % check for linear models,
   with or without magnets.
+
+Torque-speed and efficiency map (PM machines)
+
+- `dqmap.py` and `experiments_dqmap.dq_map` / `femm_experiment_dq_map`: flux-linkage map psi_d(id,
+  iq), psi_q(id, iq) and the FEM torque on a grid, each point the mean of 3 rotor positions over 60
+  electrical degrees (one period of the dq ripple; measured: 3 positions within 0.4 % of the
+  full-period mean, one position up to 11 % off); iq < 0 mirrored and verified by 2 solves at -iq.
+  Checks: `torque_dq_vs_fem` (2 % RMS), `dq_symmetry_in_iq` (2 %), `dq_map_integrability`
+  (d psi_d/d iq = d psi_q/d id, 5 % of the self incremental inductance, fixed before measuring).
+  Map saved as `flux_map.npz` + `.json` with its conventions.
+- `performance.py` (pure, numpy): tensor cubic-spline interpolation of the map, MTPA, base speed,
+  maximum speed (or unbounded), minimum-current operating point per (speed, torque) inside the
+  current and voltage limits (MTPA, field weakening and MTPV from one rule), envelope, copper loss,
+  DC phase resistance estimate with an end-winding length, iron-loss law (kh f + ke f^2) B^2 +
+  kex (f B)^1.5 per harmonic with coefficients as inputs. Tested against closed forms of a linear
+  machine (R = 0 and R > 0, both field-weakening cases) within 0.5 %.
+- `experiments_dqmap.efficiency_map` / `femm_experiment_efficiency_map`: torque-speed envelope with
+  power, efficiency estimate over speed and torque, operating trajectory, from a measured or reused
+  map (`map_path`); V_max = V_dc / sqrt(3) (linear SVPWM, stated); iron loss optional, from element B
+  waveforms over one electrical period at 3 x 3 operating points (air-gap element only), preset
+  `m19_femm_example` = the coefficients of the core-loss example shipped with FEMM 5 (the materials
+  library has none). Never PASS (`efficiency_is_an_estimate` is informational) and always `doubts`.
+  Live on ipm / spm / spm_outer: every map check passes, 5 off-grid points within 0.003 % of a direct solve (the maps are nearly linear at the default currents), iron loss
+  1.26 / 1.47 x a tooth-and-yoke hand estimate (`docs/femm5-facts.md`, "dq maps").
+- Studio offers both for machines with poles, three circuits and a magnet (iron loss only with an
+  air-gap element); `reporting.doubts` carries an experiment's own `doubts`; `Run.finish(extra=)`;
+  example `examples/templates/run_efficiency_map.py`; gallery image `ipm_v_efficiency_map.png`. 98 tools.
+- Under saturation (ipm map to 30 A, Lq falling to 45 % of its origin value) the 7-point spline still
+  matches 5 off-grid direct solves within 0.022 %. Studio caps a dq / efficiency job at 1000 solves
+  (cross-option check of grid and iron loss); every efficiency number carries "estimate" and the
+  neglected losses (`summary.neglected_losses`, plot note, gallery caption, template page).
+- Review fixes: iron loss on a 1/N sector is full machine (element volumes x N; was 1/N); dq_map /
+  efficiency_map rows and summary are labelled full machine on a sector; partial-load rows are MTPA or
+  FW, MTPV only on the envelope; MTPA angle bound for maps whose iq range is below i_max (and a clean
+  refusal when the current circle misses the map); maps (format 2) carry their identity (model
+  signature, sector factor, circuits, i_max, theta0) inside the .npz and a mismatching `map_path` is
+  refused; iron loss needs `slots` or `loss_steps` and the doubt names the resolved harmonic orders;
+  planned solves checked against `max_solves` (default 2000); `phase_resistance` takes series turns per
+  path (R = rho N l / (a c) for c paths); doubts name the copper temperature (Studio: winding
+  temperature option), minimum-current (not minimum-loss) points and the motoring-only quadrant.
+- The MCP initialize handshake reports `serverInfo.version` = the package version (mcp 2 `version=`;
+  the mcp 1.x fallback sets it on FastMCP's low-level server).
 
 Animation
 

@@ -168,6 +168,12 @@ _SCALED = {
 }
 
 
+# experiments whose rows and summary are ALREADY full machine on a sector (flux linkage x N applied before the
+# dq quantities are formed; torque from the air-gap element, the only route on a sector): voltages, currents,
+# losses and efficiencies follow from those, so nothing may be scaled again
+_ALL_FULL = {"dq_map", "efficiency_map"}
+
+
 def sector_factor(model: Any, center: Sequence[float] = (0.0, 0.0)) -> tuple[float | None, int | None]:
     """(sector angle in deg, N) for a rotational sector whose angle divides 360; (angle, None) when it
     does not divide 360; (None, None) for no sector."""
@@ -220,8 +226,19 @@ def full_machine(experiment: str, summary: dict, n: int, torque_from_gap: bool,
     (dq torques computed from N x psi) as they are. `columns` (the row columns) are sorted into
     `columns` = {full_machine, as_drawn, same} by :func:`footing`, and `notes` state it per column,
     plus the summary keys that are already full-machine, so no table mixes footings silently."""
+    if experiment in _ALL_FULL:
+        cols = {"full_machine": [], "as_drawn": [], "same": []}
+        for c in columns:
+            cols["same" if footing(c, torque_from_gap) == "same" else "full_machine"].append(c)
+        out = {"factor": int(n), "rule": SCALE_RULE, "summary": dict(summary),
+               "notes": [f"{experiment}: every row column and summary value is already full machine (flux linkage x "
+                         f"{n} before the dq transform, torque from the air-gap element, iron-loss volumes x {n}); "
+                         "nothing is to be scaled again"]}
+        if columns:
+            out["columns"] = cols
+        return out
     keys = _SCALED.get(experiment, {"flux": (), "torque": ()})
-    vals = {k: _scale(summary[k], n) for k in keys["flux"] if k in summary}
+    vals ={k: _scale(summary[k], n) for k in keys["flux"] if k in summary}
     vals.update({k: summary[k] for k in keys.get("full", ()) if k in summary})   # computed full-machine already
     cols: dict[str, list[str]] = {"full_machine": [], "as_drawn": [], "same": []}
     for c in columns:

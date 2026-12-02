@@ -363,7 +363,10 @@ class Run:
         return True
 
     def finish(self, parameters: dict, columns: list[str], rows: list[list], summary: dict,
-               plots: Iterable[tuple[str, Callable[[Path], Any]]] = (), leave_solved: bool = True) -> dict:
+               plots: Iterable[tuple[str, Callable[[Path], Any]]] = (), leave_solved: bool = True,
+               extra: dict | None = None) -> dict:
+        """Restore the document, re-solve it (``leave_solved``), write csv / plots / json and return the
+        result. ``extra`` adds top-level keys (e.g. ``doubts``) to the result and its json."""
         if self.restore_path:
             try:
                 self.ops.save_as(self.restore_path)
@@ -403,6 +406,8 @@ class Run:
         if self.sector_n:
             out["full_machine"] = _jsonable(preflight.full_machine(self.name, out["summary"], self.sector_n,
                                                                    self.torque_from_gap, columns))
+        if extra:
+            out.update(_jsonable(extra))
         json_path = self.dir / f"{self.name}.json"
         out["files"]["json"] = str(json_path)
         json_path.write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")

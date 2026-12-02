@@ -18,6 +18,10 @@ Planar inner-rotor interior-PM machine with one magnet bar per pole (layout 'fla
 
 <sub>Cogging torque, V magnets.</sub>
 
+<img src="../images/gallery/ipm_v_efficiency_map.png" width="420" alt="Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected; see the result's doubts) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc">
+
+<sub>Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example coefficients; magnet eddy, PWM, AC copper, stray and mechanical loss neglected; see the result's doubts) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc.</sub>
+
 ## Parameters
 
 Lengths are in the problem units above. Every parameter has a default; pass only the ones you change. `templates.validate` checks types, ranges and the template's geometry rules before FEMM is touched.
@@ -104,6 +108,8 @@ metadata: groups (rotor 1, stator iron 2, coils 3), circuits A/B/C, rotate_group
 | `femm_experiment_back_emf` | `experiments.back_emf` | open-circuit flux linkage, EMF and THD per phase |
 | `femm_experiment_torque_vs_angle` | `experiments.torque_vs_angle` | torque under a dq drive, checked against 3/2 p (psi_d i_q - psi_q i_d) |
 | `femm_experiment_inductance` | `experiments.inductance` | psi_pm, Ld, Lq from d- and q-axis currents |
+| `femm_experiment_dq_map` | `experiments_dqmap.dq_map` | psi_d, psi_q and torque over an id-iq grid, position-averaged, with integrability and symmetry checks |
+| `femm_experiment_efficiency_map` | `experiments_dqmap.efficiency_map` | torque-speed envelope (MTPA, field weakening, MTPV) and an efficiency estimate with its doubts |
 | `femm_animate_rotation` | `animation.animate_rotation` | |B| and flux lines over a rotor sweep as a GIF |
 | `femm_experiment_bh_check` | `experiments.bh_check` | magnet operating points (demagnetisation margin) |
 
@@ -122,6 +128,8 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | Ld / Lq at i_d = +5, i_q = 5 A (V; flat) | 2.131 / 5.352 mH; 2.654 / 5.392 mH | saliency Lq/Ld 2.51; 2.03 | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | cogging period, peak to peak (V; flat) | 15 deg, 0.695 N m; 15 deg, 0.266 N m |  | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | psi_pm FEM / estimate (V; flat) | 0.951; 0.979 | tolerance 25 % | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
+| dq map (V, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.081 %; 0.19 %; 0.0074 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
+| efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (ESTIMATE: copper + iron; magnet eddy, PWM, AC copper, stray and mechanical loss neglected) | 3566 / 5152 rpm, 4.434 N m, 96.3 % (estimate) | iron-loss estimate 1.26 x a tooth-and-yoke hand estimate (factor 2) | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
 Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 

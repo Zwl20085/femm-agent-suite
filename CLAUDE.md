@@ -49,6 +49,10 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |     |-- experiments_sweeps.py  inductance / L(I), AC sweep, parametric
                         |     |-- experiments_induction.py  torque vs slip (rotor-frame cage model; imports
                         |     |                          experiments_core and templates_induction only)
+                        |     |-- experiments_dqmap.py   dq_map, efficiency_map (PM machines); uses dqmap.py
+                        |     |                          (FEMM-driving flux map, iron-loss waveforms, map file +
+                        |     |                          identity) and performance.py (pure: spline, MTPA / FW /
+                        |     |                          MTPV, envelope, losses). Efficiency is always an estimate
                         |     |-- experiments_core.py    Ops, Run, ExperimentInputError, value/current helpers,
                         |     |                          progress(callback): contextvar hook, one event per step;
                         |     |                          imported by both modules above, imports neither

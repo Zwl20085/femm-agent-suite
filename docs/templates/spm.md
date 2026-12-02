@@ -96,6 +96,8 @@ metadata: groups (rotor 1, rotor-side air 10 with rotate, stator 2, coils 3), ci
 | `femm_experiment_back_emf` | `experiments.back_emf` | open-circuit flux linkage, EMF and THD per phase |
 | `femm_experiment_torque_vs_angle` | `experiments.torque_vs_angle` | torque under a dq drive, checked against 3/2 p (psi_d i_q - psi_q i_d) |
 | `femm_experiment_inductance` | `experiments.inductance` | psi_pm, Ld, Lq from d- and q-axis currents |
+| `femm_experiment_dq_map` | `experiments_dqmap.dq_map` | psi_d, psi_q and torque over an id-iq grid, position-averaged, with integrability and symmetry checks |
+| `femm_experiment_efficiency_map` | `experiments_dqmap.efficiency_map` | torque-speed envelope (MTPA, field weakening, MTPV) and an efficiency estimate with its doubts |
 | `femm_animate_rotation` | `animation.animate_rotation` | |B| and flux lines over a rotor sweep as a GIF |
 | `femm_experiment_bh_check` | `experiments.bh_check` | magnet operating points (demagnetisation margin) |
 
@@ -113,6 +115,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | PM flux linkage fundamental | 47.6 mWb | flat-gap estimate 51.0 mWb | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq; mutuals reciprocal to 0.4 % | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | 1/2 and 1/4 sectors vs full machine (flux linkage, EMF, torque) | within 0.05 % (inductance 0.12 %) | scale rule x N / x 1 | docs/femm5-facts.md, "Sector models" |
+| dq map (rotor_method age, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.43 %; 0.051 %; 0.015 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
 Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 

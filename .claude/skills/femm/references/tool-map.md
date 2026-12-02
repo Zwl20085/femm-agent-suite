@@ -124,7 +124,7 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_examples_list` | Example models and scripts shipped with FEMM 5, with headers. |
 | `femm_facts` | The project's verified FEMM 5 behaviour, optionally filtered by a word. Read before trusting FEMM 4.2 habits. |
 
-## Experiments (13) - magnetics, need a document
+## Experiments (15) - magnetics, need a document
 
 | Tool | When / why |
 |---|---|
@@ -137,6 +137,8 @@ model must be open (`femm_new_document` / `femm_open`); "needs solution" means `
 | `femm_experiment_parametric` | Generic sweep: per case apply pre-processor commands or a template, solve, collect point/block/circuit/gap/line/expression outputs. |
 | `femm_experiment_bh_check` | Magnet operating points (B_m, H_m, Pc, B_m/Br) with a demagnetisation flag. |
 | `femm_experiment_torque_vs_slip` | Induction motor (rotor-frame cage model, e.g. template `induction`): torque, bar loss, stator flux linkage, V/A and power factor vs slip at constant current; air-gap power balance, phase balance, single-maximum checks; optional rotor-position averaging. |
+| `femm_experiment_dq_map` | PM machine flux-linkage map psi_d(id, iq), psi_q(id, iq) and torque on a grid (each point the mean of 3 rotor positions over 60 deg elec); dq vs FEM torque, iq symmetry and integrability checks; .npz map for reuse. |
+| `femm_experiment_efficiency_map` | PM machine torque-speed envelope (MTPA, field weakening, MTPV) and efficiency ESTIMATE over speed and torque from a dq map and the limits i_max, v_dc, R; copper loss, optional iron loss from given coefficients; never PASS, always `doubts`. |
 | `femm_build_benchmark` | Build a validated model from scratch: ccore, coilgun, spm (rotate or age), round_wire; returns groups, circuits and analytic estimates. Needs no document. |
 | `femm_template_list` | Offline: the parametric templates (the four benchmarks plus ipm flat/V, spm_outer, induction, inductor_ei, transformer, solenoid) with family, title, one line each. |
 | `femm_template_describe` | Offline: one template's parameter schema - type, unit, default, bounds or choices, description, display group, aliases. |

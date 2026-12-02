@@ -171,7 +171,8 @@ def test_preview_geometry_and_offers(studio):
     assert g["closed_outlines"] >= 1 and g["counts"]["labels"] == 20 and len(g["labels"]) == 20
     assert {lab["class"] for lab in g["labels"]} >= {"steel", "magnet", "copper", "air"}
     assert all("magdir" in lab for lab in g["labels"] if lab["class"] == "magnet")
-    assert {o["id"] for o in pv["offers"]} == {"cogging", "back_emf", "torque_vs_angle", "inductance_dq", "animation"}
+    assert {o["id"] for o in pv["offers"]} == {"cogging", "back_emf", "torque_vs_angle", "inductance_dq", "dq_map",
+                                               "efficiency_map", "animation"}
     assert pv["meta"]["air_gap_boundary"] == "AGE" and "path" not in pv["meta"]
     s, v2, _ = req(studio, "POST", "/api/preview", {"template": "spm", "params": SPM_AGE})
     assert v2["result"]["cached"] is True and v2["result"]["hash"] == pv["hash"]
@@ -183,6 +184,9 @@ def test_offers_follow_metadata_not_names():
     ids = [o["id"] for o in offers.offers(machine)]
     assert ids == ["cogging", "back_emf", "torque_vs_angle", "inductance_dq", "animation"]
     assert [o["id"] for o in offers.offers({**machine, "slots": None, "circuits": []})] == ["animation"]
+    # a PM machine (magnet key) with three circuits also gets the dq map and the efficiency map
+    pm = [o["id"] for o in offers.offers({**machine, "magnet": "N42"})]
+    assert pm == ["cogging", "back_emf", "torque_vs_angle", "inductance_dq", "dq_map", "efficiency_map", "animation"]
     act = offers.offers({"groups": {"plunger": 1, "coil": 3}, "motion": {"groups": [1], "direction": [0, 1]},
                          "circuits": ["coil"], "units": "millimeters"}, {1: 4.0})
     assert [o["id"] for o in act] == ["force_vs_position", "inductance"]
