@@ -6,7 +6,9 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import catalog, guide
 from ..catalog import data_dir
@@ -113,7 +115,7 @@ def find_section(text: str, query: str, max_chars: int = 6000) -> dict[str, Any]
 
 def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
-    def femm_api_search(query: str, physics: str | None = None, phase: str | None = None, limit: int = 15) -> dict:
+    def femm_api_search(query: Annotated[str, Field(description="Words or a command name to look for.")], physics: str | None = None, phase: str | None = None, limit: Annotated[int, Field(description="Maximum number of matches.")] = 15) -> dict:
         """Search the catalog of every FEMM 5 scripting command (name, signature, description).
         physics: magnetics|electrostatics|heatflow|currentflow (common commands always included);
         phase: pre (mi_/ei_/hi_/ci_) or post (mo_/eo_/ho_/co_). Examples: 'block integral',
@@ -140,7 +142,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(run)
 
     @mcp.tool()
-    def femm_manual_section(query: str, max_chars: int = 6000, refresh: bool = False) -> dict:
+    def femm_manual_section(query: str, max_chars: Annotated[int, Field(description="Maximum characters returned.")] = 6000, refresh: Annotated[bool, Field(description="Re-extract the manual text instead of using the cache.")] = False) -> dict:
         """Read the installed FEMM 5 manual (manual.pdf, extracted to text once and cached).
         query: a section number ('3.7.1'), a heading ('Data Extraction Commands', 'Boundary
         Conditions', 'Air Gap'), or a keyword ('mo_gapintegral', 'Kelvin'): headings return the
@@ -189,10 +191,17 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(run)
 
     @mcp.tool()
-    def femm_facts(query: str | None = None) -> dict:
+    def femm_facts(query: Annotated[str | None, Field(description=(
+                       "Word or phrase; returns only the ## / ### sections that mention it (case-insensitive).")
+                   )] = None,
+                   full: Annotated[bool, Field(description=(
+                       "With no query: True returns the whole file (about 70 kB); False (default) a section "
+                       "index."))] = False) -> dict:
         """Verified FEMM 5 behaviour collected by this project (docs/femm5-facts.md): command
-        quirks, units, what works headless, renamed materials. `query` returns only the sections
-        that mention it. Read this before trusting FEMM 4.2 habits."""
+        quirks, units, what works headless, renamed materials, measured accuracy. With no `query` it
+        returns a section index {sections: [{heading, slug, lines}], hint}; then call
+        femm_facts(query=<word or heading>) for the matching sections (or read femm://facts/<slug>).
+        Read this before trusting FEMM 4.2 habits."""
         def run():
             p = guide.facts_path()
             if p is None:
@@ -200,7 +209,13 @@ def register(mcp, ctx: ToolContext) -> None:
                                      "Reinstall: pip install --force-reinstall femm-studio, or use femm_manual_section / femm_api_get.")
             text = p.read_text(encoding="utf-8")
             if not query:
-                return {"file": p.name, "text": text}
+                if full:
+                    return {"file": p.name, "mode": "full", "text": text}
+                return {"file": p.name, "mode": "index", "chars": len(text),
+                        "sections": [{"heading": s["heading"], "slug": s["slug"], "lines": s["lines"]}
+                                     for s in guide.facts_sections(text)],
+                        "hint": "femm_facts(query='<word or heading>') returns the matching sections; "
+                                "femm_facts(full=True) the whole file."}
             parts = re.split(r"(?m)^(?=#{2,3} )", text)
             hits = [part for part in parts if query.lower() in part.lower()]
             return {"file": p.name, "sections": hits, "matched": len(hits)}
@@ -244,6 +259,149 @@ def register(mcp, ctx: ToolContext) -> None:
                 return {"topic": t, "reference": reference, "text": text}
             return {"topic": t, "text": guide.read_skill(t), "references": refs}
         return envelope(run)
+
+
+    register_resources(mcp, ctx)
+
+
+# ============================================================================ resources and prompts
+# Read-only views of the knowledge base for clients that browse MCP resources (no tool call needed),
+# and three workflow prompts. Only `name`, `description` and `mime_type` are passed to the decorators:
+# that keyword set exists on mcp 2.x MCPServer and on mcp 1.x FastMCP alike.
+
+PROMPT_BUILD = """You are driving FEMM 5 through the femm MCP tools to build and verify: {device}
+
+Rules: read the femm skills first (in a client without them: femm_guide(), then femm_guide(topic=...)).
+ok:false is a stop sign: read error.hint and act on it before anything else. Lengths are in the problem
+units, angles in degrees, currents peak at AC. Work on copies of user files.
+Steps:
+1. femm_status (femm_doctor if anything looks wrong).
+2. If a template fits (femm_template_list, femm_template_describe), femm_template_build(name, params);
+   otherwise femm_new_document, femm_problem_define, draw, femm_material_search -> femm_material_load,
+   femm_add_block_label for every region, boundaries, circuits.
+3. Hand estimate first: femm_estimate(...) for the headline quantity (keep its tolerance).
+4. femm_solve; the reply says checked:false and gives `next`: run femm_health_check (magnetics) or
+   femm_check_rule (other physics) before quoting any number.
+5. Read results (femm_point_values, femm_block_integral, femm_circuit_results, femm_experiment_*), then
+   femm_estimate(name, args, fem_value=<FEM number>) for a PASS / CHECK / FAIL verdict.
+6. femm_report. Report every FAIL and CHECK with its numbers and every doubt; never drop one.
+"""
+
+PROMPT_AUDIT = """Audit the FEMM model or solution file {path} without changing it.
+
+1. femm_file_summary(path={path!r}) offline: problem type, units, depth, materials (nonlinear,
+   magnets), boundaries, circuits and net turns, groups, bounding box. Check units and depth first
+   (a factor 10 or 1000 is a units error; femm-troubleshooting has the ratio table).
+2. femm_open the file, then femm_save(path=<a copy>.fem) and work only on the copy.
+3. femm_solve on the copy, then femm_health_check (magnetics) or femm_check_rule (other physics);
+   quote every FAIL / CHECK with its numbers.
+4. Compare one headline quantity with femm_estimate(..., fem_value=...).
+5. Summarise: what the model is, what it computes, which checks pass, which fail and why, and the
+   doubts (from femm_report if you write one). Do not invent numbers that were not measured.
+"""
+
+PROMPT_PORT = """Port the FEMM 4.2 script {script_path} to FEMM 5 driven through the femm MCP tools.
+
+1. Read the script. Lua 4: femm_run_lua(path) runs it unchanged once; to keep it, port it to
+   MicroPython (femm_guide(topic='femm-scripting', reference='migration')). pyFEMM: it runs inside
+   FEMM except for pyFEMM-only helpers (mo_getb, mo_geth, mi_setcurrent, ...); femm_api_get(name)
+   marks them pyfemm_only. Replace point-value helpers with mo_getpointvalues (14 values).
+2. Material names changed in FEMM 5 (M-19 Steel -> M-19 14 mil, Pure Iron -> ARMCO Pure Iron,
+   NdFeB 32 MGOe has no entry): run every mi_getmaterial name through femm_material_search and use
+   the name it returns; ask before substituting a magnet grade.
+3. Command names have exactly one underscore after the prefix; check each with femm_api_search /
+   femm_api_get. The model must be saved before mi_analyze.
+4. Run the port step by step with femm_call / femm_run_script, then femm_solve and
+   femm_health_check, and compare the numbers with the original script's output if the user has it.
+5. Deliver the ported script (femm_export_pyfemm_script writes a standalone pyFEMM version of what
+   was run) and list every change you made and why.
+"""
+
+
+def _skill_index() -> list[dict[str, Any]]:
+    return [dict(s, references=guide.list_references(s["name"])) for s in guide.list_skills()]
+
+
+def _read_facts() -> str:
+    p = guide.facts_path()
+    if p is None:
+        raise ValueError("femm5-facts.md not found; reinstall: pip install --force-reinstall femm-studio")
+    return p.read_text(encoding="utf-8")
+
+
+def register_resources(mcp: Any, ctx: ToolContext) -> None:
+    """femm://skills..., femm://facts/..., femm://templates... and the workflow prompts."""
+    from .. import templates
+
+    names: list[str] = []
+    ctx.extras["resources"] = names
+    ctx.extras["prompts"] = []
+
+    def resource(uri: str, description: str, mime: str):
+        names.append(uri)
+        return mcp.resource(uri, name=uri.replace("femm://", "femm-").replace("/", "-").replace("{", "").replace("}", ""),
+                            description=description, mime_type=mime)
+
+    @resource("femm://skills", "Index of the femm skills: name, description, reference files.", "application/json")
+    def skills_index() -> str:
+        return json.dumps(_skill_index(), indent=1)
+
+    @resource("femm://skills/{topic}", "One skill's SKILL.md (topic = skill name, e.g. femm-magnetics).",
+              "text/markdown")
+    def skill_text(topic: str) -> str:
+        return guide.read_skill(topic)
+
+    @resource("femm://skills/{topic}/{reference}",
+              "One reference file of a skill (e.g. femm-health-check/rules.md; '.md' optional).", "text/markdown")
+    def skill_reference(topic: str, reference: str) -> str:
+        return guide.read_skill(topic, reference)
+
+    @resource("femm://facts/index", "Section index of docs/femm5-facts.md (heading, slug, lines).",
+              "application/json")
+    def facts_index() -> str:
+        return json.dumps([{k: s[k] for k in ("heading", "slug", "lines")}
+                           for s in guide.facts_sections(_read_facts())], indent=1)
+
+    @resource("femm://facts/{section}",
+              "Sections of docs/femm5-facts.md by slug from femm://facts/index (or a part of one, e.g. "
+              "'sector-models').", "text/markdown")
+    def facts_section(section: str) -> str:
+        hits = guide.facts_find(_read_facts(), section)
+        if not hits:
+            raise ValueError(f"no facts section matches {section!r}; read femm://facts/index for the slugs")
+        return "\n".join(str(h["text"]) for h in hits)
+
+    @resource("femm://templates", "The parametric model templates: name, family, title, summary.",
+              "application/json")
+    def templates_index() -> str:
+        return json.dumps(templates.list_templates(), indent=1)
+
+    @resource("femm://templates/{name}", "One template's parameter schema (as femm_template_describe).",
+              "application/json")
+    def template_schema(name: str) -> str:
+        return json.dumps(templates.describe(name), indent=1)
+
+    def prompt(fn):
+        ctx.extras["prompts"].append(fn.__name__)
+        return mcp.prompt(name=fn.__name__, description=(fn.__doc__ or "").strip())(fn)
+
+    @prompt
+    def build_and_verify_device(device_description: str) -> str:
+        """Build a FEMM model of a device and verify it: template or drawing, hand estimate, solve,
+        health check, graded comparison, report with every doubt."""
+        return PROMPT_BUILD.format(device=device_description)
+
+    @prompt
+    def audit_fem_model(path: str) -> str:
+        """Audit an existing .fem / .fee / .feh / .fec model or .ans solution: offline summary, solve a
+        copy, health check, estimate, findings."""
+        return PROMPT_AUDIT.format(path=path)
+
+    @prompt
+    def port_femm42_script(script_path: str) -> str:
+        """Port a FEMM 4.2 Lua or pyFEMM script to FEMM 5: renamed materials, pyFEMM-only helpers,
+        command checks, verification."""
+        return PROMPT_PORT.format(script_path=script_path)
 
 
 def _has_ref(name: str, reference: str) -> bool:
