@@ -22,6 +22,11 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m pytest -m live    # with FEMM 5 installed
 ```
 
+Users install the released package with `pip install femm-studio` (the PyPI distribution name; the
+import package is `femm_agent`). Releasing is described in [`docs/releasing.md`](docs/releasing.md).
+A venv made before 0.3.0 has the package under its old distribution name: run
+`pip uninstall femm-agent-suite` before `pip install -e ".[dev]"`.
+
 1. Open an issue describing the tool or fix.
 2. Implement with tests (`tests/`), update `docs/femm5-facts.md` and the relevant skill under
    `.claude/skills/`.

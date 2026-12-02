@@ -24,7 +24,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `slots` | 1 | 12 | >= 3 | number of stator slots Q |
+| `slots` | 1 | 12 | >= 3, <= 1000 | number of stator slots Q |
 | `stator_or` | mm | 50 | > 0 | stator outer radius |
 | `slot_open` | mm | 2 | > 0 | slot opening width at the bore |
 | `tip_h` | mm | 1 | > 0 | radial height of the tooth tips (slot opening depth) |
@@ -35,7 +35,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `poles` | 1 | 4 | >= 2 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
+| `poles` | 1 | 4 | >= 2, <= 1000 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
 | `rotor_r` | mm | 20 | > 0 | rotor iron radius (under the magnets) |
 | `gap` | mm | 1.5 | > 0 | mechanical air gap (magnet surface to bore) |
 | `rotor_method` | - | null | `rotate` / `age`, or null | rotor motion: 'rotate' (rotate groups [1, 10] and re-mesh) or 'age' (periodic air-gap element 'AGE'); null = 'rotate' for the full machine, 'age' for a sector |
@@ -51,13 +51,13 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
 | `depth` | mm | 50 | > 0 | stack length (out of plane) |
-| `sector` | 1 | null | >= 1, or null | draw 1/N of the machine with (anti)periodic cut lines (null or 1 = full machine; N must divide slots, poles and the winding) |
+| `sector` | 1 | null | >= 1, <= 1000, or null | draw 1/N of the machine with (anti)periodic cut lines (null or 1 = full machine; N must divide slots, poles and the winding) |
 
 **Winding**
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `turns_per_slot` | 1 | 20 | >= 1 | turns of the coil side in each slot (series circuits A, B, C) |
+| `turns_per_slot` | 1 | 20 | >= 1, <= 1000000 | turns of the coil side in each slot (series circuits A, B, C) |
 
 **Materials**
 

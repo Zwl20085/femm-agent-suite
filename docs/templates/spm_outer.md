@@ -24,7 +24,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `slots` | 1 | 12 | >= 3 | number of stator slots Q |
+| `slots` | 1 | 12 | >= 3, <= 1000 | number of stator slots Q |
 | `stator_ir` | mm | 15 | >= 0 | stator yoke inner radius (air hub inside; 0 = solid) |
 | `stator_or` | mm | 40 | > 0 | stator outer radius (the bore, at the air gap) |
 | `slot_open` | mm | 2 | > 0 | slot opening width at the bore |
@@ -36,7 +36,7 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
-| `poles` | 1 | 10 | >= 2 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
+| `poles` | 1 | 10 | >= 2, <= 1000 | number of magnet poles 2p (even); pole_pairs = p is accepted instead |
 | `gap` | mm | 1 | > 0 | mechanical air gap (stator to magnet surface) |
 | `rotor_or` | mm | 52 | > 0 | rotor outer radius (A = 0 on this surface) |
 | `rotor_method` | - | `age` | `age` / `rotate` | rotor motion: 'age' (periodic air-gap element 'AGE', rotor on its outer side, mesh unchanged between steps) or 'rotate' (rotate groups [1, 10] and re-mesh) |
@@ -46,8 +46,8 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 | Parameter | Unit | Default | Range | Description |
 |---|---|---|---|---|
 | `layers` | 1 | 2 | >= 1, <= 2 | winding layers: 1 (single) or 2 (double, coil sides side by side) |
-| `coil_span` | 1 | null | >= 1, or null | coil span in slot pitches (double layer only); null = floor(Q / 2p), at least 1 |
-| `turns_per_slot` | 1 | 40 | >= 1 | turns per slot (all coil sides; a double layer gets half per layer) |
+| `coil_span` | 1 | null | >= 1, <= 1000, or null | coil span in slot pitches (double layer only); null = floor(Q / 2p), at least 1 |
+| `turns_per_slot` | 1 | 40 | >= 1, <= 1000000 | turns per slot (all coil sides; a double layer gets half per layer) |
 
 **Magnets**
 

@@ -59,7 +59,7 @@ def check_mcp() -> Check:
         ver = importlib.metadata.version("mcp")
     except importlib.metadata.PackageNotFoundError:
         return Check("mcp package", FAIL, "not installed in " + sys.executable,
-                     "pip install -e . in the repo venv (or rerun scripts/install.ps1 / install.sh)")
+                     "pip install femm-studio (in a clone: pip install -e ., or rerun scripts/install.ps1 / install.sh)")
     if importlib.util.find_spec("mcp.server") is None:
         return Check("mcp package", FAIL, f"mcp {ver} installed but mcp.server is not importable",
                      'reinstall: pip install --force-reinstall "mcp>=1.10"')
@@ -126,7 +126,7 @@ def check_required(module: str, purpose: str) -> Check:
     """A core dependency (pyproject `dependencies`): missing is FAIL, not WARN."""
     if importlib.util.find_spec(module) is None:
         return Check(module, FAIL, f"not installed (core dependency: {purpose})",
-                     "pip install -e . in the repo venv (or rerun scripts/install.ps1 / install.sh)")
+                     "pip install femm-studio (in a clone: pip install -e ., or rerun scripts/install.ps1 / install.sh)")
     return check_optional(module, purpose)
 
 
@@ -167,10 +167,10 @@ def check_catalogs() -> Check:
     idx = data_dir() / "materials" / "name_index.json"
     if n == 0:
         return Check("catalogs", FAIL, catalog.CATALOG.warning or "command catalog empty",
-                     "reinstall femm-agent-suite (data/commands.json is missing)")
+                     "reinstall: pip install --force-reinstall femm-studio (data/commands.json is missing)")
     if not idx.is_file():
         return Check("catalogs", WARN, f"{n} commands; material name index missing at {idx}",
-                     "reinstall femm-agent-suite; material renames will not be suggested")
+                     "reinstall: pip install --force-reinstall femm-studio; material renames will not be suggested")
     return Check("catalogs", PASS, f"{n} commands; material index {idx.name}")
 
 
@@ -219,7 +219,7 @@ def report(checks: list[Check]) -> dict:
 
 def format_table(checks: list[Check]) -> str:
     w = max(len(c.name) for c in checks)
-    lines = [f"femm-agent-suite {__version__} doctor: {summarize(checks)}"]
+    lines = [f"femm-studio {__version__} doctor: {summarize(checks)}"]
     for c in checks:
         lines.append(f"  {c.status:<4}  {c.name:<{w}}  {c.detail}")
         if c.status != PASS and c.fix:

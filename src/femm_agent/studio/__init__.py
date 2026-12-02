@@ -26,14 +26,26 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--work-dir", default=None,
                     help="folder for job outputs (default $FEMM_AGENT_WORK/studio or ~/femm-agent-work/studio)")
     ap.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    ap.add_argument("--mcp", action="store_true",
+                    help="run the MCP stdio server instead (the same as femm-mcp; for `uvx femm-studio --mcp`)")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "--mcp" in argv:
+        # MCP stdio server only: no web server, no browser, nothing on stdout before the handshake.
+        if argv != ["--mcp"]:
+            _parser().error("--mcp runs the MCP server and takes no other options")
+        from ..server import main as server_main
+
+        server_main()
+        return 0
+
     from .app import Studio
     from .server import make_server
 
-    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    args = _parser().parse_args(argv)
     work = Path(args.work_dir) if args.work_dir else Path(
         os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work")) / "studio"
     studio = Studio(work)
@@ -54,9 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         print("  FEMM 5 not found: the page loads and validates, preview/run show the diagnosis "
               "(python -m femm_agent --doctor).")
     print("  Ctrl+C to stop.", flush=True)
+    launcher = None
     if not args.no_browser:
         try:
-            webbrowser.open(server.url)
+            launcher = open_browser(server.url)
         except Exception:
             pass
     try:
@@ -66,7 +79,61 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         server.server_close()
         studio.shutdown()
+        if launcher is not None:
+            launcher.remove()
     return 0
+
+
+class Launcher:
+    """A private HTML file that sends the browser to the tokenised address, so the token never appears
+    on a command line (``webbrowser.open(url)`` runs ``xdg-open <url>`` / ``open <url>``, whose
+    arguments other local users can read on Linux and macOS). The file is created by
+    ``tempfile.mkstemp`` (mode 0600 on POSIX: readable by the user only; on Windows it inherits the
+    user's temp-folder permissions) and removed ``keep_s`` seconds later, or at shutdown."""
+
+    def __init__(self, url: str, keep_s: float = 60.0):
+        import tempfile
+        import threading
+
+        fd, name = tempfile.mkstemp(prefix="femm-studio-", suffix=".html")
+        self.path = Path(name)
+        page = ('<!doctype html><meta charset="utf-8"><title>FEMM Studio</title>'
+                f'<meta http-equiv="refresh" content="0;url={_html_attr(url)}">'
+                f'<script>location.replace({_js_str(url)})</script>'
+                '<p>Opening FEMM Studio&hellip;</p>')
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(page)
+        self._timer = threading.Timer(keep_s, self.remove)
+        self._timer.daemon = True
+        self._timer.start()
+
+    @property
+    def uri(self) -> str:
+        return self.path.resolve().as_uri()
+
+    def remove(self) -> None:
+        self._timer.cancel()
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+
+
+def _html_attr(s: str) -> str:
+    return s.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _js_str(s: str) -> str:
+    import json
+
+    return json.dumps(s).replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def open_browser(url: str, keep_s: float = 60.0, opener=None) -> Launcher:
+    """Open ``url`` (which carries the token) through a private launcher file; returns the launcher."""
+    launcher = Launcher(url, keep_s)
+    (opener or webbrowser.open)(launcher.uri)
+    return launcher
 
 
 def _version() -> str:

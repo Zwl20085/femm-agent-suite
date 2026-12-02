@@ -37,8 +37,8 @@ Lengths are in the problem units above. Every parameter has a default; pass only
 | `duct` | mm | 2 | > 0 | duct between primary and secondary |
 | `secondary_build` | mm | 4 | > 0 | radial build (width) of the secondary winding |
 | `winding_h` | mm | 36 | > 0 | height of both windings (centred in the window) |
-| `turns_primary` | 1 | 100 | >= 1 | primary turns N1 (circuit 'primary') |
-| `turns_secondary` | 1 | 50 | >= 1 | secondary turns N2 (circuit 'secondary') |
+| `turns_primary` | 1 | 100 | >= 1, <= 1000000 | primary turns N1 (circuit 'primary') |
+| `turns_secondary` | 1 | 50 | >= 1, <= 1000000 | secondary turns N2 (circuit 'secondary') |
 
 **Excitation**
 

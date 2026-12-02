@@ -96,7 +96,8 @@ Value rendering, [manual] *Chapter 6* plus [live]:
   mid-string). Return tab-joined strings or use the documented flat getters instead of printing big lists.
 - Backslashes in file names: a script string needs them doubled (the pyFEMM binding doubles every `\`
   before sending). Forward slashes are accepted on all platforms and results come back with forward
-  slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry.
+  slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry. See "Request line escaping" below
+  for what the doubling does to quotes.
 - Tab-separated replies of unknown length (bulk getters) are flat arrays; reshape on the client. [manual]
   *3.7.5 Miscellaneous*; [live] 4674 nodes -> 9348 tokens.
 
@@ -104,6 +105,33 @@ Parsing pitfall in pyFEMM: `FemmSession.callfemm` replaces every `I` and `i` in 
 `eval`, so a string result containing a letter `i` (for example a path or title from `mo_gettitle()`) comes
 back mangled. A new client should parse tokens with a numeric/complex regex and otherwise return the raw
 string. [source] `pyfemm/femm.py`.
+
+### Request line escaping (measured live, FEMM 5.0 build 06Oct2026; 0.3.0)
+
+The engine does **not** unescape a request line: it evaluates the line as ordinary MicroPython
+source with the usual string-literal escapes. Exact bytes sent (no client-side doubling) and replies:
+
+| line sent | reply | reading |
+|---|---|---|
+| `len("a\b")` | `2` | `\b` is the backspace escape |
+| `len("a\\b")` | `3` | two backslashes = one literal backslash |
+| `len("a\"b")` | `3` | `\"` escapes a quote ... |
+| `len("a\\"b")` | `error:invalid syntax` | ... but `\\"` is a backslash, then the quote **ends** the literal |
+| `len("a\nb")` / `len("a\x41b")` | `3` / `3` | escapes work; a real newline cannot be sent (it ends the request) |
+| `"x#y)"` | `x#y)` | `#`, `)` are inert inside a literal |
+| `len("é中")` | `2` | UTF-8 source, counted in characters |
+
+pyFEMM and `FemmLink.raw` double every backslash of the line before sending, so a backslash typed in
+a line always arrives as a literal backslash and **no escape sequence can be expressed**. Before
+0.3.0 `ipc.encode_arg` escaped `"` as `\"`; after the doubling the wire carried `\\"` and the quote
+closed the literal, so argument text ran as code (`mi_getmaterial('x",str(1/0))#')` answered
+`error:divide by zero`; a material name `...",open('<file>','w').write('pwned'))#` passed to a
+template created the file). Since 0.3.0 `ipc.encode_str` refuses `"` and control characters
+(category Cc, line/paragraph separators, lone surrogates) with an input error and turns `\` into `/`;
+the remaining text is the same literal with or without the doubling (journal replays and exported
+pyFEMM scripts send it undoubled). Round trips through `str(...)`, `len(...)` and a material name
+saved in a .fem file and read back return `it's`, `a#b)c`, `x),quit()#`, `é中 Ω` unchanged
+(`tests/live/test_live_security.py`).
 
 Error text examples [live]: `error:name 'mi_addnode' isn't defined` (no document yet, or typo),
 `error:Couldn't load "NoSuchMat" from the materials library`, `error:File must be saved before analysis`,
@@ -675,8 +703,24 @@ otor_method='rotate'), whose cogging at the
   on the core. With a linear core M12 = M21 to 1e-13. M12 / M21 at one test current of 0.05 / 0.1 /
   0.2 / 0.4 / 1 A: 0.54 / 0.69 / 1.28 / 1.68 / 1.85 (shell), 0.57 / 0.71 / 1.38 / 1.77 / 1.87 (core);
   M12(0.1 A) = M21(0.05 A) = 0.18367 H exactly, i.e. reciprocal at equal ampere-turns. Since 0.3.0
-  the `mutual_reciprocity` check is informational (`ok: null`) for a nonlinear or PM model and a
-  hard 3 % check for a linear one.
+  the `mutual_reciprocity` check is informational (`ok: null`) for a model with nonlinear B-H data
+  and a hard 3 % check for a linear one, magnets or not: the SPM with its M-19 made linear
+  (`mi_clearbhpoints`, mu_r 2000) and N42 magnets gives |M_AB - M_BA| / L below 1e-6 at 5 A
+  (`tests/live/test_live_review_findings.py`).
+
+- **An explicit `abc_radius` must enclose everything the builder draws inside the open boundary**,
+  including the outside air label, or the solve stops with "a region has no material assigned".
+  The farthest drawn point or label from the boundary centre (`templates_devices.*_abc_extent`) is
+  the threshold exactly: 0.99 x fails and 1.01 x solves for ccore, inductor_ei (centre and all
+  gaps), transformer (shell and core) and solenoid; validation asks for 1.1 x. round_wire's air
+  annulus: 0.02 % of the wire radius fails to mesh, 0.1 % meshes (validation asks for 1 %). The
+  induction rotor bridge (closed and semi-closed bars): 0.02 mm fails to mesh, 0.05 mm meshes
+  (validation asks for 0.2 mm, the smallest web the templates draw).
+- **Valid but slow** (same audit, defaults otherwise): a 0.02 mm air gap gives 148k elements and a
+  6 s solve on spm, 100k / 209 s on induction (AC), 892k / 336 s on spm_outer, and the ipm solve
+  did not finish within 300 s; spm with `stator_or` 1000 mm meshes 1.18M elements (42 s); spm_outer
+  with 1000 poles 835k (47 s). These validate on purpose (no measured failure); the mesh sizes are
+  parameters.
 
 - **Measured with the defaults** (`tests/live/test_live_templates2.py`):
 

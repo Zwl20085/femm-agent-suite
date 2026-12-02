@@ -40,8 +40,11 @@ that the engine does **not** define (`femm_call` warns about those).
 4. **Values come back as text**: tab-separated numbers become lists; a Python list or tuple value
    comes back as its repr (the tools parse it); complex numbers are spelled `1+I*2`; lists of
    non-numbers are cut near 256 bytes (return tab-joined strings or numbers).
-5. **Strings and paths**: `femm_call` quotes strings for you. Inside `femm_eval` code, use forward
-   slashes (or doubled backslashes) in paths.
+5. **Strings and paths**: `femm_call` and every curated tool quote strings for you; a string with a
+   double quote `"` or a control character (newline, tab, NUL) is refused as an input error (FEMM
+   cannot take it as data), and `\` becomes `/`. Inside `femm_eval` code, use forward slashes in paths:
+   every backslash of the line is sent as a literal backslash, so escapes such as `\n` or `\"` do not
+   work there (use `chr(10)`, `chr(34)` or single quotes).
 6. **Commands appear with documents**: `mi_*` only after a magnetics document exists, `mo_*` only
    after a solution is loaded. Calling them earlier answers `name '...' isn't defined`.
 7. **Complex arguments**: `femm_call` does not convert `[re, im]`; write the value as an
