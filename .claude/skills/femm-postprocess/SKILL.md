@@ -108,6 +108,9 @@ energy (`mo_gapintegral` 0/1/2; with `include_ac` also 2x and interaction terms)
 angle, the Br/Bt distribution over `npts` angles saved as CSV with stats, and the largest Br
 harmonics (row index = harmonic number; verified on a 2-pole magnet: row 1 carried the 1.2165 T
 fundamental). An unknown boundary name gives zeros, not an error; the tool warns.
+`mo_gapintegral` torque is the torque on the INNER side of the element: for an outer rotor (template
+`spm_outer`, `air_gap_rotor_side` "outer") the rotor torque is minus it (measured); the experiments
+handle this with `gap_side="outer"`.
 
 ## Pictures and reports
 
@@ -115,6 +118,7 @@ fundamental). An unknown boundary name gives zeros, not an error; the tool warns
 |---|---|---|
 | B map, headless | `femm_plot_field(path, zoom=[xmin, xmax, ymin, ymax])` | rendered from the bulk arrays; `save_arrays` adds .npz |
 | FEMM's own view | `femm_save_bitmap(path, view="post")` | **GUI session only** (`femm_session_open(name="gui", headless=False)`, then open and solve there). `zoom=[x1, y1, x2, y2]` here, a different order than `femm_plot_field` |
+| rotor-rotation GIF | `femm_animate_rotation(rotate_groups=[1], method="age", gap_boundary="AGE", stop=90, steps=24)` | one magnetostatic solve per angle (not a transient), fixed B colour scale and flux-line levels across frames, angle and torque per frame; `gap_side="outer"` for an outer rotor; model restored and re-solved afterwards, session left unchecked; returns paths only; planar, needs matplotlib |
 | curve along a line | `femm_make_plot` | text file + stats |
 | experiment plots | `files.png` of each experiment | |
 | report | `femm_report(title, include=["model", "health", "field", "experiments"])` | report.md + report.json + figures in `<work_dir>/reports/<timestamp>/` |

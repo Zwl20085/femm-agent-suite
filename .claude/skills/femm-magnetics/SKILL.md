@@ -56,12 +56,13 @@ ia, oa)`; unused parameters stay 0, `ia`/`oa` are only sent for the air-gap type
 | `periodic` | 4 | none | one boundary per pair of matching edges, assigned to both |
 | `antiperiodic` | 5 | none | as periodic, field reverses (odd pole count in the sector) |
 | `periodic_air_gap` | 6 | `inner_angle`, `outer_angle` (deg) | air-gap element / sliding band (verified recipe below) |
-| `antiperiodic_air_gap` | 7 | as 6 | sector models with an air-gap element (not exercised live) |
+| `antiperiodic_air_gap` | 7 | as 6 | sector models with an air-gap element (measured on the N = 4 SPM sector, 0.2.1) |
 
 Assign while defining (`segments=[[x, y], ...]`, `arcs=[[x, y], ...]`: points ON the edges, e.g.
 midpoints) or later with `femm_set_segment_prop(points, boundary=name)` / `femm_set_arc_prop`.
-Periodic and antiperiodic types were not exercised live by this project; check the field
-continuity across the pair before trusting a sector model.
+Periodic and antiperiodic cut lines were measured live on the 1/2 and 1/4 SPM sectors (0.2.1,
+`femm_facts("Sector models")`: flux linkage, EMF, torque within 0.05 % of the full machine);
+for your own sector still check the field continuity across each pair before trusting it.
 
 `mi_makeABC` adds a Dirichlet boundary named `A=0` and shell materials `u1`..`un` with labels. The
 field inside the shells is not physical; the health check knows this and waives its
@@ -94,8 +95,9 @@ changes, and torque comes from the gap integral.
    it reads about 1e-16 N*m.
 
 Pitfalls: an unknown boundary name is not an error, every gap command returns zeros
-(`femm_gap_results` warns); `femm_point_values` inside the annulus returns `outside: true`;
-the outer-angle property (propnum 11) and BdryFormat 7 were not exercised. On the 12-slot / 4-pole
+(`femm_gap_results` warns); `femm_point_values` inside the annulus returns `outside: true`.
+The outer-angle property (propnum 11) was measured in 0.3.0 and BdryFormat 7 on the sector models
+in 0.2.1 (`femm_facts`). On the 12-slot / 4-pole
 SPM this route gave cogging 0.3835 N*m peak to peak against 0.3824 N*m by rotate-and-re-mesh.
 `femm_build_benchmark("spm", params={"rotor_method": "age"})` builds a complete example.
 

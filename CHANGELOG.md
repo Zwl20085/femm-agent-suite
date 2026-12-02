@@ -239,6 +239,24 @@ Build and tests
   from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
   `examples/templates/run_*.py` for the six new templates.
 
+Agent documentation
+
+- Factual fixes in the skills: the router lists all 98 tools (the templates, `dq_map`,
+  `efficiency_map` and `femm_animate_rotation` were missing) and no longer calls winding layout and
+  efficiency "not covered"; tool-map group counts follow the registry; femm-magnetics no longer
+  calls BdryFormat 7, periodic boundaries and propnum 11 unexercised (measured in 0.2.1 / 0.3.0);
+  the `mutual_reciprocity` text in femm-experiments and femm-health-check matches the code (hard
+  check whenever the B-H data is linear, magnets or not); femm-troubleshooting starts with
+  `femm_doctor`, its error reference quotes the current hints; `Aluminum, 1100` spelled as in the
+  library; `data/commands_summary.md` marks the `getprobleminfo` and `modify*` indices verified
+  since 0.2.0.
+- `ipm_gap_b` is registered in `femm_estimate` (unit, assumptions, 25 % tolerance): 26 estimates.
+- The FEMM 4.2 -> 5 material rename map moved from `materials.py` into
+  `data/materials/name_index.json` (`fem42_legacy_map`); the lookup result is unchanged.
+- The sdist now carries `.claude-plugin/`, `.mcp.json`, `CLAUDE.md` and `video/README.md`, so the
+  offline tests pass from an unpacked sdist (links to the excluded GIF / MP4 files are skipped only
+  there); CI runs that check (`tests.yml` job `sdist`, and in `release.yml`).
+
 ## 0.2.1 (2026-11-09)
 
 Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 06Oct2026.

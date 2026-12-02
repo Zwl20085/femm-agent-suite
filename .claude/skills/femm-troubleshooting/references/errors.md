@@ -21,8 +21,8 @@ failed, and one of these hints (first match wins):
 | `could not open` / `no such file` / `cannot open` | Check the path (use forward slashes, absolute paths) and that the file was saved with femm_save. |
 | `no material assigned` | A closed region has no block label. Add one with femm_add_block_label (use material '<No Mesh>' for holes and for the annulus of an air-gap element); femm_geometry_summary lists label counts. |
 | `mesh` / `triang` / `tangle` | Meshing failed: look for overlapping segments, unclosed regions or labels outside regions (femm_geometry_summary helps). |
-| `did not answer` / `timeout` | The call timed out. For long solves pass a larger timeout to femm_solve, or check femm_session_list. |
-| anything else | Read the message; if the command signature is in doubt, call femm_api_search(name). |
+| `did not answer` / `timeout` | The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again check femm_session_list for a stuck engine and femm_session_close it. |
+| anything else | the first matching fragment of the message-hint table below, else: Look the command up with femm_api_get(name) to check its arguments, then retry with corrected values. |
 
 An unexpected Python exception inside a tool still comes back as `ok: false` with
 `TypeName: message`, a short `trace`, and "Check the argument types and units in the tool
@@ -84,7 +84,7 @@ mesh (empty reply -> `outside: true`).
 | `femm_run_script` | script not found; give code or path; result_var must be an identifier; batch script exceeded N s; unknown mode | |
 | `femm_run_lua` | script not found; femm-lua launcher not found in the FEMM bin folder | port the script to MicroPython |
 | experiment tools | experiments need a magnetics model / no document is open | open or create a magnetics model, or `femm_build_benchmark` |
-| experiment tools (as `ValueError: ...`) | method='age' needs gap_boundary; boundary ... is not a (anti)periodic air gap (BdryFormat 6/7); no boundary named ... in the model; method must be 'rotate' or 'age'; dx and dy cannot both be zero; no circuits in the model; setup command ... not allowed (pre-processor commands only); element count mismatch between the .ans file and the live mesh | pass the AGE name exactly as defined; use a BdryFormat 6/7 boundary; give a nonzero step; add circuits; use `mi_`/`ei_`/`hi_`/`ci_` setup commands; re-solve |
+| experiment tools (`ExperimentInputError` / `PreflightError`: plain message, no traceback) | method='age' needs gap_boundary; boundary ... is not a (anti)periodic air gap (BdryFormat 6/7); no boundary named ... in the model; method must be 'rotate' or 'age'; dx and dy cannot both be zero; no circuits in the model; setup command ... not allowed (pre-processor commands only); element count mismatch between the .ans file and the live mesh | pass the AGE name exactly as defined; use a BdryFormat 6/7 boundary; give a nonzero step; add circuits; use `mi_`/`ei_`/`hi_`/`ci_` setup commands; re-solve |
 | `femm_build_benchmark` | unknown benchmark | ccore, coilgun, round_wire, spm |
 | `femm_health_check` | covers magnetics models | other physics: `femm_check_rule` |
 | `femm_file_summary` | no such file | an absolute path |

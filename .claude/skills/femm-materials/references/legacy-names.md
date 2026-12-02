@@ -27,7 +27,7 @@ nearest grade.
 | Hiperco-50, Hiperco 50 | CoFe 49Co-2V, magnetic anneal | |
 | Silicon Core Iron | 3% Si strip, oriented | |
 | NdFeB 32 MGOe | none: nearest N33 (or N30) | 4.2 example files embed it with H_c 883310 A/m, mu 1.045, Sigma 0.694 MS/m, between N30 (836420) and N33 (878619). Ask before substituting. |
-| Air, Copper, 18 AWG (and other AWG), Aluminum 1100, Aluminum 6061-T6 | unchanged | |
+| Air, Copper, 18 AWG (and other AWG), `Aluminum, 1100`, `Aluminum, 6061-T6` | unchanged | |
 
 Caveat (from the index): the 4.2 names come from the 4.2 library as remembered and were checked only
 against example `.fem` files shipped with FEMM 5; the 4.2 library is not part of the install.

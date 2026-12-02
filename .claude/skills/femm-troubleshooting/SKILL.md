@@ -8,11 +8,14 @@ description: Diagnosing FEMM 5 problems through the femm MCP tools (femm_*) - ev
 ## First moves
 
 1. Read `error.message` and `error.hint` of the failing call. The hint is the next action.
-2. `femm_session_list` - is the session alive, which physics/document is open, is it solved?
-3. `femm_status` - install found? version? `tool_groups` loaded (and `skipped_groups`)?
-4. Narrow it down: repeat the failing FEMM command alone with `femm_call` and read `warnings`.
-5. `femm_journal(limit=30)` - exactly what was sent; refused lines are prefixed `#! ` with the error.
-6. When several unrelated things fail: `femm_selftest`.
+2. Install, engine or environment trouble (FEMM not found, engine will not start, port, missing
+   packages, skills or catalogs): `femm_doctor` - PASS / WARN / FAIL rows with a `fix` each; it
+   starts no engine (same as `python -m femm_agent --doctor`).
+3. `femm_session_list` - is the session alive, which physics/document is open, is it solved?
+4. `femm_status` - install found? version? `tool_groups` loaded (and `skipped_groups`)?
+5. Narrow it down: repeat the failing FEMM command alone with `femm_call` and read `warnings`.
+6. `femm_journal(limit=30)` - exactly what was sent; refused lines are prefixed `#! ` with the error.
+7. When several unrelated things fail: `femm_selftest`.
 
 ## Install and engine
 

@@ -28,11 +28,13 @@ Experiments add their own named checks built from these (for example
 `half_wave_antisymmetry`, `mutual_reciprocity`, `torque_fem_vs_dq`, `mean_torque_vs_dq`,
 `ac_power_balance[<f> Hz]`, `R_vs_analytic[<f> Hz]`, `parametric_errors`).
 
-- `mutual_reciprocity` (inductance matrix): L_jk = L_kj within 3 %, a hard check for linear models
-  without magnets. In a nonlinear (or PM) model it is informational (`ok: null`): the matrix holds
-  secant mutuals at one test current per winding, which is not the same ampere-turns when the turns
-  differ, so the core works at different points (M-19 transformer, 100 / 50 turns: M12 / M21 = 0.69
-  at 0.1 A; M12(0.1 A) = M21(0.05 A), reciprocal at equal ampere-turns).
+- `mutual_reciprocity` (inductance matrix): L_jk = L_kj within 3 %, a hard check whenever no
+  material used by a block label has B-H curve data (linear iron), with or without magnets: a linear
+  magnet only adds a constant flux that the 0 A solve subtracts (superposition). With nonlinear B-H
+  data it is informational (`ok: null`) unless it is within 3 % anyway (then it passes): the matrix
+  holds secant mutuals at one test current per winding, which is not the same ampere-turns when the
+  turns differ, so the core works at different points (M-19 transformer, 100 / 50 turns: M12 / M21
+  = 0.69 at 0.1 A; M12(0.1 A) = M21(0.05 A), reciprocal at equal ampere-turns).
 - `cogging_vs_virtual_work`: RMS(T - dW'/dtheta) / peak to peak <= 15 %, rotate-and-remesh only
   (not run on the air-gap-element route, see femm_facts "Virtual-work check on the air-gap-element
   route"); needs >= 13 samples per cogging period.

@@ -283,7 +283,8 @@ specifications (`docs/*-file-formats.pdf`, text versions of each `*-fmt` note) d
   approximation, 1 Newton, from the `.fem` format table `[ACSolver]`).
 - `propnum` index maps of the `*_modify*prop` commands: the manual tables are column-misaligned in the
   plain-text conversion; the maps in `commands.json` follow the argument order of the matching `add` command
-  (only `mi_modifycircprop` index 1 and `mi_modifymaterial` index 4 were exercised live).
+  (exercised live: `mi_modifycircprop` index 1; `mi_modifymaterial` 1, 4, 5, 8 (below); the air-gap
+  boundary's `mi_modifyboundprop` 10 and 11 (section "Air-gap element with the rotor outside")).
 - *Settled (build 06Oct2026):* `mo_makeplot(0, 10, file, 0)` headless returns 10 (the number of
   points) and writes an 11-line CSV (header + 10 rows). Not documented in the manual.
 - Typos in the manual's plain-text tables: `co_getpointvalues` calls `ox, oy` "permittivity"; the
@@ -439,9 +440,9 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
 - Against the rotate-and-re-mesh route on the same 12-slot / 4-pole SPM: cogging peak to peak
   0.3835 vs 0.3824 N*m (0.3 %), back-EMF fundamental 9.977 vs 9.973 V. Each step took 0.19 s vs
   0.15 s (the rotate figure includes re-meshing).
-- Not exercised: antiperiodic air gap (BdryFormat 7), `mo_getgapharmonics` / `mo_getallgapb` in
-  the experiments. The outer-angle property (propnum 11) was measured in 0.3.0 (section "Air-gap
-  element with the rotor outside").
+- Not exercised here (0.1.0): `mo_getgapharmonics` / `mo_getallgapb` in the experiments. The
+  antiperiodic air gap (BdryFormat 7) was measured in 0.2.1 (section "Sector models"), the
+  outer-angle property (propnum 11) in 0.3.0 (section "Air-gap element with the rotor outside").
 
 **Accuracy against analytic references**
 

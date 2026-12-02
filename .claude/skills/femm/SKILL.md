@@ -25,7 +25,9 @@ actual work.
 | raw FEMM commands, MicroPython scripts, legacy Lua or pyFEMM scripts, exporting a standalone script | `femm-scripting` |
 | size a motor or actuator by hand and get a FEMM model of it quickly | `femm-machine-design` |
 | an `ok: false` you do not understand, a result that looks wrong (wrong by a factor), meshing/solver failures, port or engine problems, missing screenshots | `femm-troubleshooting` |
-| **Not covered:** winding layout; optimisation; core loss / efficiency | winding layout: hand table in `femm-machine-design`. Optimisation: loop `femm_experiment_parametric`. Core loss and efficiency are not available in FEMM: say so, do not invent them |
+| a parametric machine or device model (spm, ipm, spm_outer, induction, inductor_ei, transformer, solenoid, the benchmarks) with its winding laid out | `femm-machine-design` (`femm_template_build`; star-of-slots winding with slot table and kw1) |
+| a torque-speed envelope or efficiency map of a PM machine | `femm-experiments` (`femm_experiment_dq_map`, `femm_experiment_efficiency_map`): an ESTIMATE, never PASS; copper loss, iron loss only from given or cited coefficients (the FEMM libraries hold no loss data); report its `doubts` |
+| **Not covered:** optimisation; transient (time-stepping) magnetics; winding layouts outside the templates | Optimisation: loop `femm_experiment_parametric` or rebuild a template with new `params`. FEMM 5 has no transient magnetic solver: say so. Other windings: by hand (`femm-machine-design` section 2) and draw them with `femm-geometry` |
 
 Real jobs chain several: machine-design -> geometry -> materials -> magnetics -> health-check ->
 experiments -> postprocess.
@@ -79,7 +81,7 @@ experiments -> postprocess.
 
 | Phase | Tools |
 |---|---|
-| Session | `femm_status` `femm_guide` `femm_doctor` `femm_session_open` `femm_session_close` `femm_session_list` `femm_selftest` `femm_star_repo` |
+| Session | `femm_status` `femm_doctor` `femm_session_open` `femm_session_close` `femm_session_list` `femm_selftest` `femm_star_repo` |
 | Document | `femm_new_document` `femm_open` `femm_save` `femm_close_document` `femm_problem_define` `femm_problem_info` `femm_set_comment` |
 | Geometry | `femm_add_nodes` `femm_add_segments` `femm_add_arcs` `femm_draw_rectangle` `femm_draw_circle` `femm_draw_polygon` `femm_draw_polyline` `femm_select` `femm_clear_selected` `femm_delete_selected` `femm_move_selected` `femm_copy_selected` `femm_mirror_selected` `femm_scale_selected` `femm_set_group` `femm_import_dxf` `femm_export_dxf` `femm_geometry_summary` |
 | Properties | `femm_add_block_label` `femm_set_block_prop` `femm_add_boundary` `femm_set_segment_prop` `femm_set_arc_prop` `femm_set_node_prop` `femm_add_circuit` `femm_modify_circuit` `femm_add_conductor` `femm_add_point_prop` |
@@ -87,10 +89,10 @@ experiments -> postprocess.
 | Mesh and solve | `femm_create_mesh` `femm_solve` `femm_load_solution` `femm_smartmesh` |
 | Post-processing | `femm_point_values` `femm_block_integral` `femm_line_integral` `femm_circuit_results` `femm_select_block` `femm_mesh_arrays` `femm_field_stats` `femm_gap_results` `femm_save_bitmap` `femm_make_plot` |
 | Scripting | `femm_call` `femm_eval` `femm_run_script` `femm_run_lua` `femm_journal` `femm_export_pyfemm_script` |
-| Knowledge | `femm_api_search` `femm_api_get` `femm_manual_section` `femm_examples_list` `femm_facts` |
-| Experiments | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_experiment_torque_vs_slip` `femm_build_benchmark` |
+| Knowledge | `femm_api_search` `femm_api_get` `femm_manual_section` `femm_examples_list` `femm_facts` `femm_guide` |
+| Experiments | `femm_experiment_force_vs_position` `femm_experiment_torque_vs_angle` `femm_experiment_cogging` `femm_experiment_back_emf` `femm_experiment_inductance` `femm_experiment_ac_sweep` `femm_experiment_parametric` `femm_experiment_bh_check` `femm_experiment_torque_vs_slip` `femm_experiment_dq_map` `femm_experiment_efficiency_map` `femm_build_benchmark` `femm_template_list` `femm_template_describe` `femm_template_build` |
 | Analytic layer (offline) | `femm_estimate` `femm_units_convert` `femm_check_rule` |
-| Judgement and reports | `femm_health_check` `femm_report` `femm_compare_results` `femm_file_summary` `femm_plot_field` |
+| Judgement and reports | `femm_health_check` `femm_report` `femm_compare_results` `femm_file_summary` `femm_animate_rotation` `femm_plot_field` |
 
 One line per tool with when and why: `references/tool-map.md`. What changed from FEMM 4.2 (and
 which habits now break): `references/femm5-vs-42.md`. Known-answer tasks that check the

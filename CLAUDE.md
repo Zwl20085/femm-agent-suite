@@ -74,6 +74,10 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |                   GIF render with fixed |B| scale and flux-line levels
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)
+                        |-- config.py      FEMM install detection (FEMM_DIR, default locations), PHYSICS
+                        |-- diagnostics.py live health check on the loaded solution (RULE_NAMES, not_applicable)
+                        |-- star.py        one-time GitHub star offer state (first_run_note)
+                        |-- __main__.py    python -m femm_agent: MCP server, --doctor, --version, --studio
                         `-- guide.py / doctor.py  skills for skill-less clients (femm_guide), environment
                                             diagnosis (femm_doctor, --doctor); both import no mcp
 
@@ -167,15 +171,17 @@ On a 1/N sector, rows and summary stay as drawn and `Run.finish` adds `full_mach
 
 1. If it is a thin FEMM command, prefer exposing it through `femm_call` (generic, validated
    against the catalog) and documenting it in the skill, rather than a new tool.
-2. A curated tool goes in the right `tools/*.py` group with `@mcp.tool()`, uses
-   `ctx.session(name)` to get the `FemmLink`, wraps everything in `envelope(...)`.
+2. A curated tool goes in the right `tools/*.py` group with `@mcp.tool()` and runs its body through
+   `run_tool(ctx, session, fn, need=None|"document"|"solution")` (offline tools that need no
+   session: `envelope(fn)`); never call `ctx.session(name)` outside the envelope.
 3. Pure logic (metrics, invariants, estimates) goes in its own module with tests in `tests/`.
 4. Document verified behaviour in `docs/femm5-facts.md` (with the build number) and mention the
    tool in `.claude/skills/femm/references/tool-map.md`. Only write down behaviour observed on a real
    FEMM 5; mark anything else unverified.
 5. `tests/test_tool_names.py` fails if README or any skill names a tool that is not registered;
    `tests/test_versions.py` fails if the README tool counts, the CHANGELOG head or the three
-   version strings (pyproject, `__init__`, plugin.json) disagree. The wheel ships `.claude/skills`
+   version strings (pyproject, `__init__`, plugin.json) disagree, and `tests/test_packaging.py` if the
+   two `version` fields of `server.json` do (five version strings in all, `docs/releasing.md`). The wheel ships `.claude/skills`
    and `docs/femm5-facts.md` (pyproject force-include) for `femm_guide` / `femm_facts`.
 
 ## Repo hygiene
@@ -183,5 +189,8 @@ On a 1/N sector, rows and summary stay as drawn and `Run.finish` adds `full_mach
 This repo is public: never commit personal paths (take paths as arguments; use `C:\femm-qt`
 only as the documented default), never commit anything copied from the FEMM installation
 except small example `.fem` files we authored ourselves, keep `.ans` solutions out of git.
-Data files under `data/` are generated from the installed FEMM 5 by `scripts/` and are MIT like
-the libraries they summarise.
+Data files under `data/` were produced from the installed FEMM 5 and are MIT like the libraries
+they summarise: the material JSON by the parser in `materials.parse_dat` (rules in
+`data/materials/README.md`), the command catalog as described in `data/commands_summary.md` ("How
+this was verified"). The generating scripts are not in this repo: edit these files by hand and keep
+the tests green. The FEMM 4.2 -> 5 rename map is `name_index.json` `fem42_legacy_map`.
