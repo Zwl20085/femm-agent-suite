@@ -56,11 +56,9 @@ femm-studio                           # or: python -m femm_agent --studio   (ope
 ```
 
 <div align="center">
-<img src="docs/images/studio_demo.gif" width="800" alt="FEMM Studio: switching to the surface-PM template, changing slot_depth with the preview updating, running cogging with a live chart, results with verdict badges, and comparing the job with an earlier run">
-<br><sub>FEMM Studio 0.3.0 driven by a script in headless Edge (960 x 620 viewport, scaled to 800 px): the
-12-slot / 4-pole SPM, slot_depth changed from 12 to 18 mm, cogging over one period (31 static solves;
-the job took 9.1 s), results with their verdicts, and the comparison with an earlier run at the
-defaults (cogging peak to peak 0.3824 -> 0.4792 N m).</sub>
+<img src="docs/images/studio_field.png" width="800" alt="FEMM Studio on the Field tab: the solved |B| of the interior-PM template with flux lines, a pinned probe, the model check with health rules and analytic estimates, and the status dock of the finished job">
+<br><sub>FEMM Studio after a FEMM 5 job on the IPM template (cogging + back-EMF, 67 solves, 70 s), headless Edge
+1440 x 900, light theme: the Field tab with a pinned probe, the inspector's model check and the dock.</sub>
 </div>
 
 **2. Python.** The same templates and experiments as a library.
