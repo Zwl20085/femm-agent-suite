@@ -109,7 +109,9 @@ only-include = [
   "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "server.json", ".mcp.json", "CLAUDE.md",
   "AGENTS.md",
 ]
-exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__"]
+# the two working review notes stay local (untracked) and never ship, even from a dirty checkout
+exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__",
+           "docs/repo-review.md", "docs/agent-doc-system-plan.md"]
 
 [tool.hatch.build.targets.sdist.force-include]
 ".claude/skills" = ".claude/skills"
