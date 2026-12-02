@@ -238,6 +238,38 @@
   "seconds": 68.8,
   "template": "ipm"
  },
+ "ipm_v_efficiency": {
+  "base_speed_rpm": 3566.0,
+  "checks": {
+   "dq_map_integrability": 7.436e-05,
+   "dq_map_vs_period_mean": 0.0004173,
+   "dq_symmetry_in_iq": 0.001899,
+   "efficiency_is_an_estimate": null,
+   "torque_dq_vs_fem": 0.0008079
+  },
+  "files": {
+   "ipm_v_efficiency_map.png": 33517
+  },
+  "i_max_A": 12.0,
+  "loss_model": "copper + iron loss (estimate)",
+  "max_power_W": 1700.0,
+  "max_speed_rpm": 5152.0,
+  "parameters_changed": {
+   "layout": "v"
+  },
+  "peak_efficiency": 0.9626,
+  "peak_efficiency_at": {
+   "speed_rpm": 3915.0,
+   "torque_Nm": 2.128466057227624
+  },
+  "peak_torque_Nm": 4.434,
+  "r_phase_ohm": 0.3086,
+  "seconds": 570.0,
+  "solves": 478,
+  "template": "ipm",
+  "v_dc_V": 170.0,
+  "verdict": "CHECK"
+ },
  "round_wire": {
   "B_max_T": 3.97e-05,
   "B_p99_T": 3.927e-05,

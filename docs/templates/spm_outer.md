@@ -99,6 +99,8 @@ metadata: groups (rotor 1, stator iron 2, coils 3), circuits A/B/C, rotate_group
 | `femm_experiment_back_emf` | `experiments.back_emf` | open-circuit flux linkage, EMF and THD per phase |
 | `femm_experiment_torque_vs_angle` | `experiments.torque_vs_angle` | torque under a dq drive, checked against 3/2 p (psi_d i_q - psi_q i_d) |
 | `femm_experiment_inductance` | `experiments.inductance` | psi_pm, Ld, Lq from d- and q-axis currents |
+| `femm_experiment_dq_map` | `experiments_dqmap.dq_map` | psi_d, psi_q and torque over an id-iq grid, position-averaged, with integrability and symmetry checks |
+| `femm_experiment_efficiency_map` | `experiments_dqmap.efficiency_map` | torque-speed envelope (MTPA, field weakening, MTPV) and an efficiency estimate with its doubts |
 | `femm_animate_rotation` | `animation.animate_rotation` | |B| and flux lines over a rotor sweep as a GIF |
 | `femm_experiment_bh_check` | `experiments.bh_check` | magnet operating points (demagnetisation margin) |
 
@@ -114,6 +116,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | cogging peak to peak, air-gap element, gap mesh 0.35 / 0.2 / 0.1 mm | 0.5543 / 0.5376 / 0.5234 N m | converges from above; torque vs virtual work 4.0-4.3 % RMS | docs/femm5-facts.md, "Air-gap element with the rotor outside" (tests/live/test_live_spm_outer_age.py) |
 | open-circuit psi fundamental, phase A | 0.0710927 Wb | phase balance 0.01 % | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
 | psi_pm FEM / estimate; gap B1 FEM / estimate | 0.969; 0.978 | tolerance 20 %; 15 % | docs/femm5-facts.md, "Machine templates" (tests/live/test_live_templates.py) |
+| dq map (7 x 7, gap_side outer): dq vs FEM torque; symmetry; integrability | 0.24 %; 0.34 %; 0.0084 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |
 
 Gallery run at the defaults (`scripts/make_gallery.py`, suite 0.3.0, FEMM headless engine v5.0 06Oct2026, 2026-12-01; numbers in [`headlines.json`](../images/gallery/headlines.json)):
 

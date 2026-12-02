@@ -13,7 +13,7 @@ every number.**
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![FEMM](https://img.shields.io/badge/FEMM-5.0-0b6e99)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
-![Tools](https://img.shields.io/badge/MCP%20tools-96-6f42c1)
+![Tools](https://img.shields.io/badge/MCP%20tools-98-6f42c1)
 ![Skills](https://img.shields.io/badge/Claude%20skills-11-ff7b00)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -66,7 +66,7 @@ print(r["summary"], r["health_summary"]["verdict"]); link.close()
 Full scripts: [`examples/`](examples/README.md) (one per template family) and a page per template in
 [`docs/templates/`](docs/templates/README.md) with a runnable snippet.
 
-**3. Ask an agent.** An [MCP](https://modelcontextprotocol.io) server (96 tools) and eleven Claude
+**3. Ask an agent.** An [MCP](https://modelcontextprotocol.io) server (98 tools) and eleven Claude
 skills let Claude Code, or any MCP client, build, solve, sweep and verify models.
 
 ```powershell
@@ -159,6 +159,21 @@ Annotated geometry of every template (main dimensions as labels) is on its page;
 [`docs/templates/`](docs/templates/README.md). The validation numbers above come from
 [`docs/femm5-facts.md`](docs/femm5-facts.md) and the live tests named there.
 
+### Torque-speed and efficiency map
+
+<img src="docs/images/gallery/ipm_v_efficiency_map.png" alt="Interior-PM motor: efficiency estimate over speed and torque, and the MTPA / field-weakening trajectory in the id-iq plane">
+
+FEMM has no transient solver, so the map is built from static solves: a flux-linkage map
+psi_d(id, iq), psi_q(id, iq) (7 x 7 grid, each point averaged over 3 rotor positions), then for every
+speed and torque the smallest current inside the current limit and the voltage limit V_dc / sqrt(3)
+(MTPA, field weakening and MTPV follow from that one rule). The map is checked (dq torque vs FEM torque,
+symmetry, integrability, all within 0.5 % on the PM templates); the losses are an **estimate**: copper
+from an estimated DC resistance with assumed end turns, iron from element flux-density waveforms with
+the loss coefficients of the core-loss example that ships with FEMM 5. Magnet eddy, PWM and stray
+losses are neglected and listed in the result's `doubts`; its verdict is never PASS.
+`femm_experiment_efficiency_map`, `experiments_dqmap.efficiency_map`, or the Studio
+(*Torque-speed and efficiency map*); example: [`examples/templates/run_efficiency_map.py`](examples/templates/run_efficiency_map.py).
+
 ## How it talks to FEMM
 
 ```
@@ -169,7 +184,7 @@ femm_agent  -- templates (parameter schema, validate, build), experiments, healt
    |-- sessions.py      named FEMM engines: port, pid, physics, open document, solved flag, work dir
    |     `-- ipc.py     FemmLink: TCP 127.0.0.1, one MicroPython line per request, reply parsing,
    |                    timeouts, journal of every line sent (no pyFEMM import needed)
-   |-- server.py        MCP server: 12 tool groups, 96 tools, envelope {ok, result | error{message, hint}}
+   |-- server.py        MCP server: 12 tool groups, 98 tools, envelope {ok, result | error{message, hint}}
    |-- studio/          local web page (127.0.0.1 only, per-launch token), jobs and live progress
    |-- catalog.py       data/commands.json: 677 commands, arguments, returns, code tables
    |-- materials.py     data/materials/*.json + the installed .dat libraries, 4.2 rename map
@@ -333,7 +348,7 @@ The console script `femm-mcp` is the same server.
 
 ## Tool groups
 
-96 tools in 12 groups. One line per tool: [`.claude/skills/femm/references/tool-map.md`](.claude/skills/femm/references/tool-map.md).
+98 tools in 12 groups. One line per tool: [`.claude/skills/femm/references/tool-map.md`](.claude/skills/femm/references/tool-map.md).
 
 | Group | Tools | Headline tools |
 |---|---:|---|
@@ -346,7 +361,7 @@ The console script `femm-mcp` is the same server.
 | post-processing | 10 | `femm_point_values`, `femm_block_integral`, `femm_circuit_results`, `femm_field_stats`, `femm_gap_results`, `femm_make_plot` |
 | scripting | 6 | `femm_call`, `femm_eval`, `femm_run_script`, `femm_run_lua`, `femm_export_pyfemm_script` |
 | docs | 6 | `femm_guide`, `femm_api_search`, `femm_api_get`, `femm_manual_section`, `femm_facts` |
-| experiments | 13 | `femm_template_build`, `femm_experiment_cogging`, `femm_experiment_torque_vs_angle`, `femm_experiment_back_emf`, `femm_experiment_inductance`, `femm_experiment_torque_vs_slip`, `femm_experiment_ac_sweep` |
+| experiments | 15 | `femm_template_build`, `femm_experiment_cogging`, `femm_experiment_torque_vs_angle`, `femm_experiment_back_emf`, `femm_experiment_inductance`, `femm_experiment_torque_vs_slip`, `femm_experiment_efficiency_map`, `femm_experiment_ac_sweep` |
 | health | 3 | `femm_estimate`, `femm_check_rule`, `femm_units_convert` |
 | report | 6 | `femm_health_check`, `femm_report`, `femm_compare_results`, `femm_plot_field`, `femm_animate_rotation`, `femm_file_summary` |
 

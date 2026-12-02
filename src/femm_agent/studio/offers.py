@@ -6,7 +6,9 @@ templates added to the registry appear with the right experiments without a Stud
 
 * a rotating machine (``rotate_groups`` and ``poles``): cogging (needs ``slots``), back-EMF (needs
   ``circuits``), torque vs angle and dq inductance (three circuits), rotation animation; an air-gap
-  element with ``air_gap_rotor_side = 'outer'`` runs them with ``gap_side='outer'``;
+  element with ``air_gap_rotor_side = 'outer'`` runs them with ``gap_side='outer'``; with three
+  circuits and a ``magnet`` (a PM machine) also the flux-linkage map and the torque-speed /
+  efficiency map (iron loss offered only with an air-gap element, whose mesh does not change);
 * a cage induction machine (``slip_test``, the arguments of torque_vs_slip): torque vs slip, with
   rotor-position averaging offered when ``rotor_angles_one_pitch`` is present;
 * a part that moves (``motion`` = {groups, direction, step?, steps?}): force vs position;
@@ -136,6 +138,8 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
                                     _opt("iq", "i_q", "float", 5.0, "A", min=-1e5, max=1e5)],
                         "chart": {"x": "id_A", "y": "psi_d_Wb", "xlabel": "i_d (A)", "ylabel": "psi_d (Wb)"},
                         "default": False})
+        if len(circuits) == 3 and meta.get("magnet"):
+            out.extend(_pm_drive_offers(meta))
         out.append({"id": "animation", "title": "Rotation animation",
                     "description": "|B| and flux lines over one electrical period as a GIF (static solves).",
                     "options": [_opt("steps", "frames", "int", 24, "1", min=2, max=STEP_LIMIT),
@@ -206,6 +210,66 @@ def offers(meta: dict, group_bbox: dict[int, float] | None = None) -> list[dict[
                                   "ylabel": "psi per A (H)"},
                         "default": motion is None})
     return out
+
+
+IRON_LOSS_CHOICES = ("m19_femm_example", "none")
+
+
+def _sig2(v: float) -> float:
+    return float(f"{v:.2g}")
+
+
+def pm_drive_defaults(meta: dict) -> dict[str, Any]:
+    """Default drive limits for the dq map / efficiency map offers of a PM machine template:
+    i_max = peak of 6 A/mm^2 RMS in a conductor of 0.45 x slot_w x slot_depth / turns_per_slot (else
+    10 A); v_dc such that the no-load EMF (template estimate psi_pm_peak_Wb) at 3000 rpm is 1/1.3 of
+    the phase-voltage limit v_dc / sqrt(3); iron loss on (the FEMM 5 example's M-19 coefficients) when
+    the steel is M-19 and the rotor moves through an air-gap element (fixed mesh), else off."""
+    par = meta.get("parameters") or {}
+    try:
+        a = 0.45 * float(par["slot_w"]) * float(par["slot_depth"]) / float(meta["turns_per_slot"])
+        i_max = _sig2(math.sqrt(2) * 6.0 * a)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        i_max = 10.0
+    psi = (meta.get("estimate") or {}).get("psi_pm_peak_Wb")
+    psi = float(psi) if isinstance(psi, (int, float)) and psi > 0 else 0.1
+    p = int(meta.get("poles") or 4) // 2
+    v_dc = _sig2(math.sqrt(3) * 1.3 * 2 * math.pi * p * 3000 / 60 * psi)
+    age = rotor_method(meta) == "age"
+    iron = "m19_femm_example" if age and str(meta.get("steel") or "").upper().startswith("M-19") else "none"
+    return {"i_max": i_max, "v_dc": v_dc, "iron_loss": iron, "age": age}
+
+
+def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
+    d = pm_drive_defaults(meta)
+    grid = _opt("grid", "grid points per axis", "int", 7, "1", min=4, max=15,
+                hint="the map is grid x grid points (id from -i_max to 0, iq from 0 to i_max), each the mean of 3 rotor "
+                     "positions over 60 deg elec: 3 grid^2 + 6 solves")
+    imax = _opt("i_max", "current limit (peak)", "float", d["i_max"], "A", min=0.01, max=1e5)
+    chart = {"x": "solve", "y": "torque_Nm", "xlabel": "solve", "ylabel": "torque at the solved point (N*m)"}
+    iron_choices = list(IRON_LOSS_CHOICES) if d["age"] else ["none"]
+    return [
+        {"id": "dq_map", "title": "Flux-linkage map (dq)",
+         "description": "psi_d, psi_q and torque over an id-iq grid (static solves averaged over rotor positions); "
+                        "checks the dq torque against the FEM torque, the iq symmetry and integrability.",
+         "options": [imax, grid], "chart": chart, "default": False},
+        {"id": "efficiency_map", "title": "Torque-speed and efficiency map",
+         "description": "Envelope (MTPA, field weakening, MTPV) and an efficiency ESTIMATE over speed and torque from "
+                        "a flux-linkage map: copper loss from an estimated DC resistance (end turns assumed), iron "
+                        "loss optional (FEMM 5 example coefficients for M-19). Never graded PASS.",
+         "options": [imax,
+                     _opt("v_dc", "DC link voltage", "float", d["v_dc"], "V", min=0.1, max=1e5,
+                          hint="phase-voltage limit v_dc / sqrt(3) (linear SVPWM)"),
+                     _opt("speed_max_rpm", "top speed (0 = auto)", "float", 0.0, "rpm", min=0.0, max=200000.0,
+                          hint="0: 3 x base speed, or just past the largest reachable speed"),
+                     _opt("iron_loss", "iron loss", "choice", d["iron_loss"], "-", choices=iron_choices,
+                          labels=[{"m19_femm_example": "M-19, FEMM 5 example coefficients",
+                                   "none": "none (copper loss only)"}[c] for c in iron_choices]),
+                     _opt("fill_factor", "slot fill factor", "float", 0.45, "1", min=0.05, max=0.9,
+                          hint="copper share of the slot area for the resistance estimate"),
+                     grid],
+         "chart": chart, "default": False},
+    ]
 
 
 # torque_vs_slip: slips = [0] + points - 1 log-spaced up to slip_max (same spread as the default sweep)
@@ -323,6 +387,20 @@ def call_spec(offer_id: str, opts: dict, meta: dict) -> tuple[str, list, dict]:
         n = opts["points"]
         cur = [float(f"{opts['i_max'] * k / n:.6g}") for k in range(1, n + 1)]
         return "experiments.inductance", [], {"circuits": list(it.get("circuits") or circuits[:1]), "currents": cur}
+    if offer_id in ("dq_map", "efficiency_map"):
+        kw = {"i_max": opts["i_max"], "poles": int(meta["poles"]), "n_id": opts["grid"], "n_iq": opts["grid"],
+              "rotate_groups": list(meta["rotate_groups"]), **_rotation_kw(meta)}
+        if meta.get("slots"):
+            kw["slots"] = int(meta["slots"])
+        kw["theta0_deg"] = float(meta.get("theta0_deg", 0.0) or 0.0)
+        if offer_id == "dq_map":
+            return "experiments_dqmap.dq_map", [], kw
+        from .. import experiments_dqmap
+
+        kw.update({"v_dc": opts["v_dc"], "speed_max_rpm": opts["speed_max_rpm"] or None,
+                   "iron_loss": None if opts["iron_loss"] == "none" else opts["iron_loss"],
+                   "winding": experiments_dqmap.winding_from_template(meta, fill_factor=opts["fill_factor"])})
+        return "experiments_dqmap.efficiency_map", [], kw
     if offer_id == "torque_vs_slip":
         kw = dict(meta["slip_test"])
         kw["circuits"] = list(kw.get("circuits") or circuits)
@@ -335,10 +413,10 @@ def call_spec(offer_id: str, opts: dict, meta: dict) -> tuple[str, list, dict]:
 
 
 def resolve(name: str) -> Callable[..., dict]:
-    from .. import animation, experiments, experiments_induction
+    from .. import animation, experiments, experiments_dqmap, experiments_induction
 
     mod, fn = name.split(".")
-    return getattr({"experiments": experiments, "animation": animation,
+    return getattr({"experiments": experiments, "animation": animation, "experiments_dqmap": experiments_dqmap,
                     "experiments_induction": experiments_induction}[mod], fn)
 
 
@@ -368,7 +446,8 @@ def snippet(template: str, params: dict, chosen: list[tuple[str, dict]], meta: d
     plist = ",\n".join(f"        {k!r}: {_py(v)}" for k, v in params.items())
     lines = [f'"""Reproduces FEMM Studio job {job_id} with the Python API (femm-agent-suite {version})."""',
              "from pathlib import Path", "",
-             "from femm_agent import animation, diagnostics, experiments, experiments_induction, ipc, templates", "",
+             "from femm_agent import animation, diagnostics, experiments, experiments_dqmap, experiments_induction, ipc, "
+             "templates", "",
              'out = Path("femm-studio-run").resolve()     # any folder', "out.mkdir(exist_ok=True)",
              f'model = (out / "{template}.fem").as_posix()',
              "link = ipc.launch(port=ipc.pick_free_port())", "try:",
@@ -404,6 +483,14 @@ _HEADLINES: dict[str, list[tuple[str, str, str, float]]] = {
     "torque_vs_slip": [("peak torque", "peak_torque_Nm", "N*m", 1.0), ("slip at peak torque", "slip_at_peak", "1", 1.0),
                        ("synchronous speed", "synchronous_speed_rpm", "rpm", 1.0)],
     "force_vs_position": [("force at start", "force_at_start_N", "N", 1.0), ("max |force|", "max_abs_force_N", "N", 1.0)],
+    "dq_map": [("PM flux linkage psi_pm (map)", "psi_pm_Wb", "Wb", 1.0),
+               ("Ld incremental at 0 A", "Ld_incremental_at_0_H", "mH", 1e3),
+               ("Lq incremental at 0 A", "Lq_incremental_at_0_H", "mH", 1e3),
+               ("MTPA torque at i_max", "mtpa_torque_at_i_max_Nm", "N*m", 1.0)],
+    "efficiency_map": [("peak torque", "peak_torque_Nm", "N*m", 1.0), ("base speed", "base_speed_rpm", "rpm", 1.0),
+                       ("max power on the envelope", "max_power_W", "kW", 1e-3),
+                       ("max speed (omitted when unbounded)", "max_speed_rpm", "rpm", 1.0),
+                       ("peak efficiency (estimate)", "peak_efficiency", "%", 100.0)],
     "animation": [("|B| max over frames", "B_max_T", "T", 1.0),
                   ("mean torque over frames", "torque_mean_Nm", "N*m", 1.0)],
 }

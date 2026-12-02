@@ -37,6 +37,10 @@ _ROT = [("femm_experiment_cogging", "experiments.cogging", "zero-current torque 
         ("femm_experiment_torque_vs_angle", "experiments.torque_vs_angle",
          "torque under a dq drive, checked against 3/2 p (psi_d i_q - psi_q i_d)"),
         ("femm_experiment_inductance", "experiments.inductance", "psi_pm, Ld, Lq from d- and q-axis currents"),
+        ("femm_experiment_dq_map", "experiments_dqmap.dq_map",
+         "psi_d, psi_q and torque over an id-iq grid, position-averaged, with integrability and symmetry checks"),
+        ("femm_experiment_efficiency_map", "experiments_dqmap.efficiency_map",
+         "torque-speed envelope (MTPA, field weakening, MTPV) and an efficiency estimate with its doubts"),
         ("femm_animate_rotation", "animation.animate_rotation", "|B| and flux lines over a rotor sweep as a GIF"),
         ("femm_experiment_bh_check", "experiments.bh_check", "magnet operating points (demagnetisation margin)")]
 _FORCE = [("femm_experiment_force_vs_position", "experiments.force_vs_position",
@@ -47,6 +51,7 @@ _FACTS_DEV = "docs/femm5-facts.md, \"Induction, inductor, transformer and soleno
 _FACTS_AGE = "docs/femm5-facts.md, \"Air-gap element with the rotor outside\" (tests/live/test_live_spm_outer_age.py)"
 _FACTS_ENG = "docs/femm5-facts.md, \"Verified by the engineering build\", accuracy against analytic references"
 _FACTS_SECTOR = "docs/femm5-facts.md, \"Sector models\""
+_FACTS_DQ = "docs/femm5-facts.md, \"dq maps, torque-speed envelope and efficiency estimate\" (tests/live/test_live_efficiency_map.py)"
 
 PAGES: dict[str, dict] = {
     "spm": {
@@ -60,6 +65,8 @@ PAGES: dict[str, dict] = {
             ("Ld / Lq", "0.427 / 0.421 mH", "SPM: Ld close to Lq; mutuals reciprocal to 0.4 %", _FACTS_ENG),
             ("1/2 and 1/4 sectors vs full machine (flux linkage, EMF, torque)", "within 0.05 % (inductance 0.12 %)",
              "scale rule x N / x 1", _FACTS_SECTOR),
+            ("dq map (rotor_method age, 7 x 7): dq vs FEM torque; symmetry; integrability", "0.43 %; 0.051 %; 0.015 %",
+             "2 %; 2 %; 5 % of L", _FACTS_DQ),
         ],
         "prompt": "Build the spm template with 36 slots and 6 poles, run cogging with the air-gap element and "
                   "back-EMF at 3000 rpm, and tell me whether the numbers pass the health checks.",
@@ -69,6 +76,8 @@ PAGES: dict[str, dict] = {
     },
     "ipm": {
         "cases": ["ipm_v", "ipm_flat"], "gif": "ipm_v_rotation.gif", "curve": ("ipm_v_cogging.png", "Cogging torque, V magnets"),
+        "extra": ("ipm_v_efficiency_map.png", "Efficiency estimate over speed and torque (copper + iron loss, FEMM 5 example "
+                  "coefficients) and the MTPA / field-weakening trajectory, V magnets, 12 A peak, 170 V dc"),
         "experiments": _ROT,
         "validation": [
             ("mean torque, i_d 0 / i_q 10 A: FEM vs dq formula (V)", "3.53545 / 3.53508 N m", "+0.011 %", _FACTS_TPL),
@@ -79,6 +88,10 @@ PAGES: dict[str, dict] = {
             ("Ld / Lq at i_d = +5, i_q = 5 A (V; flat)", "2.131 / 5.352 mH; 2.654 / 5.392 mH", "saliency Lq/Ld 2.51; 2.03", _FACTS_TPL),
             ("cogging period, peak to peak (V; flat)", "15 deg, 0.695 N m; 15 deg, 0.266 N m", "", _FACTS_TPL),
             ("psi_pm FEM / estimate (V; flat)", "0.951; 0.979", "tolerance 25 %", _FACTS_TPL),
+            ("dq map (V, 7 x 7): dq vs FEM torque; symmetry; integrability", "0.081 %; 0.19 %; 0.0074 %",
+             "2 %; 2 %; 5 % of L", _FACTS_DQ),
+            ("efficiency map (V, 12 A, 170 V dc): base / max speed, peak torque, peak efficiency (estimate)",
+             "3566 / 5152 rpm, 4.434 N m, 96.3 %", "iron loss 1.26 x a tooth-and-yoke hand estimate (factor 2)", _FACTS_DQ),
         ],
         "prompt": "Build an interior-PM motor with V magnets (ipm template, v_angle 110 deg), compute Ld and Lq at "
                   "id = -5 A, iq = 5 A and the torque-angle curve at 10 A, and check the torque against the dq formula.",
@@ -97,6 +110,8 @@ PAGES: dict[str, dict] = {
              "converges from above; torque vs virtual work 4.0-4.3 % RMS", _FACTS_AGE),
             ("open-circuit psi fundamental, phase A", "0.0710927 Wb", "phase balance 0.01 %", _FACTS_TPL),
             ("psi_pm FEM / estimate; gap B1 FEM / estimate", "0.969; 0.978", "tolerance 20 %; 15 %", _FACTS_TPL),
+            ("dq map (7 x 7, gap_side outer): dq vs FEM torque; symmetry; integrability", "0.24 %; 0.34 %; 0.0084 %",
+             "2 %; 2 %; 5 % of L", _FACTS_DQ),
         ],
         "prompt": "Build the outer-rotor spm_outer template with 18 slots and 16 poles, run back-EMF at 500 rpm and "
                   "cogging, and report the winding factor and the health verdict.",

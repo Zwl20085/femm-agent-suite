@@ -769,6 +769,67 @@ rotor); `tests/live/test_live_spm_outer_age.py` repeats them.
   Enabling the check for the air-gap element would turn the 13-step SPM runs of the live suite
   (tests/test_experiments.py, tests/live/test_live_sector.py) into FAILs, so it stays off.
 
+## dq maps, torque-speed envelope and efficiency estimate (0.3.0; same install, build 06Oct2026)
+
+`experiments_dqmap.dq_map` / `efficiency_map` (`femm_experiment_dq_map`, `femm_experiment_efficiency_map`);
+`tests/live/test_live_efficiency_map.py` repeats the numbers below. Default 7 x 7 grid (id -i_max..0,
+iq 0..i_max), 3 rotor positions per point, air-gap element, Studio default limits
+(`offers.pm_drive_defaults`: i_max from 6 A/mm^2 RMS in the slot copper, v_dc for a no-load EMF of
+1/1.3 of the limit at 3000 rpm), resistance from `winding_from_template` (semicircular end turns).
+
+- **Rotor-position averaging over 60 electrical degrees, not one slot pitch.** The dq flux
+  linkages and torque ripple with the 6th harmonic (60 deg elec); the instantaneous FEM torque at
+  one position differs from 3/2 p (psi_d iq - psi_q id) by 7 % (ipm, id 0, iq 10 A) and 11 % (spm)
+  because the dq formula leaves out dW'/dtheta. Over one 60 deg elec span (24 positions) the means
+  agree to 0.01-0.03 % (ipm 3.5356 / 3.5351 N m; spm 1.4283 / 1.4286; spm_outer 5.3216 / 5.3229);
+  3 equally spaced positions (-20, 0, +20 deg elec) are within 0.4 % of the 24-position mean. One
+  slot pitch is 30 deg elec on the 24-slot ipm and 150 deg elec on spm_outer, which does not cancel
+  the 6th harmonic, so the span is 60 deg elec (`span_deg_elec`).
+- **Map checks** (tolerances fixed in `dqmap` before the first run):
+
+  | model | dq vs FEM torque RMS (2 %) | symmetry in iq, 2 points (2 %) | integrability (5 % of L) | map vs full-period mean at 9 points (2 %) |
+  |---|---|---|---|---|
+  | ipm (V) | 0.081 % | 0.19 % | 0.0074 % | 0.042 % |
+  | spm (age) | 0.43 % | 0.051 % | 0.015 % | 0.048 % |
+  | spm_outer | 0.24 % | 0.34 % | 0.0084 % | 0.033 % |
+
+- **Off-grid points.** Five (id, iq) points between grid nodes (fractions (-0.25, 0.45), (-0.6, 0.75),
+  (-0.9, 0.3), (-0.1, 0.9), (-0.75, 0.55) of i_max), solved directly with the same 3 positions:
+  interpolated psi_d, psi_q (relative to |psi|) and torque agree within 0.003 % (ipm, 12 A) and
+  0.001 % (spm, 11 A). Caveat: at these currents the maps are nearly linear; even bilinear
+  interpolation is within 0.013 % on the ipm, so this does not exercise strong saturation (the
+  spline's error on a hard knee is in `tests/test_performance.py`: 2 % on a 7-point axis).
+
+- **Iron loss.** The FEMM 5 materials library carries no loss coefficients (M-19 14 mil: sigma
+  1.923 MS/m, lamination 0.3556 mm, fill 0.955, `Phi_h` 0). The core-loss example shipped with FEMM 5,
+  `examples/mySPMLossScriptAGB.py` (D. Meeker), uses for its "M-19 Steel" ch = 143 W/(m^3 T^2 Hz),
+  ce = 0.530 W/(m^3 T^2 Hz^2), loss per harmonic (ch f + ce f^2) |B_k|^2 summed over both components
+  and divided by the stacking factor; this is the preset `m19_femm_example` (cited, not fitted to
+  the 14 mil library curve). The classical eddy coefficient from the library data, pi^2 sigma d^2 / 6,
+  is 0.40 W/(m^3 T^2 Hz^2), so the example's ce includes ~30 % excess loss. The estimate needs a
+  fixed mesh (air-gap element): element B waveforms over one electrical period (36 positions on
+  the 24/4 ipm, 24 on spm and spm_outer) at 3 x 3 (id, iq) points.
+  Check against a hand estimate (kh f + ke f^2)(B1_tooth^2 V_teeth + B1_yoke^2 V_yoke) / fill, B1 the
+  fundamental at the mid-tooth and mid-yoke element, at (id 0, iq i_max) and the base-speed
+  frequency, factor 2 stated beforehand: ipm 18.02 W vs 14.32 W (ratio 1.26; B1 tooth 1.20 T,
+  yoke 1.21 T, 118.9 Hz); spm 8.99 vs 6.13 W (1.47; 1.11 / 0.75 T, 133.5 Hz). The FEM-based value is
+  higher as expected (harmonics, tooth tips, non-uniform B).
+- **Results at the defaults** (estimates; copper + iron loss):
+
+  | model | i_max / v_dc | R (est.) | base speed | max speed | peak torque | max power | peak efficiency | solves / time |
+  |---|---|---|---|---|---|---|---|---|
+  | ipm (V) | 12 A / 170 V | 0.309 ohm | 3566 rpm | 5152 rpm | 4.434 N m | 1700 W | 96.3 % | 478 / 380 s |
+  | spm (age) | 11 A / 72 V | 0.130 ohm | 4005 rpm | 4627 rpm | 1.572 N m | 662 W | 95.8 % | 370 / 93 s |
+  | spm_outer | Studio defaults | (est.) | 3979 rpm | 4211 rpm | 1.600 N m | | 93.8 % | 370 / 282 s |
+
+  All three have a finite maximum speed (psi_pm / Ld well above i_max). The verdict is CHECK by
+  design: `efficiency_is_an_estimate` is informational and `doubts` lists the neglected losses.
+- **Closed forms** (offline, `tests/test_performance.py`): MTPA angle, torque at I_max and base
+  speed (R = 0 and R > 0), the field-weakening envelope with Ld = Lq both for psi_m < L I_max
+  (torque at every speed, MTPV branch 3/2 p psi_m V / (w L)) and psi_m > L I_max (w_max = V /
+  (psi_m - L I_max)), and a salient R > 0 field-weakening point against an independent bisection,
+  all within 0.5 %; the spline is exact for these linear maps, the fine-mesh search adds ~1e-5.
+
 ## Open questions (unverified)
 
 None left from the 0.2.0 audit. Section 9 above lists older items; the ones settled live are marked

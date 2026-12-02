@@ -1,6 +1,6 @@
 ---
 name: femm-experiments
-description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_experiment_torque_vs_slip, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, AC impedance sweeps, induction motor torque-slip curves, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor, induction motor or PM motor in FEMM.
+description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_experiment_torque_vs_slip, femm_experiment_dq_map, femm_experiment_efficiency_map, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, PM flux-linkage maps, torque-speed envelopes and efficiency maps, AC impedance sweeps, induction motor torque-slip curves, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor, induction motor or PM motor in FEMM.
 ---
 
 # FEMM experiments: standard tests with built-in checks
@@ -54,6 +54,8 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_parametric` | `cases` [{name, params, commands}], `outputs` [{kind: point/block/circuit/gap/line/expr, ...}], `template` | one row per case | collected errors per case |
 | `femm_experiment_bh_check` | `min_fraction` (0.2) | per magnet label: mean and min B_m along magdir, H_m, Pc, B_m/Br | min B_m >= 0.2 Br (demagnetisation risk) |
 | `femm_experiment_torque_vs_slip` | `slips` (>= 0), `frequency` (supply Hz), `current` (peak A), `poles`, `circuits`, `rotor_groups`, `bar_groups`, `rotor_angles` | per slip: WST torque, torque from bar loss / (s w_sync), torque from the stator flux linkages, bar and rotor loss, psi per phase, psi/A, V/A and power factor at the supply frequency, phase R | T w_sync s = bar loss (5 %), three-phase flux balance (3 %), T(0) <= 1 % of peak, single maximum on 0 < s <= 1 |
+| `femm_experiment_dq_map` | `i_max` (peak A), `poles`, `n_id`/`n_iq` (7), `positions` (3), `method`, `gap_boundary`, `gap_side`, `slots` | psi_d, psi_q, FEM and dq torque per grid point (id_min..0 x 0..iq_max, iq < 0 mirrored), psi_pm, incremental Ld/Lq, MTPA torque at i_max, `files.map_npz` | dq vs FEM torque (2 % RMS), symmetry in iq at 2 solved points (2 %), integrability d psi_d/d iq = d psi_q/d id (5 % of L) |
+| `femm_experiment_efficiency_map` | `i_max`, `v_dc` or `v_max`, `r_phase` or `winding`, `iron_loss` (null / "m19_femm_example" / {kh, ke, kex}), `speed_max_rpm`, `map_path` or the dq_map options | per (speed, torque): id, iq, \|i\|, \|v\|, pf, losses, efficiency, region; `envelope`, `mtpa`, base / max speed, `doubts` | the map checks + map vs full-period mean at the loss points (2 %); `efficiency_is_an_estimate` (always informational: never PASS) |
 | `femm_build_benchmark` | `kind` (ccore, coilgun, spm, round_wire), `path`, `params` (spm: `{"sector": N}` for 1/N of the machine, AGE route) | a saved, validated model + groups, circuits, analytic estimates (sector: `scale_to_full_machine`) | (the anchors below) |
 
 Units: moves in problem units, angles in mechanical degrees, forces N, torque N*m, flux linkage
@@ -139,6 +141,33 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   phases (0.7 %); the check is a hard one then. The gap mesh decides T(0): 0.15 mm (3 layers in 0.5 mm)
   gives 0.35 % of the peak. About 9 s per solve on the 60k-element default; ten slips take 1.5 min.
   Stator V/A and power factor leave out end-winding leakage and end rings.
+
+## Torque-speed and efficiency map (PM machines)
+
+- **What it is.** Static solves only (FEMM has no transient solver): `femm_experiment_dq_map` measures
+  psi_d(id, iq), psi_q(id, iq) and the FEM torque on a grid; `femm_experiment_efficiency_map` uses it
+  (measured in the same call, or `map_path` = a dq_map's `files.map_npz`) with the drive limits:
+  `i_max` (peak phase A), `v_dc` (V_max = V_dc / sqrt(3), linear SVPWM) or `v_max`, and `r_phase` or
+  `winding` (DC estimate; the 2D model has no end winding, so `end_length_mm` must be given;
+  `experiments_dqmap.winding_from_template(meta)` assumes semicircular end turns). Every (speed,
+  torque) takes the minimum-current point inside both limits, so MTPA, field weakening and MTPV come
+  out of one rule; rows carry `region`.
+- **Positions.** Each grid point is the mean over 3 rotor positions across 60 deg elec, NOT one slot
+  pitch: the dq torque ripples with the 6th harmonic, a single position is up to 11 % off the mean
+  (the dq formula misses dW'/dtheta), 3 positions are within 0.4 %.
+- **Checks you will see**: `torque_dq_vs_fem` (2 %), `dq_symmetry_in_iq` (2 solves at -iq, 2 %),
+  `dq_map_integrability` (5 % of L), `dq_map_vs_period_mean` (2 %, with iron loss). On ipm, spm and
+  spm_outer all are below 0.5 %. A FAIL means the map itself is wrong (convention, rotor side,
+  circuits): fix it before reading efficiencies.
+- **Losses are an estimate.** `iron_loss=None` gives a copper-loss-only map, labelled so in the
+  summary, plot title and `doubts`. `iron_loss="m19_femm_example"` uses the only citable coefficients
+  available (the core-loss example shipped with FEMM 5; the materials library has no loss data); pass
+  `{kh, ke, kex, source}` for your steel. Iron loss needs `method="age"` (fixed mesh) and costs
+  loss_grid^2 x one electrical period of solves (ipm: 324 of 478 solves, 6 min in all; spm 1.5 min).
+  The verdict is CHECK at best (`efficiency_is_an_estimate` is informational); report the
+  efficiency with its `doubts` (magnet eddy, PWM, AC copper, stray loss neglected; R estimated).
+- **Torque axis** is the electromagnetic torque (`torque_source` "dq" default, keeps P_in = P_mech + P_cu
+  exactly; "fem" interpolates the FEM torque). Motoring only.
 
 Calls and anchors for each benchmark: `references/anchors.md`.
 

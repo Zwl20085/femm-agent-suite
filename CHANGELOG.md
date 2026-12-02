@@ -7,7 +7,7 @@ and agents share; six new parametric models (two PM machines, an induction motor
 transformer, a solenoid), a winding designer, an induction-motor torque-slip experiment, live
 progress for every experiment, a rotor-rotation animation, and a local web GUI. Measured live on
 FEMM 5 build 06Oct2026; numbers in `docs/femm5-facts.md` ("Machine templates", "Induction, inductor,
-transformer and solenoid templates", "Air-gap element with the rotor outside"). 96 MCP tools.
+transformer and solenoid templates", "Air-gap element with the rotor outside"). 98 MCP tools.
 
 Templates
 
@@ -87,6 +87,33 @@ Experiments
 - `mutual_reciprocity` of the inductance matrix is informational for a nonlinear or PM model (secant
   mutuals at one test current per winding are not the same ampere-turns; M12(0.1 A) = M21(0.05 A)
   on the M-19 transformer) and stays a hard 3 % check for linear models.
+
+Torque-speed and efficiency map (PM machines)
+
+- `dqmap.py` and `experiments_dqmap.dq_map` / `femm_experiment_dq_map`: flux-linkage map psi_d(id,
+  iq), psi_q(id, iq) and the FEM torque on a grid, each point the mean of 3 rotor positions over 60
+  electrical degrees (one period of the dq ripple; measured: 3 positions within 0.4 % of the
+  full-period mean, one position up to 11 % off); iq < 0 mirrored and verified by 2 solves at -iq.
+  Checks: `torque_dq_vs_fem` (2 % RMS), `dq_symmetry_in_iq` (2 %), `dq_map_integrability`
+  (d psi_d/d iq = d psi_q/d id, 5 % of the self incremental inductance, fixed before measuring).
+  Map saved as `flux_map.npz` + `.json` with its conventions.
+- `performance.py` (pure, numpy): tensor cubic-spline interpolation of the map, MTPA, base speed,
+  maximum speed (or unbounded), minimum-current operating point per (speed, torque) inside the
+  current and voltage limits (MTPA, field weakening and MTPV from one rule), envelope, copper loss,
+  DC phase resistance estimate with an end-winding length, iron-loss law (kh f + ke f^2) B^2 +
+  kex (f B)^1.5 per harmonic with coefficients as inputs. Tested against closed forms of a linear
+  machine (R = 0 and R > 0, both field-weakening cases) within 0.5 %.
+- `experiments_dqmap.efficiency_map` / `femm_experiment_efficiency_map`: torque-speed envelope with
+  power, efficiency estimate over speed and torque, operating trajectory, from a measured or reused
+  map (`map_path`); V_max = V_dc / sqrt(3) (linear SVPWM, stated); iron loss optional, from element B
+  waveforms over one electrical period at 3 x 3 operating points (air-gap element only), preset
+  `m19_femm_example` = the coefficients of the core-loss example shipped with FEMM 5 (the materials
+  library has none). Never PASS (`efficiency_is_an_estimate` is informational) and always `doubts`.
+  Live on ipm / spm / spm_outer: every map check passes, 5 off-grid points within 0.003 % of a direct solve (the maps are nearly linear at the default currents), iron loss
+  1.26 / 1.47 x a tooth-and-yoke hand estimate (`docs/femm5-facts.md`, "dq maps").
+- Studio offers both for machines with poles, three circuits and a magnet (iron loss only with an
+  air-gap element); `reporting.doubts` carries an experiment's own `doubts`; `Run.finish(extra=)`;
+  example `examples/templates/run_efficiency_map.py`; gallery image `ipm_v_efficiency_map.png`. 98 tools.
 
 Animation
 

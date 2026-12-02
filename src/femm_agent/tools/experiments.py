@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import benchmarks, experiments, experiments_core, experiments_induction, templates
+from .. import benchmarks, experiments, experiments_core, experiments_dqmap, experiments_induction, templates
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, envelope, run_tool
 
@@ -305,6 +305,78 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             rotor_groups=tuple(rotor_groups or (1, 4)), bar_groups=tuple(bar_groups or (4,)), rotor_angles=rotor_angles,
             center=tuple(center or (0.0, 0.0))),
             need="document")
+
+    @mcp.tool()
+    def femm_experiment_dq_map(i_max: float, poles: int | None = None, pole_pairs: int | None = None,
+                               id_min: float | None = None, iq_max: float | None = None, n_id: int = 7, n_iq: int = 7,
+                               positions: int = 3, span_deg_elec: float = 60.0, method: str = "age",
+                               gap_boundary: str | None = None, gap_side: str = "inner",
+                               rotate_groups: list[int] | None = None, torque_groups: list[int] | None = None,
+                               center: list[float] | None = None, circuits: list[str] | None = None,
+                               theta0_deg: float = 0.0, mirror: bool = True, slots: int | None = None,
+                               session: str = "main") -> dict:
+        """Flux-linkage map of a 3-phase PM machine: psi_d(id, iq), psi_q(id, iq) and torque on an
+        n_id x n_iq grid, id from id_min (default -i_max) to 0, iq from 0 to iq_max (default i_max); amperes
+        are PEAK phase current, amplitude-invariant dq, theta_e = p * rotor angle + theta0_deg (templates: 0,
+        d-axis on phase A). Each point = mean over `positions` rotor angles spread over `span_deg_elec`
+        (default 3 over 60 deg elec, one period of the dq ripple; a single position can be 11 % off).
+        method='age' (default) turns the rotor side of air-gap boundary `gap_boundary` ('AGE' on the
+        templates; `gap_side`='outer' for spm_outer) and reads the gap torque; method='rotate' rotates
+        `rotate_groups` (WST torque on `torque_groups`). Give exactly one of `poles` (2p) or `pole_pairs`.
+        iq < 0 is mirrored (psi_d even, psi_q odd) and verified at 2 points (mirror=False solves both signs).
+        Checks: torque_dq_vs_fem (3/2 p (psi_d iq - psi_q id) vs FEM, 2 %), dq_symmetry_in_iq (2 %),
+        dq_map_integrability (d psi_d/d iq = d psi_q/d id, 5 %). Cost: n_id * n_iq * positions + 6 solves
+        (7 x 7: 153; ~0.2-0.7 s each on the templates). Returns psi_pm, incremental Ld/Lq, MTPA torque at
+        i_max, files.map_npz (reuse: femm_experiment_efficiency_map(map_path=...)), plots. Example:
+        femm_experiment_dq_map(i_max=12, poles=4, gap_boundary="AGE", slots=24)."""
+        return run_tool(ctx, session, lambda s: _run(
+            s, experiments_dqmap.dq_map, i_max=i_max, poles=poles, pole_pairs=pole_pairs, id_min=id_min,
+            iq_max=iq_max, n_id=n_id, n_iq=n_iq, positions=positions, span_deg_elec=span_deg_elec, method=method,
+            gap_boundary=gap_boundary, gap_side=gap_side, rotate_groups=tuple(rotate_groups or (1,)),
+            torque_groups=torque_groups, center=tuple(center or (0.0, 0.0)),
+            circuits=tuple(circuits or ("A", "B", "C")), theta0_deg=theta0_deg, mirror=mirror, slots=slots),
+            need="document")
+
+    @mcp.tool()
+    def femm_experiment_efficiency_map(i_max: float, v_dc: float | None = None, v_max: float | None = None,
+                                       r_phase: float | None = None, winding: dict | None = None,
+                                       speed_max_rpm: float | None = None, iron_loss: str | dict | None = None,
+                                       poles: int | None = None, pole_pairs: int | None = None,
+                                       slots: int | None = None, n_speeds: int = 41, n_torques: int = 25,
+                                       loss_grid: int = 3, loss_steps: int | None = None, mech_loss_W: float = 0.0,
+                                       mech_loss_W_per_rpm: float = 0.0, map_path: str | None = None,
+                                       torque_source: str = "dq", method: str = "age",
+                                       gap_boundary: str | None = None, gap_side: str = "inner",
+                                       rotate_groups: list[int] | None = None, n_id: int = 7, n_iq: int = 7,
+                                       positions: int = 3, center: list[float] | None = None,
+                                       theta0_deg: float = 0.0, session: str = "main") -> dict:
+        """Torque-speed envelope and efficiency ESTIMATE of a PM synchronous machine (motoring, steady
+        state, sinusoidal currents) from a flux-linkage map: measured here (same options as
+        femm_experiment_dq_map) or reused with `map_path` (a dq_map result's files.map_npz). Limits: `i_max`
+        (peak phase A) and `v_dc` (v_max = v_dc/sqrt(3), linear SVPWM) or `v_max` (peak phase V). Phase
+        resistance: `r_phase` (ohm) or `winding` = {turns_per_phase, slot_area_mm2, conductors_per_slot,
+        stack_mm, end_length_mm, fill_factor?, temperature_c?} (DC estimate; the 2D model has no end
+        winding, so end_length_mm is required). Every (speed, torque) uses the minimum-current point inside
+        both limits: MTPA below base speed, field weakening and MTPV above. `iron_loss`: null = copper-loss-
+        only map (labelled so); 'm19_femm_example' = coefficients of the FEMM 5 core-loss example
+        (examples/mySPMLossScriptAGB.py, M-19, ch 143, ce 0.53); or {kh, ke, kex, source} in W/m^3 units.
+        Iron loss needs method='age': loss_grid^2 operating points each swept over one electrical period
+        (loss_steps rotor positions, default >= 24 and >= 3 Q/p: give `slots`), element B harmonics ->
+        (kh f + ke f^2) B^2, interpolated over id-iq. Optional mechanical loss mech_loss_W + mech_loss_W_per_rpm
+        * rpm. Returns rows per operating point (speed, torque, id, iq, |i|, |v|, pf, losses, efficiency,
+        region MTPA/FW/MTPV), `envelope`, `mtpa`, summary (base speed, max speed or unbounded, peak torque /
+        power / efficiency, loss model), `doubts` (always: estimate, neglected magnet/PWM/AC/stray loss) and
+        plots (envelope, efficiency, trajectory, flux). The verdict is never PASS (loss models unvalidated).
+        Example: femm_experiment_efficiency_map(i_max=12, v_dc=300, poles=4, slots=24, gap_boundary="AGE",
+        r_phase=0.3, iron_loss="m19_femm_example")."""
+        return run_tool(ctx, session, lambda s: _run(
+            s, experiments_dqmap.efficiency_map, i_max=i_max, v_dc=v_dc, v_max=v_max, r_phase=r_phase,
+            winding=winding, speed_max_rpm=speed_max_rpm, iron_loss=iron_loss, poles=poles, pole_pairs=pole_pairs,
+            slots=slots, n_speeds=n_speeds, n_torques=n_torques, loss_grid=loss_grid, loss_steps=loss_steps,
+            mech_loss_W=mech_loss_W, mech_loss_W_per_rpm=mech_loss_W_per_rpm, map_path=map_path,
+            torque_source=torque_source, method=method, gap_boundary=gap_boundary, gap_side=gap_side,
+            rotate_groups=tuple(rotate_groups or (1,)), n_id=n_id, n_iq=n_iq, positions=positions,
+            center=tuple(center or (0.0, 0.0)), theta0_deg=theta0_deg), need="document")
 
     @mcp.tool()
     def femm_build_benchmark(kind: str, path: str | None = None, params: dict | None = None,

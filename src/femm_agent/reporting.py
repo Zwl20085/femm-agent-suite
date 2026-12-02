@@ -252,6 +252,8 @@ def doubts(*, experiments: Iterable[dict] = (), checks: Iterable[dict] = (), mod
         if hs.get("failed"):
             out.append(f"experiment {e.get('experiment')} has failing checks: {hs.get('failing')} "
                        f"({(e.get('files') or {}).get('json', 'no file')})")
+        for d in e.get("doubts") or []:      # an experiment's own limits (e.g. efficiency_map: estimate, neglected losses)
+            out.append(f"{e.get('experiment')}: {d}")
     return out
 
 
