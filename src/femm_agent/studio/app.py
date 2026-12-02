@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import __version__, femfile, templates
+from .. import __version__, femfile, plotting, templates
 from . import geometry, offers
 
 MAX_EVENTS = 20000
@@ -245,8 +245,12 @@ class Studio:
     ``femm_available()`` says whether FEMM 5 is installed (both injectable for tests)."""
 
     def __init__(self, work_dir: str | Path, engine_factory: Callable[[str], Any] | None = None,
-                 femm_available: Callable[[], bool] | None = None, solve_timeout: float = SOLVE_TIMEOUT):
+                 femm_available: Callable[[], bool] | None = None, solve_timeout: float = SOLVE_TIMEOUT,
+                 dark_images: bool = True):
         self.work_dir = Path(work_dir).resolve()
+        # every job PNG also gets a dark twin (plotting.dark_companions) that the page shows in its dark theme;
+        # the files listed for download stay light
+        self.dark_images = dark_images
         self.jobs_dir = self.work_dir / "jobs"
         self.preview_dir = self.work_dir / "preview"
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -419,6 +423,17 @@ class Studio:
         job = self.get(job_id)
         return {"job": job.info(), "result": job.result, "position": self._position(job)}
 
+    def compare(self, job_a: str, job_b: str) -> dict:
+        """Job B against job A (both finished, still in memory): see ``compare_jobs``."""
+        if job_a == job_b:
+            raise StudioError("a job compared with itself", "Pick a different finished job to compare with.")
+        a, b = self.get(job_a), self.get(job_b)
+        for j in (a, b):
+            if j.result is None or not j.terminal:
+                raise StudioError(f"job {j.id} has no result yet ({j.state})",
+                                  "Compare finished jobs: wait for the run to end.", status=409)
+        return compare_jobs(a, b)
+
     def cancel(self, job_id: str) -> dict:
         job = self.get(job_id)
         with self.qcond:
@@ -470,7 +485,8 @@ class Studio:
             for j in list(self.queue):
                 j.emit({"type": "queued", "position": self._position(j)})
             try:
-                self._run(job)
+                with plotting.dark_companions(self.dark_images):
+                    self._run(job)
             except Exception:                       # never let the worker die
                 job.state = "failed"
                 job.error = {"message": "internal error", "hint": traceback.format_exc(limit=4)}
@@ -593,6 +609,7 @@ class Studio:
                                         __version__, job.id)
         (job.dir / "reproduce.py").write_text(res["snippet"], encoding="utf-8")
         res["files"] = _listing(job)
+        res["dark"] = _dark_twins(job, res["files"])
         res["timing"] = {"total_s": round(time.time() - (job.started or job.created), 3),
                          "solve_s": res.get("solve_s")}
         job.result = _jsonable(res)
@@ -601,6 +618,133 @@ class Studio:
         job.finished = time.time()
         job.stage = None
         job.emit({"type": "done", "state": state, "error": job.error, "verdict": res["verdict"]})
+
+
+# ============================================================================= job vs job
+
+COMPARE_MAX_SUMMARY = 200
+
+
+def combined_verdict(*verdicts: Any) -> str:
+    """Verdict of a number derived from several checked numbers (a difference): FAIL if any is FAIL,
+    PASS only if all are PASS, otherwise CHECK (a delta between unchecked numbers is unchecked)."""
+    vs = [v if v in ("PASS", "CHECK", "FAIL") else "CHECK" for v in verdicts]
+    if "FAIL" in vs:
+        return "FAIL"
+    return "PASS" if vs and all(v == "PASS" for v in vs) else "CHECK"
+
+
+def _num(v: Any) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v) if math.isfinite(v) else None
+
+
+def _experiment_output(job: Job, x: dict) -> dict:
+    """An experiment's full output from the JSON file it wrote in the job folder (the path comes from the
+    job's own result, never from the request), else the compact copy kept with the result."""
+    rel = (x.get("files") or {}).get("json")
+    if isinstance(rel, str) and rel:
+        root = job.dir.resolve()
+        try:
+            p = (root / rel).resolve(strict=True)
+            if root in p.parents and p.is_file():
+                return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return {k: x.get(k) for k in ("experiment", "summary", "columns", "rows", "health", "health_summary", "timing")}
+
+
+def _curve(x: dict, chart: dict | None) -> list[list[float]] | None:
+    """[[x, y], ...] of a line chart from the compact rows (None for grid charts or missing columns)."""
+    if not chart or chart.get("kind", "line") != "line":
+        return None
+    cols = x.get("columns") or []
+    if chart.get("x") not in cols or chart.get("y") not in cols:
+        return None
+    ix, iy = cols.index(chart["x"]), cols.index(chart["y"])
+    pts = []
+    for r in x.get("rows") or []:
+        if max(ix, iy) < len(r):
+            px, py = _num(r[ix]), _num(r[iy])
+            if px is not None and py is not None:
+                pts.append([px, py])
+    return pts
+
+
+def compare_jobs(a: Job, b: Job) -> dict:
+    """Job B against job A: changed parameters, headline numbers matched by quantity with B - A and the
+    verdict of the difference (``combined_verdict`` of both numbers' verdicts), every common experiment
+    through ``reporting.compare_results`` (summary values and columns) with both curves of its live chart,
+    and both jobs' doubts. Pure apart from reading the experiments' own JSON files in the two job folders."""
+    from .. import reporting
+
+    ra, rb = a.result or {}, b.result or {}
+    pa = {p["name"]: p for p in ra.get("params_used") or []}
+    pb = {p["name"]: p for p in rb.get("params_used") or []}
+    params = []
+    for name in list(pa) + [n for n in pb if n not in pa]:
+        va, vb = pa.get(name, {}).get("value"), pb.get(name, {}).get("value")
+        if name not in pa or name not in pb or not _same(va, vb):
+            params.append({"name": name, "a": va, "b": vb, "unit": (pa.get(name) or pb.get(name) or {}).get("unit", ""),
+                           "only": "a" if name not in pb else ("b" if name not in pa else None)})
+
+    def key(h: dict) -> tuple:
+        return (h.get("source"), h.get("label"), h.get("unit"))
+
+    ha = {key(h): h for h in ra.get("headline") or []}
+    hb = {key(h): h for h in rb.get("headline") or []}
+    for res, hs in ((ra, ha), (rb, hb)):
+        f = res.get("field") or {}
+        if _num(f.get("B_max_T")) is not None:
+            hs[("field map", "|B| max (element)", "T")] = {"label": "|B| max (element)", "value": f["B_max_T"], "unit": "T",
+                                                          "verdict": res.get("verdict"), "source": "field map"}
+    headline = []
+    for k in list(ha) + [k for k in hb if k not in ha]:
+        x, y = ha.get(k), hb.get(k)
+        va, vb = _num((x or {}).get("value")), _num((y or {}).get("value"))
+        row = {"label": (x or y)["label"], "source": (x or y).get("source"), "unit": (x or y).get("unit"),
+               "a": va, "b": vb, "verdict_a": (x or {}).get("verdict"), "verdict_b": (y or {}).get("verdict"),
+               "diff": None, "rel_pct": None}
+        if va is not None and vb is not None:
+            row["diff"] = vb - va
+            row["rel_pct"] = (vb - va) / abs(va) * 100.0 if va else None
+            row["verdict"] = combined_verdict(row["verdict_a"], row["verdict_b"])
+        else:
+            row["verdict"] = None                 # only in one job: no difference to grade
+        headline.append(row)
+
+    exa, exb = ra.get("experiments") or {}, rb.get("experiments") or {}
+    experiments = []
+    for oid in [o for o in exa if o in exb]:
+        xa, xb = exa[oid], exb[oid]
+        chart = a.charts.get(oid) or b.charts.get(oid)
+        cmp = reporting.compare_results(_experiment_output(a, xa), _experiment_output(b, xb), label_a="a", label_b="b")
+        summary = cmp["summary"]
+        experiments.append({
+            "id": oid, "title": (chart or {}).get("title") or oid,
+            "verdict_a": xa.get("verdict"), "verdict_b": xb.get("verdict"),
+            "verdict": combined_verdict(xa.get("verdict"), xb.get("verdict")),
+            "options_a": xa.get("options"), "options_b": xb.get("options"),
+            "summary": summary[:COMPARE_MAX_SUMMARY], "summary_truncated": len(summary) > COMPARE_MAX_SUMMARY,
+            "columns": cmp["columns"], "n_differences": cmp["n_differences"], "same_within_rtol": cmp["same_within_rtol"],
+            "rtol": cmp["rtol"],
+            "curve": None if _curve(xa, chart) is None else {
+                "x": chart["x"], "y": chart["y"], "xlabel": chart.get("xlabel"), "ylabel": chart.get("ylabel"),
+                "a": _curve(xa, chart), "b": _curve(xb, chart) or []},
+        })
+    doubts = [f"A ({a.id}): {d}" for d in ra.get("doubts") or []] + [f"B ({b.id}): {d}" for d in rb.get("doubts") or []]
+    verdict = combined_verdict(ra.get("verdict"), rb.get("verdict"))
+    if verdict != "PASS":
+        doubts.insert(0, f"the model health of the two jobs is {ra.get('verdict')} / {rb.get('verdict')}, so the "
+                         f"comparison as a whole is {verdict}; each difference carries the weaker verdict of the checks "
+                         "behind its two numbers")
+    return _jsonable({
+        "a": {"id": a.id, "template": a.template, "verdict": ra.get("verdict"), "experiments": list(exa)},
+        "b": {"id": b.id, "template": b.template, "verdict": rb.get("verdict"), "experiments": list(exb)},
+        "same_template": a.template == b.template, "verdict": verdict, "params": params, "headline": headline,
+        "experiments": experiments, "only_a": [o for o in exa if o not in exb], "only_b": [o for o in exb if o not in exa],
+        "doubts": doubts})
 
 
 def _rule_verdict(c: dict) -> str:
@@ -640,10 +784,26 @@ def _compact(job: Job, oid: str, opts: dict, r: dict, meta: dict) -> dict:
             "headline": offers.headline(oid, r, meta), "raw": r}
 
 
+def _is_dark_twin(p: Path) -> bool:
+    return p.name.lower().endswith(".dark.png")
+
+
+def _dark_twins(job: Job, files: list[dict]) -> dict[str, str]:
+    """{light png: its dark twin} for the listed PNGs that have one (the page swaps them in its dark theme)."""
+    out = {}
+    for f in files:
+        if f["kind"] == "png":
+            twin = plotting.dark_path(job.dir / f["path"])
+            if twin.is_file():
+                out[f["path"]] = twin.relative_to(job.dir).as_posix()
+    return out
+
+
 def _listing(job: Job) -> list[dict]:
+    """Downloadable files of the job (dark twins of PNGs are left out: downloads stay light)."""
     out = []
     for p in sorted(job.dir.rglob("*")):
-        if p.is_file() and p.suffix.lower() in (".csv", ".json", ".png", ".gif", ".fem", ".py"):
+        if p.is_file() and p.suffix.lower() in (".csv", ".json", ".png", ".gif", ".fem", ".py") and not _is_dark_twin(p):
             rel = p.relative_to(job.dir).as_posix()
             out.append({"path": rel, "bytes": p.stat().st_size, "kind": p.suffix.lower().lstrip(".")})
     return out

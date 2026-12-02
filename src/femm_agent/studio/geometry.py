@@ -7,6 +7,7 @@ contains it, so the page can fill each region by material class. Nothing here ta
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from .. import femfile
@@ -31,6 +32,42 @@ def material_class(mat: dict | None, name: str | None, circuit: str | None = Non
     if circuit or float(mat.get("Sigma") or 0) >= 1.0:       # MS/m: copper, aluminium
         return "copper"
     return "air"
+
+
+# |cos| of the angle between magnetisation and radius above which a magnet counts as outward / inward
+POLARITY_COS = 0.35
+_THETA = re.compile(r"^\s*theta\s*(?:([+-])\s*([0-9]+(?:\.[0-9]*)?))?\s*$", re.IGNORECASE)
+
+
+def magnet_direction(magdir: Any, formula: Any, x: float, y: float) -> float | None:
+    """Magnetisation angle (deg) at the label: the number, or a FEMM formula of the form ``theta``,
+    ``theta + c`` / ``theta - c`` evaluated at the label's polar angle; None for other formulas."""
+    if isinstance(formula, str) and formula.strip():
+        m = _THETA.match(formula)
+        if not m:
+            return None
+        c = float(m.group(2) or 0.0) * (-1.0 if m.group(1) == "-" else 1.0)
+        return math.degrees(math.atan2(y, x)) + c
+    try:
+        return float(magdir)
+    except (TypeError, ValueError):
+        return None
+
+
+def magnet_polarity(x: float, y: float, direction_deg: float | None, axisymmetric: bool = False) -> str:
+    """'out' | 'in' | 'side' from the magnetisation direction relative to the radius at the label.
+
+    Planar models: the radius from the origin (the machine centre in every template), so for a V or
+    any other non-radial magnet the radial component decides: cos(magdir - polar angle) > 0.35 is
+    'out' (points away from the centre), < -0.35 'in', in between (within about 70 deg of the tangent)
+    'side'. Axisymmetric models: the same test against +r (the x axis). Unknown direction: 'side'."""
+    if direction_deg is None:
+        return "side"
+    ref = 0.0 if axisymmetric else math.atan2(y, x)
+    if not axisymmetric and math.hypot(x, y) < 1e-12:
+        return "side"
+    c = math.cos(math.radians(direction_deg) - ref)
+    return "out" if c > POLARITY_COS else ("in" if c < -POLARITY_COS else "side")
 
 
 def _r(v: float) -> float:
@@ -256,6 +293,9 @@ def preview_geometry(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> dict
             d["magdir"] = lab.get("magdir", 0.0)
             if "magdir_formula" in lab:
                 d["magdir_formula"] = lab["magdir_formula"]
+            direction = magnet_direction(d["magdir"], lab.get("magdir_formula"), lab["x"], lab["y"])
+            d["direction"] = None if direction is None else _r(direction)      # the arrow; None: formula not drawn
+            d["polarity"] = magnet_polarity(lab["x"], lab["y"], direction, model.problem_type == "axisymmetric")
         labels.append(d)
     prims = primitives(model)                  # one walk over segments and arcs for faces and boundaries
     verts, edges = planar_graph(model, arc_step_deg, prims)
@@ -287,7 +327,8 @@ def preview_geometry(model: femfile.FemmFile, arc_step_deg: float = 3.0) -> dict
         out_faces.append({"pts": [[_r(verts[i][0]), _r(verts[i][1])] for i in f["loop"]], "area": f["area"],
                           "label": li, "class": lab["class"] if lab else None,
                           "material": lab["material"] if lab else None, "circuit": lab["circuit"] if lab else None,
-                          "turns": lab["turns"] if lab else None, "group": lab["group"] if lab else None})
+                          "turns": lab["turns"] if lab else None, "group": lab["group"] if lab else None,
+                          "polarity": lab.get("polarity") if lab else None})
     bdry = boundary_polylines(model, arc_step_deg, prims)
     bb = model.bounding_box()
     used = {lab["material"] for lab in labels}
