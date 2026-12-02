@@ -82,10 +82,11 @@ cd /tmp/femm-export
 /tmp/femm-build/bin/python -m twine check --strict dist/*
 ```
 
-Build from an export of the commit (as above, or a fresh clone), not from a working checkout:
-the wheel takes `docs/femm5-facts.md` and the skills by path, and the sdist allowlist takes whole
-folders, so untracked or ignored files in a checkout (review notes in `docs/`, `examples/**/out/`)
-would end up in the archives.
+Build from an export of the commit (as above, or a fresh clone) rather than a working checkout, so
+that what is published is exactly what is committed. Today the sdist allowlist and the wheel's
+explicit paths already keep untracked files out (measured for 0.3.0: a build from a checkout with
+two untracked notes in `docs/` gave the same 245 sdist and 99 wheel files as the export), but an
+export does not depend on keeping those lists right.
 
 The PyPI long description is `README.md` with its relative links and images rewritten to absolute
 GitHub URLs at build time (the `hatch-fancy-pypi-readme` substitutions in `pyproject.toml`;
