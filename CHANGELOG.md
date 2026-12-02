@@ -87,6 +87,8 @@ Experiments
   `femm_report` takes the same argument for its health section and, without it, reuses the map the
   last `femm_health_check` on the same model was given (`health_not_applicable` in its result says
   which); a report on round_wire no longer lists that rule as a FAIL.
+- Studio: the cogging `steps` field's minimum and hint follow `periods` (13 samples per period,
+  `offers.COGGING_MIN_RULE`, the rule the server enforces) instead of a fixed 13.
 - `femm_run_lua` no longer passes the script path and arguments through `cmd /c femm-lua.bat`, where
   an argument such as `& echo pwned > f` ran a second command (measured). On Windows it starts the
   bundled `lua4.exe` with the preamble the .bat builds (no shell; arguments arrive as text in the
