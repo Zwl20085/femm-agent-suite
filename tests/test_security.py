@@ -169,7 +169,8 @@ def test_every_library_name_passes_the_allow_list():
     from pathlib import Path
 
     names = []
-    for f in glob.glob(str(Path(templates.__file__).resolve().parents[2] / "data" / "materials" / "*.json")):
+    from femm_agent.catalog import data_dir          # as the runtime finds it: packaged copy or repo data/
+    for f in glob.glob(str(data_dir() / "materials" / "*.json")):
         d = json.loads(Path(f).read_text(encoding="utf-8"))
         names += [m["name"] for m in (d.get("materials") or []) if isinstance(m, dict) and "name" in m]
     assert len(names) > 500, "material library indexes not found"

@@ -277,7 +277,10 @@ def _pm_drive_offers(meta: dict) -> list[dict[str, Any]]:
     p = int(meta.get("poles") or 4) // 2
     iron_solves = 9 * loss_steps_default(meta.get("slots"), p)
     imax = _opt("i_max", "current limit (peak)", "float", d["i_max"], "A", min=0.01, max=1e5)
-    chart = {"x": "solve", "y": "torque_Nm", "xlabel": "solve", "ylabel": "torque at the solved point (N*m)"}
+    # live view: the (id, iq) grid filling in, each point coloured by its torque (mean over the rotor
+    # positions solved so far); the iron-loss sweeps send loss_point_* columns and are not drawn
+    chart = {"kind": "grid", "x": "id_A", "y": "iq_A", "z": "torque_Nm", "xlabel": "i_d (A)", "ylabel": "i_q (A)",
+             "zlabel": "torque (N*m)"}
     iron_choices = list(IRON_LOSS_CHOICES) if d["age"] else ["none"]
     return [
         {"id": "dq_map", "title": "Flux-linkage map (dq)",

@@ -265,6 +265,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._ok(st.cancel(parts[1]))
             if method == "GET" and n == 3 and parts[2] == "events":
                 return self._events(parts[1])
+            if method in ("GET", "HEAD") and n == 4 and parts[2] == "compare":
+                # read-only: both ids are validated job ids of this Studio; nothing from the request is a path
+                if not _JOB_RE.match(parts[3]):
+                    raise StudioError("no such job", None, status=404)
+                return self._ok(st.compare(parts[3], parts[1]))
             if method in ("GET", "HEAD") and n >= 4 and parts[2] == "files":
                 return self._file(parts[1], parts[3:])
         self._fail(404 if method in ("GET", "HEAD", "POST") else 405, "no such endpoint")

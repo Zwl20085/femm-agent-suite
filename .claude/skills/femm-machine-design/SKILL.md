@@ -1,6 +1,6 @@
 ---
 name: femm-machine-design
-description: Hand sizing of electric machines and magnetic actuators before and alongside FEMM 5, and turning a sizing into a FEMM model fast through the femm MCP tools (femm_estimate, femm_units_convert, femm_build_benchmark, femm_template_list, femm_template_describe, femm_template_build) - slot/pole choice, slots per pole per phase, cogging period, winding factor, magnet sizing and the load line, Carter coefficient, air-gap flux density, flux linkage and back-EMF constant, torque from dq quantities, C-core and solenoid actuator sizing, parametric templates for interior-PM (flat or V magnets) and outer-rotor surface-PM machines with star-of-slots windings, a squirrel-cage induction motor, a gapped EI inductor, a shell- or core-type transformer and a plunger solenoid. Use when the user wants to design or sanity-check a surface-PM or interior-PM motor, choose slots and poles, size magnets, estimate torque or EMF by hand, or quickly get a parametrised FEMM motor or actuator model.
+description: Hand sizing of electric machines and magnetic actuators, and turning it into a FEMM 5 model with femm_estimate and the parametric templates: slots and poles, winding factor, magnet load line, Carter factor, gap flux density, back-EMF constant, dq torque; SPM, IPM, outer-rotor, induction motor, inductor, transformer and solenoid templates. Use to design or sanity-check a motor or actuator or get a parametrised FEMM model fast.
 ---
 
 # Machine design: numbers by hand, then a FEMM model
@@ -39,6 +39,10 @@ combinations); compute it for the winding you actually lay out.
 - Surface-PM gap flux density: `femm_estimate("spm_gap_b", {"br": 1.31, "mu_r": 1.05,
   "magnet_thickness": l_m, "gap": g, "carter": k_c})` = Br l_m / (l_m + mu_r k_c g). Benchmark:
   0.843 T formula vs 0.862 T FEM.
+- Interior-PM gap flux density (flat top over the pole arc): `femm_estimate("ipm_gap_b", {"br",
+  "mu_r", "magnet_width", "magnet_thickness", "pole_arc", "gap", "carter", "leakage_flux"})`, all in
+  m (magnet width per pole, both magnets of a V pole; `leakage_flux` = B_sat x total bridge and rib
+  width, Wb/m). The `ipm` template uses it; its gap B1 reads 0.94 (V) / 0.97 (flat) of the estimate.
 - Load line: `femm_estimate("pm_load_line", {"br", "mu_r", "magnet_length", "gap", "area_ratio",
   "leakage"})` -> Pc, B_m, H_m, B_g. Keep B_m / Br well above 0.2 at the worst (hot, maximum
   d-axis current) case; the benchmark sits at 0.70 with Pc about 2.5.

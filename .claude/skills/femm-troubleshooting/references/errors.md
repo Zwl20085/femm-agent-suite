@@ -21,8 +21,8 @@ failed, and one of these hints (first match wins):
 | `could not open` / `no such file` / `cannot open` | Check the path (use forward slashes, absolute paths) and that the file was saved with femm_save. |
 | `no material assigned` | A closed region has no block label. Add one with femm_add_block_label (use material '<No Mesh>' for holes and for the annulus of an air-gap element); femm_geometry_summary lists label counts. |
 | `mesh` / `triang` / `tangle` | Meshing failed: look for overlapping segments, unclosed regions or labels outside regions (femm_geometry_summary helps). |
-| `did not answer` / `timeout` | The call timed out. For long solves pass a larger timeout to femm_solve, or check femm_session_list. |
-| anything else | Read the message; if the command signature is in doubt, call femm_api_search(name). |
+| `did not answer` / `timeout` | The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again check femm_session_list for a stuck engine and femm_session_close it. |
+| anything else | the first matching fragment of the message-hint table below, else: Look the command up with femm_api_get(name) to check its arguments, then retry with corrected values. |
 
 An unexpected Python exception inside a tool still comes back as `ok: false` with
 `TypeName: message`, a short `trace`, and "Check the argument types and units in the tool
@@ -48,6 +48,60 @@ description." The server never crashes on a bad call.
 Not errors although they look like failures: `xo_savebitmap` in a headless engine (success, no
 file), any air-gap command with an unknown boundary name (zeros), `mo_getpointvalues` outside the
 mesh (empty reply -> `outside: true`).
+
+## Message-fragment hints (`tools/_common.MESSAGE_HINTS`)
+
+Used for a `ToolInputError` without its own hint, for FEMM errors no rule above matches, and for
+value errors from the engineering modules; the first fragment found in the message wins.
+
+<!-- BEGIN GENERATED: message-hints (scripts/sync_agent_docs.py; edit the source, not this table) -->
+| Message contains (lower case) | Hint (next action) |
+|---|---|
+| `is busy with` | Another tool call is still running on this session (a solve or a sweep can take minutes). Retry when it has finished (femm_session_list shows the sessions), use another session name for independent work, or call femm_session_close to stop it (unsaved work is lost). |
+| `still busy with an earlier call that timed out` | The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and retry the same tool (it answers once that call ends), or call femm_session_close to stop the engine (unsaved work is lost) and start again. |
+| `no circuits` | Add one with femm_add_circuit(name=...), then put coil labels in it with femm_set_block_prop(x=, y=, material=, circuit=<name>, turns=<N>). |
+| `needs gap_boundary` | Pass gap_boundary=<name of the periodic air-gap boundary from femm_geometry_summary().boundaries>, or use method='rotate'. |
+| `no boundary named` | List them: femm_geometry_summary() and read result.boundaries; pass one of those names exactly. |
+| `not a (anti)periodic air gap` | Pick the boundary of type 'periodic air gap' / 'antiperiodic air gap' in femm_geometry_summary().boundaries, or use method='rotate'. |
+| `method must be` | Use method='rotate' (rotate the rotor groups and re-mesh) or method='age' (with gap_boundary=<air-gap boundary name>). |
+| `no objects in group` | Use a group listed in the message (femm_geometry_summary().groups), or tag the moving parts first with femm_set_group. |
+| `circuit not in the model` | Use a circuit listed in the message, or create it with femm_add_circuit. |
+| `steps must be` | Pass steps >= 1 (>= 3 for the virtual-work check). |
+| `dx and dy cannot both be zero` | Pass a non-zero step, e.g. dy=0.25 (problem units per step). |
+| `setup command` | Only preprocessor commands (mi_*, ei_*, hi_*, ci_*) are allowed in case.commands; use outputs=[...] for post-processing. |
+| `unknown point quantity` | Use quantity B, Bx, By, H, Hx, Hy, A, mu or J (or a raw field name such as Js). |
+| `unknown output kind` | Use kind point, block, circuit, gap, line or expr. |
+| `element count mismatch` | Re-solve with femm_solve, then repeat the call. |
+| `magnetics (.fem) document` | Open or create a magnetics model: femm_new_document(physics='magnetics') or femm_open(path), or build one with femm_template_build(name) / femm_build_benchmark(kind). |
+| `exactly one of poles` | Give exactly one of poles (number of poles, 2p, preferred) or pole_pairs (p). |
+| `currents must` | Pass currents as a list of non-zero amps, e.g. currents=[1, 2, 5, 10]. |
+
+No match: "Check the arguments against the tool description (units, list shapes, names)." (input errors) or the FEMM fallback in the table above.
+<!-- END GENERATED: message-hints -->
+
+## Input-error classes
+
+The pure modules raise `ValueError` subclasses marked `tool_input = True` with a `hint`; the tools
+raise `ToolInputError`. The envelope reports all of them as input errors:
+
+<!-- BEGIN GENERATED: input-error-classes (scripts/sync_agent_docs.py; edit the source, not this table) -->
+| Exception | Module | Raised for |
+|---|---|---|
+| `SectorError` | `femm_agent.benchmarks_sector` | The requested sector does not divide the machine; |
+| `HealthInputError` | `femm_agent.diagnostics` | Bad health-check argument (reported as an input error with `hint`). |
+| `EstimateInputError` | `femm_agent.estimate` | Bad analytic-layer input; |
+| `ExperimentInputError` | `femm_agent.experiments_core` | Bad experiment input detected before (or instead of) solving. |
+| `ArgumentError` | `femm_agent.ipc` | A value that cannot be sent to FEMM as inert data (the tool envelope reports an input error). |
+| `PerformanceInputError` | `femm_agent.performance` | Bad input to the performance calculation; |
+| `PreflightError` | `femm_agent.preflight` | Requested group/circuit absent; |
+| `OptionError` | `femm_agent.studio.offers` | Bad experiment option from the page (shown next to the option). |
+| `TemplateInputError` | `femm_agent.templates` | Bad template name or parameters; |
+| `GeometryError` | `femm_agent.templates_pm` | Parameters that cannot be drawn (overlaps, negative widths); |
+| `ToolInputError` | `femm_agent.tools._common` | Bad input or wrong state detected by a tool before FEMM is called; |
+| `WindingInputError` | `femm_agent.winding` | Bad winding input (wrong type or value); |
+
+All of them come back as `ok: false` with `error.message` and `error.hint` and no traceback; only an unexpected exception adds `TypeName: message` and a short `trace`.
+<!-- END GENERATED: input-error-classes -->
 
 ## Input errors raised by the tools before FEMM is called
 
@@ -84,7 +138,7 @@ mesh (empty reply -> `outside: true`).
 | `femm_run_script` | script not found; give code or path; result_var must be an identifier; batch script exceeded N s; unknown mode | |
 | `femm_run_lua` | script not found; femm-lua launcher not found in the FEMM bin folder | port the script to MicroPython |
 | experiment tools | experiments need a magnetics model / no document is open | open or create a magnetics model, or `femm_build_benchmark` |
-| experiment tools (as `ValueError: ...`) | method='age' needs gap_boundary; boundary ... is not a (anti)periodic air gap (BdryFormat 6/7); no boundary named ... in the model; method must be 'rotate' or 'age'; dx and dy cannot both be zero; no circuits in the model; setup command ... not allowed (pre-processor commands only); element count mismatch between the .ans file and the live mesh | pass the AGE name exactly as defined; use a BdryFormat 6/7 boundary; give a nonzero step; add circuits; use `mi_`/`ei_`/`hi_`/`ci_` setup commands; re-solve |
+| experiment tools (`ExperimentInputError` / `PreflightError`: plain message, no traceback) | method='age' needs gap_boundary; boundary ... is not a (anti)periodic air gap (BdryFormat 6/7); no boundary named ... in the model; method must be 'rotate' or 'age'; dx and dy cannot both be zero; no circuits in the model; setup command ... not allowed (pre-processor commands only); element count mismatch between the .ans file and the live mesh | pass the AGE name exactly as defined; use a BdryFormat 6/7 boundary; give a nonzero step; add circuits; use `mi_`/`ei_`/`hi_`/`ci_` setup commands; re-solve |
 | `femm_build_benchmark` | unknown benchmark | ccore, coilgun, round_wire, spm |
 | `femm_health_check` | covers magnetics models | other physics: `femm_check_rule` |
 | `femm_file_summary` | no such file | an absolute path |

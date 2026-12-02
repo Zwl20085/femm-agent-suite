@@ -8,7 +8,9 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from .. import catalog, ipc
 from ..sessions import PHYSICS_BY_CODE, PHYSICS_BY_EXT, Session
@@ -54,6 +56,13 @@ def _scripts_dir(s: Session) -> Path:
     d = s.work_dir / "scripts"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _truncation_note(link: Any) -> str:
+    dropped = int(getattr(link, "journal_dropped", 0) or 0)
+    return (f"the journal is capped at {link.journal_limit} lines and {dropped} later command(s) were not recorded, "
+            "so it stops before the end of the session and does not reproduce it (long experiment sweeps fill it; "
+            "export before running them, or raise the session link's journal_limit)")
 
 
 def journal_to_pyfemm(lines: list[str], headless: bool = True, femm_dir: str | None = None) -> str:
@@ -121,7 +130,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run)
 
     @mcp.tool()
-    def femm_eval(expression: str, session: str = "main") -> dict:
+    def femm_eval(expression: Annotated[str, Field(description="One line of MicroPython (no newline).")], session: str = "main") -> dict:
         """Evaluate ONE LINE of MicroPython inside FEMM and return its value (tab-separated reply
         parsed to numbers/lists). Statements return null; expressions return their value. A
         newline is rejected: for multi-line code use femm_run_script. Examples:
@@ -137,7 +146,7 @@ def register(mcp, ctx: ToolContext) -> None:
 
     @mcp.tool()
     def femm_run_script(code: str | None = None, path: str | None = None, mode: str = "inprocess",
-                        result_var: str = "result", args: list[str] | None = None, timeout: float = 600.0,
+                        result_var: str = "result", args: list[str] | None = None, timeout: Annotated[float, Field(description="Seconds before the script is abandoned.")] = 600.0,
                         session: str = "main") -> dict:
         """Run a multi-line MicroPython script with FEMM's commands as globals (mi_addnode(...) etc.,
         no `femm.` prefix). Give `code` or `path` (.py).
@@ -219,7 +228,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return envelope(bad_mode)
 
     @mcp.tool()
-    def femm_run_lua(path: str, args: list[str] | None = None, headless: bool = True, timeout: float = 600.0) -> dict:
+    def femm_run_lua(path: Annotated[str, Field(description="The .lua script to run.")], args: list[str] | None = None, headless: Annotated[bool, Field(description="Run femm-lua without a window (-h).")] = True, timeout: Annotated[float, Field(description="Seconds before the run is abandoned.")] = 600.0) -> dict:
         """Run a legacy FEMM 4.2 Lua script unchanged with FEMM 5's bundled Lua 4 interpreter
         (bin/femm-lua.bat on Windows: `femm-lua -h -p <free port> script.lua args`). It spawns its
         own engine (not a session) and exits when done. VERIFIED on Windows with a small
@@ -264,7 +273,7 @@ def register(mcp, ctx: ToolContext) -> None:
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             out: dict[str, Any] = {"total": len(lines), "lines": lines[-limit:] if limit else lines}
             if len(s.link.journal) >= s.link.journal_limit:
-                out["truncated"] = f"journal is capped at {s.link.journal_limit} lines"
+                out["truncated"] = _truncation_note(s.link)
             if save:
                 p = _scripts_dir(s) / "journal.py"
                 p.write_text("# FEMM Agent Suite session journal (in-process MicroPython)\n" + "\n".join(lines) + "\n",
@@ -274,7 +283,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run)
 
     @mcp.tool()
-    def femm_export_pyfemm_script(path: str | None = None, headless: bool = True, session: str = "main") -> dict:
+    def femm_export_pyfemm_script(path: str | None = None, headless: Annotated[bool, Field(description="Write femm.openfemm(1) (no window) instead of openfemm(0).")] = True, session: str = "main") -> dict:
         """Write the session journal as a standalone pyFEMM script (import femm; femm.openfemm(1);
         femm.mi_...(); femm.closefemm()) so the user can re-run the whole model without the agent.
         Default path: <work_dir>/scripts/<session>_pyfemm.py. femm_eval expressions that are not
@@ -283,10 +292,17 @@ def register(mcp, ctx: ToolContext) -> None:
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             inst = ctx.sessions.install
             text = journal_to_pyfemm(lines, headless, str(inst.bin_dir) if inst else None)
+            truncated = len(s.link.journal) >= s.link.journal_limit
+            if truncated:   # never hand out a cut-off journal as if it reproduced the session
+                note = _truncation_note(s.link)
+                text = f"# WARNING: INCOMPLETE. {note}\n" + text + f"\n# WARNING: INCOMPLETE. {note}\n"
             p = Path(path) if path else _scripts_dir(s) / f"{s.name}_pyfemm.py"
             if not p.is_absolute():
                 p = s.work_dir / p
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
-            return {"file": p.resolve().as_posix(), "calls": len(lines), "preview": text.splitlines()[:15]}
+            res = {"file": p.resolve().as_posix(), "calls": len(lines), "preview": text.splitlines()[:15]}
+            if truncated:
+                res["truncated"] = _truncation_note(s.link)
+            return res
         return run_tool(ctx, session, run)

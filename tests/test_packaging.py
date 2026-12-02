@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_mcp_flag_runs_only_the_mcp_server(monkeypatch, capsys):
     calls = []
-    monkeypatch.setattr(femm_agent.server, "main", lambda: calls.append("server.main"))
+    monkeypatch.setattr(femm_agent.server, "main", lambda argv=None: calls.append("server.main"))
 
     def no_http(*a, **k):
         raise AssertionError("--mcp must not start the Studio HTTP server")
@@ -31,7 +31,7 @@ def test_mcp_flag_runs_only_the_mcp_server(monkeypatch, capsys):
 
 def test_mcp_flag_from_the_console_script_argv(monkeypatch):
     calls = []
-    monkeypatch.setattr(femm_agent.server, "main", lambda: calls.append(1))
+    monkeypatch.setattr(femm_agent.server, "main", lambda argv=None: calls.append(1))
     monkeypatch.setattr("sys.argv", ["femm-studio", "--mcp"])
     with pytest.raises(SystemExit) as e:
         studio_pkg.cli()
@@ -39,11 +39,29 @@ def test_mcp_flag_from_the_console_script_argv(monkeypatch):
 
 
 def test_mcp_flag_refuses_studio_options(monkeypatch, capsys):
-    monkeypatch.setattr(femm_agent.server, "main", lambda: pytest.fail("server must not start"))
+    monkeypatch.setattr(femm_agent.server, "main", lambda argv=None: pytest.fail("server must not start"))
     with pytest.raises(SystemExit) as e:
         studio_pkg.main(["--mcp", "--port", "0"])
     assert e.value.code == 2
     assert "--mcp" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra", [["--profile", "compact"], ["--profile=compact"], ["--profile", "full"]])
+def test_mcp_flag_takes_the_femm_mcp_options(monkeypatch, extra):
+    got = []
+    monkeypatch.setattr(femm_agent.server, "main", lambda argv=None: got.append(argv))
+    assert studio_pkg.main(["--mcp", *extra]) == 0
+    assert studio_pkg.main([*extra, "--mcp"]) == 0
+    assert got == [extra, extra]
+
+
+@pytest.mark.parametrize("bad", [["--no-browser"], ["--work-dir", "x"], ["--verbose"], ["--port=0"], ["--bogus"],
+                                 ["--profile"]])
+def test_mcp_flag_still_refuses_everything_else(monkeypatch, capsys, bad):
+    monkeypatch.setattr(femm_agent.server, "main", lambda argv=None: pytest.fail("server must not start"))
+    with pytest.raises(SystemExit) as e:
+        studio_pkg.main(["--mcp", *bad])
+    assert e.value.code == 2 and "--mcp" in capsys.readouterr().err
 
 
 def test_server_json_matches_the_package():

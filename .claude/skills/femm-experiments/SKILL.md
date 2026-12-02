@@ -1,6 +1,6 @@
 ---
 name: femm-experiments
-description: Running and interpreting the standard FEMM 5 magnetics experiments through the femm MCP tools (femm_experiment_force_vs_position, femm_experiment_torque_vs_angle, femm_experiment_cogging, femm_experiment_back_emf, femm_experiment_inductance, femm_experiment_ac_sweep, femm_experiment_parametric, femm_experiment_bh_check, femm_experiment_torque_vs_slip, femm_experiment_dq_map, femm_experiment_efficiency_map, femm_build_benchmark) - force-stroke curves, torque vs rotor angle, cogging torque by rotate-and-remesh and by the air-gap element, back-EMF and THD, Ld/Lq and inductance matrices, PM flux-linkage maps, torque-speed envelopes and efficiency maps, AC impedance sweeps, induction motor torque-slip curves, parametric studies and magnet operating points, with the numbers the benchmarks produced as sanity anchors. Use when the user asks for any sweep or characterisation of an actuator, solenoid, inductor, induction motor or PM motor in FEMM.
+description: Standard FEMM 5 magnetics experiments with the femm MCP tools and how to read them: force vs position, torque vs angle, cogging torque, back-EMF and THD, inductance, Ld/Lq, L(I), dq flux maps, torque-speed and efficiency maps, AC sweeps, induction motor torque-slip, parametric sweeps, magnet operating points. Use for any sweep or characterisation of an actuator, solenoid, inductor or motor in FEMM.
 ---
 
 # FEMM experiments: standard tests with built-in checks
@@ -48,7 +48,7 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_torque_vs_angle` | `rotate_groups`, `start`/`stop`/`steps` or `angles`, `center`, `method` ("rotate"/"age"), `gap_boundary`, `torque_groups`, `drive` | torque, gap torque, virtual-work torque, coenergy, psi, currents (driven), dq torque | torque vs virtual work (10 % RMS of peak, fixed currents only), WST vs gap torque (10 %), ripple (informational), mean torque vs 3/2 p (psi_d iq - psi_q id) (8 %, driven) |
 | `femm_experiment_cogging` | `rotate_groups`, `slots`, `poles` (= 2p), `steps`, `periods`, `method`, `gap_boundary`, `torque_groups` | cogging torque over 360/lcm(Q, 2p) degrees, peak to peak, rms, harmonics per period and per revolution | zero mean (5 %), periodic end points (10 %), WST vs virtual work (15 %, rotate route) |
 | `femm_experiment_back_emf` | `rotate_groups`, `poles` (= 2p), `rpm`, `steps`, `circuits`, `method`, `gap_boundary`, `psi_estimate` | psi and EMF per phase over one electrical period, fundamental (peak, rms), THD, harmonics, line-line EMF, Ke | three-phase balance (3 %), half-wave antisymmetry (5 %), psi vs analytic (20 %) |
-| `femm_experiment_inductance` | `circuits`, `current`, or `dq` = {circuits, poles, theta0_deg, id, iq}, `torque_groups`/`gap_boundary` | L matrix from (psi(I) - psi(0)) / I; or psi_pm, Ld, Lq, saliency, dq torque vs FEM torque | W = 1/2 L I^2 (linear, no magnets), mutual reciprocity (3 %; informational for nonlinear / PM models, whose secant mutuals at one test current are not reciprocal), FEM torque vs dq (15 %) |
+| `femm_experiment_inductance` | `circuits`, `current`, or `dq` = {circuits, poles, theta0_deg, id, iq}, `torque_groups`/`gap_boundary` | L matrix from (psi(I) - psi(0)) / I; or psi_pm, Ld, Lq, saliency, dq torque vs FEM torque | W = 1/2 L I^2 (linear, no magnets), mutual reciprocity (3 %; a hard check whenever the iron B-H data is linear, magnets or not; informational with nonlinear B-H data, whose secant mutuals at one test current are not reciprocal), FEM torque vs dq (15 %) |
 | `femm_experiment_ac_sweep` | `frequencies` (Hz), `circuits`, `current` | Z, R(f), L(f) = Im Z / omega, losses total/resistive/hysteresis | 1/2 Re(V conj I) = total losses per frequency (5 %) |
 | `femm_experiment_inductance(currents=[...])` | `currents` list of distinct non-zero amps, `circuits` | rows [circuit, current_A, psi_Wb, L_secant_H, L_incremental_H]: secant (psi(I) - psi(0)) / I and incremental dpsi/dI by finite differences through the 0 A point; each circuit alone, one solve per current (a saturating core shows both falling with I) | energy check per point (W = 1/2 L I^2 for linear models without magnets) |
 | `femm_experiment_parametric` | `cases` [{name, params, commands}], `outputs` [{kind: point/block/circuit/gap/line/expr, ...}], `template` | one row per case | collected errors per case |
@@ -174,6 +174,12 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   (or `loss_steps`): the doubt names the resolved harmonic orders. A `map_path` carries its model's
   signature, sector factor, circuits and poles and is refused on another model. On a 1/N sector every
   number is already full machine (iron-loss volumes x N too); `full_machine` says so.
+- **Iron-loss model.** At each of the loss_grid x loss_grid (id, iq) points one electrical period is
+  swept with `loss_steps` rotor positions (default >= 24 and >= 3 Q/p, hence `slots`); each element's
+  B harmonics give (kh f + ke f^2) |B_k|^2 per harmonic, and the sum is interpolated over id-iq.
+- **Air-gap element on an outer rotor.** With `gap_side="outer"` the experiments step the outer
+  angle (propnum 11) and report torque = -mo_gapintegral, because `mo_gapintegral` is the torque on
+  the inner side of the element (measured).
 - **Torque axis** is the electromagnetic torque (`torque_source` "dq" default, keeps P_in = P_mech + P_cu
   exactly; "fem" interpolates the FEM torque). Motoring only.
 

@@ -33,14 +33,14 @@ magnetics, electrostatics, heat flow and current flow. This suite drives it for 
 templates (surface-PM, interior-PM and outer-rotor PM motors, a cage induction motor, an EI
 inductor, a transformer, a solenoid, a C-core, a coilgun and a round conductor), standard
 experiments (cogging, back-EMF, torque vs angle, Ld/Lq, torque vs slip, L(I), force vs stroke, AC
-sweeps), and health rules plus 25 closed-form estimates that say whether a result is physically
+sweeps), and health rules plus 26 closed-form estimates that say whether a result is physically
 sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
 
 ## Three ways to use it
 
 **1. FEMM Studio, a local web page.** Pick a template, edit its parameters, watch the geometry
-update, run the solve and experiments, and read the results with a PASS / CHECK / FAIL badge on each
-number.
+update, run the solve and experiments, read the results with a PASS / CHECK / FAIL badge on each
+number, and compare a run with an earlier one.
 
 ```powershell
 pip install femm-studio               # after installing FEMM 5
@@ -77,6 +77,11 @@ claude mcp add femm -- femm-mcp      # MCP server "femm" for Claude Code (any MC
 
 The skills ship in the package and any client reads them with `femm_guide`; to install them as Claude
 Code skills use the plugin or the clone installer ([Install](#install)).
+The server also offers the skills, `docs/femm5-facts.md` and the template schemas as MCP resources
+(`femm://skills`, `femm://facts/index`, `femm://templates`, ...) and three prompts (build and verify
+a device, audit a `.fem` / `.ans` file, port a FEMM 4.2 script). For clients where the full tool
+list is too heavy, `femm-mcp --profile compact` registers a core subset and reaches every other FEMM
+command through `femm_call`; the default profile has all the tools.
 
 > *Build the ipm template with V magnets, compute Ld and Lq at id = -5 A, iq = 5 A, run the
 > torque-angle curve at 10 A and check the mean torque against the dq formula.*
@@ -195,7 +200,7 @@ femm_agent  -- templates (parameter schema, validate, build), experiments, healt
    |-- experiments*.py  force-position, torque-angle, cogging, back-EMF, inductance / L(I), AC sweep,
    |                    torque-slip, parametric; animation.py: rotor sweeps as GIFs
    |-- health.py        pure physics invariants (unit tested)    diagnostics.py  live health check
-   `-- estimate.py      25 closed-form references (+ estimate_meta.py: unit, assumptions, tolerance, verdict)
+   `-- estimate.py      26 closed-form references (+ estimate_meta.py: unit, assumptions, tolerance, verdict)
                          |
                          v  TCP, one engine per session
               femm_headless(w) --port N   or   femm_gui --port N
@@ -234,7 +239,7 @@ visible instead of leaving it to the reader:
 - **Unchecked stays visible.** A solve returns `checked: false` and the exact `femm_health_check(...)`
   call to make next; `femm_report` and `femm_compare_results` list their `doubts`; FEMM Studio puts the
   verdict badge beside every headline number.
-- **Estimates with tolerances.** 25 closed-form references (`femm_estimate`, each with its unit,
+- **Estimates with tolerances.** 26 closed-form references (`femm_estimate`, each with its unit,
   assumptions and the error to expect from the idealisation) and an estimate in every template's
   metadata. `femm_estimate(..., fem_value=)` grades a FEM number PASS / CHECK / FAIL against it. A
   formula is a reference, not a target: the C-core inductance is 7.47 mH against 4.81 mH from the
@@ -398,7 +403,7 @@ states the safety rules; each specialised skill has `references/` for depth.
 | `femm-geometry` | Drawing, selection by coordinates, groups, copy/rotate for slots and poles, DXF, symmetry, meshing failures |
 | `femm-materials` | Library search, the FEMM 4.2 rename map, B-H curves, magnets, laminations, MS/m vs S/m |
 | `femm-experiments` | Force vs position, torque vs angle, cogging by two routes, back-EMF, Ld/Lq, AC sweep, torque vs slip, parametric, magnet operating point |
-| `femm-health-check` | Every health rule, its tolerance, the 25 estimates, how to report PASS / FAIL / CHECK |
+| `femm-health-check` | Every health rule, its tolerance, the 26 estimates, how to report PASS / FAIL / CHECK |
 | `femm-postprocess` | Point values, block and line integral codes, bulk arrays, field statistics, plots, reports, comparisons |
 | `femm-scripting` | `femm_call`, MicroPython scripts, batch runs, Lua 4, exporting pyFEMM scripts, migration from 4.2 |
 | `femm-machine-design` | Slot/pole choice, winding factor, magnet load line, Carter, dq torque, and the parametric templates |

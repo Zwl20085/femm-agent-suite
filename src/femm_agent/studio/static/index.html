@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>FEMM Studio</title>
+<script src="/static/theme.js"></script>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/studio.css">
 </head>
@@ -18,14 +19,16 @@
   <div class="top-right">
     <span id="queue-summary" class="muted"></span>
     <span id="engine" class="pill" role="status">checking FEMM&hellip;</span>
+    <button type="button" id="toggle-left" class="btn small ghost pane-toggle" aria-controls="pane-left" aria-pressed="false" title="Hide or show the parameters pane">parameters</button>
+    <button type="button" id="toggle-right" class="btn small ghost pane-toggle" aria-controls="pane-right" aria-pressed="false" title="Hide or show the run and results pane">results</button>
     <button type="button" id="theme" class="btn small ghost" title="Colour theme: follows the system until you pick one">theme: system</button>
   </div>
 </header>
 
 <div id="doctor" class="doctor" hidden></div>
 
-<main class="layout">
-  <aside class="pane left" aria-label="Model and parameters">
+<main class="layout" id="layout">
+  <aside class="pane left" id="pane-left" aria-label="Model and parameters">
     <section class="block">
       <label for="template" class="h">Template</label>
       <select id="template" disabled></select>
@@ -35,10 +38,12 @@
     <form id="params" class="params" novalidate autocomplete="off"></form>
     <div class="form-foot">
       <button type="button" id="reset-all" class="btn ghost">Reset all to defaults</button>
+      <label class="small muted check"><input type="checkbox" id="show-desc"> descriptions</label>
       <span id="form-state" class="muted small" aria-live="polite"></span>
     </div>
     <div id="form-error" class="msg error" role="alert" hidden></div>
   </aside>
+  <div class="splitter" id="split-left" role="separator" tabindex="0" aria-controls="pane-left" aria-orientation="vertical" aria-label="Resize the parameters pane (arrow keys; Enter hides or shows it)" title="Drag to resize; double-click to hide or show"></div>
 
   <section class="pane centre" aria-label="Views">
     <div class="tabs" role="tablist" aria-label="View">
@@ -57,15 +62,18 @@
         <span id="geo-info" class="muted small mono" aria-live="polite"></span>
         <span id="geo-state" class="muted small"></span>
       </div>
-      <div class="stage">
+      <div class="stage" id="stage">
         <svg id="geo" tabindex="0" role="img" aria-label="Model geometry preview" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="geo-axis" class="geo-axis" hidden aria-hidden="true">r = 0 (axis of symmetry)</div>
+        <div id="geo-cursor" class="geo-cursor mono" aria-hidden="true"></div>
+        <div id="geo-scale" class="geo-scale" hidden aria-hidden="true"><span class="bar"></span><span class="lbl"></span></div>
         <div id="geo-overlay" class="overlay" hidden></div>
       </div>
       <div id="legend" class="legend" aria-label="Legend"></div>
     </div>
 
     <div class="view" id="view-live" role="tabpanel" aria-labelledby="tab-live" hidden>
-      <div id="live-empty" class="empty">No run yet. Choose experiments on the right and press Run.</div>
+      <div id="live-empty" class="empty">No run yet. Choose experiments on the right and press Run (Ctrl+Enter).</div>
       <div id="live" hidden>
         <div class="live-head">
           <div>
@@ -74,12 +82,15 @@
           </div>
           <button type="button" id="cancel-live" class="btn danger">Cancel run</button>
         </div>
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress">
+        <div class="progress" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress">
           <div class="bar" id="progress-bar"></div>
         </div>
         <ol id="stages" class="stages"></ol>
         <div class="chart-wrap">
-          <div id="chart-title" class="small muted"></div>
+          <div class="chart-head">
+            <div id="chart-tabs" class="chart-tabs" role="group" aria-label="Live chart of each experiment"></div>
+            <div id="chart-title" class="small muted"></div>
+          </div>
           <svg id="chart" role="img" aria-label="Live experiment curve"></svg>
         </div>
         <pre id="log" class="log small" aria-live="polite"></pre>
@@ -88,12 +99,12 @@
 
     <div class="view" id="view-field" role="tabpanel" aria-labelledby="tab-field" hidden>
       <div id="field-empty" class="empty">The |B| map appears here after a run.</div>
-      <figure id="field-fig" hidden><img id="field-img" alt="Flux density magnitude map"><figcaption id="field-cap" class="small muted"></figcaption></figure>
+      <figure id="field-fig" hidden><button type="button" class="zoomable" id="field-zoom" title="Open larger"><img id="field-img" alt="Flux density magnitude map"></button><figcaption id="field-cap" class="small muted"></figcaption></figure>
     </div>
 
     <div class="view" id="view-animation" role="tabpanel" aria-labelledby="tab-animation" hidden>
       <div id="anim-empty" class="empty">Select "Rotation animation" for a machine to get a GIF here. Each frame is a separate magnetostatic solve, not a transient simulation.</div>
-      <figure id="anim-fig" hidden><img id="anim-img" alt="Rotor rotation animation"><figcaption id="anim-cap" class="small muted"></figcaption></figure>
+      <figure id="anim-fig" hidden><button type="button" class="zoomable" id="anim-zoom" title="Open larger"><img id="anim-img" class="light-only" alt="Rotor rotation animation"></button><figcaption id="anim-cap" class="small muted"></figcaption></figure>
     </div>
 
     <div class="view" id="view-plots" role="tabpanel" aria-labelledby="tab-plots" hidden>
@@ -101,14 +112,15 @@
       <div id="plots" class="plots"></div>
     </div>
   </section>
+  <div class="splitter" id="split-right" role="separator" tabindex="0" aria-controls="pane-right" aria-orientation="vertical" aria-label="Resize the run and results pane (arrow keys; Enter hides or shows it)" title="Drag to resize; double-click to hide or show"></div>
 
-  <aside class="pane right" aria-label="Run and results">
+  <aside class="pane right" id="pane-right" aria-label="Run and results">
     <section class="block" id="run-panel">
       <div class="h">Run</div>
       <p class="muted small">Always run: build, solve, health check, |B| field map.</p>
       <div id="offers" class="offers"><p class="muted small">Experiments appear once the geometry preview is built.</p></div>
       <div class="run-row">
-        <button type="button" id="run" class="btn primary" disabled>Run</button>
+        <button type="button" id="run" class="btn primary" disabled title="Run (Ctrl+Enter)" aria-keyshortcuts="Control+Enter Meta+Enter">Run</button>
         <span id="run-note" class="muted small" aria-live="polite"></span>
       </div>
       <div id="run-error" class="msg error" role="alert" hidden></div>
@@ -124,6 +136,7 @@
       <div id="results-empty" class="muted small">No results yet. Every number shown here carries the verdict of the checks behind it.</div>
       <div id="results" hidden>
         <div id="verdict" class="verdict"></div>
+        <div id="stale" class="stale small" role="status" hidden></div>
         <details id="used-block" class="used">
           <summary class="small"><span id="used-summary">Parameters used</span></summary>
           <p class="muted small">The model this result was computed from. Highlighted: changed from the template default.</p>
@@ -135,6 +148,12 @@
           </div>
         </details>
         <table id="headline" class="numbers"><caption class="sr">Headline numbers</caption><thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Value</th><th scope="col">Unit</th><th scope="col">Checks</th></tr></thead><tbody></tbody></table>
+        <div class="compare-row">
+          <label for="compare-with" class="small">Compare with</label>
+          <select id="compare-with"></select>
+          <button type="button" id="compare-go" class="btn small">Compare</button>
+        </div>
+        <div id="compare-block" class="compare" hidden aria-live="polite"></div>
         <div id="estimates-block" hidden>
           <div class="h2">Analytic estimate vs FEM</div>
           <table id="estimates" class="numbers"><thead><tr><th scope="col">Quantity</th><th scope="col" class="num">Analytic</th><th scope="col" class="num">FEM</th><th scope="col" class="num">Diff</th><th scope="col" class="num">Tol.</th><th scope="col">Verdict</th></tr></thead><tbody></tbody></table>
@@ -162,6 +181,19 @@
     </section>
   </aside>
 </main>
+
+<dialog id="lightbox" class="lightbox" aria-label="Image, larger">
+  <div class="lb-bar">
+    <span id="lb-title" class="small"></span>
+    <span class="lb-actions">
+      <button type="button" class="btn small" id="lb-fit" aria-pressed="true">fit</button>
+      <button type="button" class="btn small" id="lb-1x" aria-pressed="false">100 %</button>
+      <button type="button" class="btn small" id="lb-2x" aria-pressed="false">200 %</button>
+      <button type="button" class="btn small" id="lb-close">Close (Esc)</button>
+    </span>
+  </div>
+  <div class="lb-body" id="lb-body"><img id="lb-img" alt=""></div>
+</dialog>
 <script src="/static/studio.js"></script>
 </body>
 </html>

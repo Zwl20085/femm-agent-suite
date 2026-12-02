@@ -15,7 +15,9 @@ Provenance and licences: see `PROVENANCE.md` in this folder.
 Counts match the expected totals (282 / 95 / 136 / 258). The `folders` count is the number of
 `<BeginFolder>` entries, including nested ones.
 
-Other files here: `name_index.json` (magnetic names, families, FEMM 4.2 favourite mapping).
+Other files here: `name_index.json` (magnetic names, families, and the single source of the FEMM 4.2
+-> FEMM 5 rename map: `fem42_legacy_map` plus `fem42_favourites` with candidates and notes; the
+skills' rename tables are generated from it by `scripts/sync_agent_docs.py`).
 
 ## File format
 

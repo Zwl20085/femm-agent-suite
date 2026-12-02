@@ -239,6 +239,177 @@ Build and tests
   from the registry, checked by `tests/test_template_docs.py` (drift, links, image budgets);
   `examples/templates/run_*.py` for the six new templates.
 
+Reliability, agent documentation and Studio UX (three review packages, integrated and tested together)
+
+Measured on FEMM 5 build 06Oct2026; transport and engine facts in `docs/femm5-facts.md` ("Core
+reliability"). No existing tolerance or computed result changed; the speed-ups are bit-identical.
+
+Reliability and speed
+
+- One request/reply exchange at a time per engine link (`FemmLink.lock`, re-entrant), and the
+  session table is locked: parallel tool calls on one session no longer corrupt the wire framing
+  (reproduced offline: 4 threads on one link got each other's replies). Opening a session from
+  several threads launches one engine.
+- Reply framing: chunks are collected and only the new one is searched (4.6 MB reply: 245 ms ->
+  15 ms); a reply carrying newlines (a string value) is consumed whole; the late reply of a call that
+  timed out is skipped instead of being taken as the next call's reply; `close()` from another thread
+  stops a blocked call within `wait_lock` seconds.
+- Bulk arrays (`mo_getallnodes/elements/b/a`): all-real replies are parsed by Python `float()` per
+  token without the regex and double conversion, bit-identical (50k elements: 361 ms -> 56 ms for the
+  element table), used by `Ops.bulk`, the iron-loss sweeps, the animation and `femm_mesh_arrays` /
+  `femm_field_stats` (ints stay ints there). Complex (AC) replies keep the former parser.
+- Ports: free-port checks bind instead of connecting (a connect probe cost 0.2 s per free port on
+  Windows); `pick_free_port()` without a start asks the OS; `launch(port=0)` (and `None`) retries once
+  on a fresh port when another process takes it during start-up; a launch takes 0.09 s instead of 0.76 s.
+- Engines started by `launch()` die with their Python process even when it is killed hard: Windows
+  kill-on-close job object (measured: before, an engine lingered > 120 s when the parent died during
+  start-up or a solve; now gone within 1 s), plus an atexit close. Attached engines are never touched.
+  macOS / Linux: atexit only (no stdlib equivalent; documented).
+- Sweeps keep the post-processor open between steps: `mi_loadsolution` replaces the solution in place
+  (identical replies measured, DC and AC) and every `mo_close` + reload cycle left about 9 MB in the
+  engine; an experiment battery ended at 16.5 MB engine memory instead of 334 MB.
+- `experiments_core.final_solve(False)` skips the closing re-solve of an experiment; FEMM Studio jobs
+  use it (one solve less per experiment; health check and field map run before the experiments).
+- `femfile`: solution arrays are built once and returned read-only; `read_solution_nodes` reads the
+  node table only (ipm .ans: 283 ms -> 30 ms). Rotation animation with the air-gap element reads the
+  mesh on two frames (compared by hash) and then only B; one figure, one LineCollection outline and ONE
+  GIF palette for all frames (no shimmer; ipm 24 frames 2.67 MB -> 2.22 MB).
+- `dqmap.waveform_sums`: one FFT per waveform set shared by the loss sums and B1 (bit-identical);
+  `performance_map`: constant-torque loci once per torque level (bit-identical rows, 99 -> 22 ms).
+- `femm_export_pyfemm_script` / `femm_journal` mark an export as incomplete when the 5000-line
+  journal cap dropped commands (`FemmLink.journal_dropped`).
+- End to end, identical numbers: an ipm Studio job (cogging + 24-frame animation) 64.5 s -> 48.8 s;
+  `run_efficiency_map.py --quick` unchanged (176 s vs 183 s, solve-bound).
+- Tool calls on one session are serialised: `run_tool` holds a per-session re-entrant lock
+  (`SessionManager.call_lock`) for the whole call, so two parallel calls on one session run one after
+  the other at command level (one cannot move geometry while another solves); calls on different
+  sessions still run concurrently, a tool calling a tool on the same session re-enters, the order is
+  always session lock -> link lock, and `femm_session_close` does not take it (closing interrupts a
+  call in flight). `tests/test_session_call_lock.py`.
+
+Agent documentation
+
+- Factual fixes in the skills: the router lists all 98 tools (the templates, `dq_map`,
+  `efficiency_map` and `femm_animate_rotation` were missing) and no longer calls winding layout and
+  efficiency "not covered"; tool-map group counts follow the registry; femm-magnetics no longer
+  calls BdryFormat 7, periodic boundaries and propnum 11 unexercised (measured in 0.2.1 / 0.3.0);
+  the `mutual_reciprocity` text in femm-experiments and femm-health-check matches the code (hard
+  check whenever the B-H data is linear, magnets or not); femm-troubleshooting starts with
+  `femm_doctor`, its error reference quotes the current hints; `Aluminum, 1100` spelled as in the
+  library; `data/commands_summary.md` marks the `getprobleminfo` and `modify*` indices verified
+  since 0.2.0.
+- `ipm_gap_b` is registered in `femm_estimate` (unit, assumptions, 25 % tolerance): 26 estimates.
+- The FEMM 4.2 -> 5 material rename map moved from `materials.py` into
+  `data/materials/name_index.json` (`fem42_legacy_map`); the lookup result is unchanged.
+- The sdist now carries `.claude-plugin/`, `.mcp.json`, `CLAUDE.md` and `video/README.md`, so the
+  offline tests pass from an unpacked sdist (links to the excluded GIF / MP4 files are skipped only
+  there); CI runs that check (`tests.yml` job `sdist`, and in `release.yml`).
+- `scripts/sync_agent_docs.py --write / --check` regenerates the tables in the skills that are
+  projections of code or data, between `<!-- BEGIN GENERATED: id -->` markers: the router's tool
+  table and the tool-map counts (from the registered tool groups), the FEMM 4.2 rename tables (from
+  `name_index.json`), the message-hint and input-error-class tables (from `MESSAGE_HINTS` and every
+  `tool_input` exception), the `femm_check_rule` and health-check rule names and the estimate
+  inventory. `tests/test_agent_docs.py` runs it and checks in both directions what a generator
+  cannot own: every registered tool has a tool-map row in its group's section and every `femm_*`
+  name in any Markdown file is registered; relative links and `#anchors` resolve; skill reference
+  files exist and none is orphaned; estimate registry parity and the counts in prose; the skills
+  badge; every template in femm-machine-design and the examples README; rename targets exist in the
+  material data; the hand-written hint table quotes the code; skill frontmatter.
+- `AGENTS.md` is the vendor-neutral developer guide (names, commands, module map, invariants, a task
+  router); `CLAUDE.md` imports it (`@AGENTS.md`) and keeps only Claude Code notes. Playbooks in
+  `docs/dev/`: adding-a-template, adding-tools-and-checks (with the FEMM 5 facts the design rests on),
+  studio-architecture, docs-and-skills. The sdist carries `AGENTS.md`.
+- `femm_doctor` reports the skills as PASS when the packaged skills are intact (served by
+  `femm_guide` and the resources) instead of warning that none is installed for Claude Code.
+- `femm_facts()` without a query returns a section index (heading, slug, lines, hint) instead of the
+  whole 69 kB file; `femm_facts(full=True)` returns the file.
+- MCP resources `femm://skills`, `femm://skills/{topic}`, `femm://skills/{topic}/{reference}`,
+  `femm://facts/index`, `femm://facts/{section}`, `femm://templates`, `femm://templates/{name}` and
+  three prompts (`build_and_verify_device`, `audit_fem_model`, `port_femm42_script`); measured with a
+  stdio client on mcp 2.3.0 and 1.30.0.
+- `femm-mcp --profile compact` (also `python -m femm_agent --profile compact` and `femm-studio --mcp
+  --profile compact`) registers 54 core tools; every other FEMM command stays reachable through
+  `femm_call`. The default profile is unchanged (98).
+- Every tool parameter is documented (docstring or `Field(description=...)`); the experiment tool
+  descriptions are a short contract with per-parameter descriptions, the physics detail is in the
+  femm-experiments skill. Skill descriptions are at most 450 characters, with their trigger phrases
+  checked by a test.
+- The advertised `tools/list` is leaner (validation unchanged): descriptions dedented, pydantic's
+  generated schema titles dropped; long docstrings
+  (`femm_animate_rotation`, `femm_health_check`, `femm_estimate`, the dq / efficiency maps) cut to a
+  contract. Full profile 108,531 -> 96,396 bytes, compact 58,501 (stdio, mcp 2.3.0); a test caps both.
+- The "no magnetics document" hint also names `femm_template_build`. `tests/test_security.py` finds
+  the material data through the package, so the CI sdist job installs normally (not editable).
+- `AGENTS.md` module map, `docs/dev/adding-tools-and-checks.md` (session and link locks, the bulk
+  fast path, no `mo_close` between sweep steps and why) and `docs/dev/studio-architecture.md` (compare
+  endpoint, dark image twins, `theme.js`, pane and storage state, `final_solve(False)`, OS-picked
+  ports) describe the combined code.
+
+FEMM Studio: layout, comparison, dark images
+
+- Layout: draggable / keyboard splitters and hide buttons for the side panes (widths remembered per
+  browser); below 900 px the panes stack with the views pinned on top while editing. Parameter
+  groups collapse (mesh, domain, solver collapsed by default) and count changed / invalid fields;
+  compact rows keep the parameter key; Ctrl+Enter runs.
+- Geometry view: scale bar, r = 0 axis and r / z naming for axisymmetric models, cursor
+  coordinates (x, y and r, theta), hover readout cleared on leave, a stated refit rule, parameter
+  group hover highlighting the regions it shapes, magnets tinted by polarity (magnetisation against
+  the radius). The preview graph splits edges at T-junctions as FEMM's mesher does.
+- Run view: one live chart per experiment with a switcher; the flux-linkage and efficiency maps
+  show the (i_d, i_q) grid filling in, coloured by torque; a job without a sweep opens the field
+  map when it finishes; a notice when the form no longer matches the job on display.
+- Results: compare with a previous job (`GET /api/jobs/<b>/compare/<a>`, read-only, token and
+  job-id checks, no path input): parameters that differ, headline deltas each with the weaker
+  verdict of its two numbers, `reporting.compare_results` per common experiment with both curves,
+  both jobs' doubts. Click a plot, field map or animation to open it larger.
+- Dark theme: the field map and plots are shown dark (every job PNG gets a `name.dark.png` twin
+  from `plotting.py`'s new `theme="dark"`; downloads and reports stay light); one dark token block
+  in `studio.css`, the theme set before first paint by `theme.js`. The plot palette follows the
+  Studio tokens (chart blue, flux / copper orange) and `plot_field` draws outlines as one
+  LineCollection.
+- The rotation animation has a dark twin too: `animation.render_animation(theme=)` takes its colours
+  from `plotting.PALETTES` (the light GIF now uses the same surface, inks and flux / copper orange as
+  the other figures), and inside `plotting.dark_companions()` `animate_rotation` also writes
+  `animation.dark.gif` from the same frames, |B| scale and levels. Measured on an ipm job (cogging + 24
+  frames): the dark render takes 2.9 s, the job 51.5 s instead of 48.7 s (+5.7 %). An image without a
+  dark twin is framed light in the dark theme.
+- A builder's `GeometryError` (or any `tool_input` error raised while drawing) in a preview is a 400
+  input error with its message and hint, like a `TemplateInputError`, and keeps the preview engine;
+  it was a 500 "preview build failed". `docs/studio.md` now says what the code does: estimates are
+  graded only against a tolerance the template states, otherwise shown as INFO.
+- Compare tables never break a number mid-digit (labels wrap between words; a narrower pane scrolls).
+
+Review of the integrated packages (twelve findings, each with a test that failed before the fix)
+
+- Parallel launches: two threads with `launch(port=None)` both chose 48015; the loser's handshake was
+  reset (not retried) and could kill the engine the other link used (2 of 4 trials). Launches are now
+  serialised per process, every auto launch (`None` or `0`) takes an OS-picked port (48015 is left to
+  batch runs and the user's femm_gui), any failure before the first answer is retried on a fresh port
+  (3 tries), the first exchange watches the launched process (a connection that reached another
+  listener fails within 0.1 s instead of 15 s), and only the process the launch started is killed.
+- A reply whose first line exactly fills a 65536-byte receive (`"x"*65535+chr(10)+"y"`) no longer
+  shifts every later reply: a zero-timeout select after the newline picks up the rest (about 7 us per
+  call, measured); single-line replies never wait.
+- `port_is_free` / `pick_free_port` raise `FemmLinkError` with a hint for ports outside 1..65535 and
+  clamp a range at 65535 (were OverflowError). `FemmLinkError` carries an optional `hint`.
+- "still busy with an earlier call that timed out" gets its own hint (wait and retry, or
+  `femm_session_close`); a timeout gets the timeout hint; both were "the engine is gone".
+- A tool call waits at most `SessionManager.busy_wait` s (`FEMM_AGENT_SESSION_WAIT`, default 5) for
+  its session and then answers `ok: false` "session 'x' is busy with <tool> for N s"; status tools
+  never wait.
+- Compact profile: adds `femm_session_list`, `femm_session_close`, `femm_set_block_prop`,
+  `femm_set_group`, `femm_create_mesh`, `femm_file_summary` (54 tools, tools/list 62,340 bytes; full
+  96,230); any hint, `next` field or prompt naming a tool outside the profile says how to reach it.
+- `femm-studio --mcp` accepts `--profile`, still refuses the Studio options (server.json unchanged).
+- The Studio preview's T-junction search is near-linear (8000 co-circular nodes: 38.6 s -> 0.2 s),
+  with identical graphs on the fixtures and all ten templates.
+- The femm-scripting skill keeps the post-processor open between sweep steps (it advised `mo_close()`
+  per step, about 9 MB leaked each).
+- The two local review notes are excluded from the sdist. Tests: the performance-map reference is a
+  verbatim copy of the pre-change code; wall-clock asserts removed; the attach test drives
+  `ipc.connect()`; backticked paths in AGENTS.md and docs/dev resolve; Markdown docs are collected from
+  git-tracked files, so untracked notes no longer change the test count (703 vs 705).
+
 ## 0.2.1 (2026-11-09)
 
 Closes the last open item of 0.2.0 (sector models), measured on FEMM 5.0 build 06Oct2026.

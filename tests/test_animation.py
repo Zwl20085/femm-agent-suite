@@ -49,6 +49,54 @@ def test_render_gif_with_fixed_scale(tmp_path):
     assert fixed["b_max_T"] == 2.0 and fixed["flux_levels"] == 0
 
 
+def _corner(path):
+    from PIL import Image
+
+    with Image.open(path) as im:
+        return im.convert("RGB").getpixel((2, 2))
+
+
+def _hex(c):
+    return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def test_render_themes_use_the_plotting_palettes(tmp_path):
+    from femm_agent import plotting
+
+    frames = _disc_frames(3)
+    light = animation.render_animation(frames, tmp_path / "l.gif", levels=4)
+    dark = animation.render_animation(frames, tmp_path / "d.gif", levels=4, theme="dark")
+    assert light["b_max_T"] == dark["b_max_T"] and light["flux_levels"] == dark["flux_levels"]
+    # the background is each palette's surface (the GIF palette may round a channel by a unit)
+    for got, theme in ((_corner(light["gif"]), "light"), (_corner(dark["gif"]), "dark")):
+        want = _hex(plotting.PALETTES[theme]["surface"])
+        assert max(abs(a - b) for a, b in zip(got, want)) <= 4, (theme, got, want)
+    assert animation.BLUES == plotting.PALETTES["light"]["ramp"]
+    with pytest.raises(ValueError, match="theme"):
+        animation.render_animation(frames, tmp_path / "x.gif", theme="sepia")
+
+
+def test_animate_rotation_writes_a_dark_twin_only_inside_dark_companions(tmp_path, monkeypatch):
+    from femm_agent import plotting
+
+    def fake_frames(link, angles, rotate_groups, **kw):
+        run_dir = Path(kw["out_dir"])
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "r.csv").write_text("x\n", encoding="utf-8")
+        res = {"files": {"csv": str(run_dir / "r.csv"), "json": str(run_dir / "r.json")}, "warnings": []}
+        return {"frames": _disc_frames(3), "result": res}
+
+    monkeypatch.setattr(animation, "rotation_frames", fake_frames)
+    plain = animation.animate_rotation(None, [0, 15, 30], out_dir=tmp_path / "a")
+    assert Path(plain["files"]["gif"]).is_file() and not list((tmp_path / "a").glob("*.dark.gif"))
+    with plotting.dark_companions():
+        res = animation.animate_rotation(None, [0, 15, 30], out_dir=tmp_path / "b")
+    gif = Path(res["files"]["gif"])
+    twin = plotting.dark_path(gif)
+    assert twin.name == "animation.dark.gif" and twin.is_file() and not res["warnings"]
+    assert _corner(twin) != _corner(gif)
+
+
 def test_render_refuses_nothing_to_draw(tmp_path):
     with pytest.raises(ValueError, match="no frames"):
         animation.render_animation([], tmp_path / "x.gif")

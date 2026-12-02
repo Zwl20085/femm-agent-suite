@@ -1,6 +1,6 @@
 ---
 name: femm-scripting
-description: Reaching any FEMM 5 command and running scripts through the femm MCP tools (femm_call, femm_eval, femm_run_script, femm_run_lua, femm_journal, femm_export_pyfemm_script, femm_api_search, femm_api_get) - the 677-command catalog, the one-line-per-request constraint, the exec(open(path).read()) pattern for multi-line MicroPython, batch runs with femm_headless -run, legacy FEMM 4.2 Lua scripts, exporting a standalone pyFEMM script from the session journal, which Python modules exist inside FEMM, and migrating FEMM 4.2 Lua or pyFEMM scripts. Use when no curated tool covers a FEMM command, when the user has a .lua or pyFEMM script, wants a loop inside FEMM, or wants a reproducible script of what the agent did.
+description: Reaching any FEMM 5 command and running scripts with the femm MCP tools (femm_call, femm_eval, femm_run_script, femm_run_lua, femm_journal, femm_export_pyfemm_script, femm_api_search): one line per request, multi-line MicroPython, batch runs, legacy FEMM 4.2 Lua and pyFEMM scripts and their migration. Use when no curated tool covers a command, for a .lua or pyFEMM script, or for a reproducible script.
 ---
 
 # FEMM scripting: the escape hatches
@@ -75,13 +75,18 @@ for k in range(10):
     mi_analyze(1)
     mi_loadsolution()
     out.append(mo_getcircuitproperties("coil")[2])
-    mo_close()
+mo_close()      # once, at the end
 result = out
 ```
 
-(`mo_close()` after each step of a sweep is accepted and the next `mi_analyze` + `mi_loadsolution`
-work normally - verified.) Prefer `femm_experiment_parametric` when its output kinds cover what you
-need: it records rows, files and errors for you.
+Keep the post-processor open between the steps of a sweep: `mi_loadsolution()` replaces the loaded
+solution in place (same replies to the digit as with `mo_close()` in between, magnetostatic and
+time-harmonic), while every `mo_close()` + `mi_loadsolution()` cycle leaves about 9 MB in the engine
+(measured on build 06Oct2026: an experiment battery ended at 16.5 MB instead of 334 MB;
+`docs/femm5-facts.md`, "Core reliability"). Call `mo_close()` once at the end, and after a step whose
+solve failed (so nothing reads the previous step's field as this one's). Prefer
+`femm_experiment_parametric` when its output kinds cover what you need: it records rows, files and
+errors for you.
 
 ## Batch mode
 

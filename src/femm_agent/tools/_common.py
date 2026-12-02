@@ -1,6 +1,9 @@
 """Shared plumbing for every tool group: the envelope, hints, and the tool context."""
 from __future__ import annotations
 
+import re
+import sys
+import threading
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -35,7 +38,18 @@ NEXT_STEPS: tuple[str, ...] = (
 
 # message fragment (lower case) -> next action. First match wins; used for ToolInputError without an
 # explicit hint, for unrecognised FEMM errors and for plain ValueErrors from the engineering layer.
+SESSION_BUSY_HINT = ("Another tool call is still running on this session (a solve or a sweep can take minutes). "
+                     "Retry when it has finished (femm_session_list shows the sessions), use another session name "
+                     "for independent work, or call femm_session_close to stop it (unsaved work is lost).")
+TIMEOUT_HINT = ("The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again "
+                "check femm_session_list for a stuck engine and femm_session_close it.")
+
 MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
+    ("is busy with", SESSION_BUSY_HINT),
+    ("still busy with an earlier call that timed out",
+     "The engine is still finishing a call that timed out (a solve keeps running inside FEMM). Wait and retry the "
+     "same tool (it answers once that call ends), or call femm_session_close to stop the engine (unsaved work is "
+     "lost) and start again."),
     ("no circuits", "Add one with femm_add_circuit(name=...), then put coil labels in it with "
                     "femm_set_block_prop(x=, y=, material=, circuit=<name>, turns=<N>)."),
     ("needs gap_boundary", "Pass gap_boundary=<name of the periodic air-gap boundary from "
@@ -57,11 +71,44 @@ MESSAGE_HINTS: tuple[tuple[str, str], ...] = (
     ("unknown output kind", "Use kind point, block, circuit, gap, line or expr."),
     ("element count mismatch", "Re-solve with femm_solve, then repeat the call."),
     ("magnetics (.fem) document", "Open or create a magnetics model: femm_new_document(physics='magnetics') "
-                                  "or femm_open(path) or femm_build_benchmark(kind)."),
+                                  "or femm_open(path), or build one with femm_template_build(name) / femm_build_benchmark(kind)."),
     ("exactly one of poles", "Give exactly one of poles (number of poles, 2p, preferred) or pole_pairs (p)."),
     ("currents must", "Pass currents as a list of non-zero amps, e.g. currents=[1, 2, 5, 10]."),
 )
 DEFAULT_INPUT_HINT = "Check the arguments against the tool description (units, list shapes, names)."
+
+
+COMPACT_TOOL_NOTE_START = " (not in the compact profile: "
+_TOOL_NAME = re.compile(r"\bfemm_[a-z0-9_]+")
+
+
+def compact_note(text: str, allowed: set[str] | frozenset[str], known: set[str] | None = None) -> str:
+    """``text`` plus, when it names femm_* tools outside ``allowed`` (the tools registered in the compact
+    profile), one note naming them and how to reach them. ``known`` (all tool names of the full profile)
+    keeps non-tool words such as femm_agent out of the note."""
+    if not isinstance(text, str) or COMPACT_TOOL_NOTE_START in text:
+        return text
+    missing = sorted({n for n in _TOOL_NAME.findall(text) if n not in allowed and (known is None or n in known)})
+    if not missing:
+        return text
+    return (text + COMPACT_TOOL_NOTE_START + ", ".join(missing) + ": reach the FEMM command with femm_call "
+            "(femm_api_search finds it), or restart the server with --profile full)")
+
+
+def compact_guidance(out: Any, allowed: set[str] | frozenset[str], known: set[str] | None = None) -> Any:
+    """A tool reply with :func:`compact_note` applied to its error hint and its ``next`` fields (top level
+    and in ``result``). Used by the compact profile's registrar; other replies pass through unchanged."""
+    if not isinstance(out, dict):
+        return out
+    err = out.get("error")
+    if isinstance(err, dict) and isinstance(err.get("hint"), str):
+        err["hint"] = compact_note(err["hint"], allowed, known)
+    if isinstance(out.get("next"), str):
+        out["next"] = compact_note(out["next"], allowed, known)
+    res = out.get("result")
+    if isinstance(res, dict) and isinstance(res.get("next"), str):
+        res["next"] = compact_note(res["next"], allowed, known)
+    return out
 
 
 def message_hint(message: str) -> str | None:
@@ -102,7 +149,16 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
              **extra: Any) -> dict[str, Any]:
     """Envelope + session acquisition: launches the session lazily *inside* the envelope so a missing
     FEMM install comes back as ``ok: false`` with an install hint. `need` is None, "document" or
-    "solution"."""
+    "solution".
+
+    The whole call holds the session's call lock (``SessionManager.call_lock``): two tool calls on one
+    session run one after the other, calls on different sessions run concurrently, and a tool that calls
+    another tool on the same session in the same thread re-enters. Lock order is always call lock ->
+    link lock (``FemmLink.lock``, taken per exchange inside); nothing takes them the other way round.
+    A call waits at most ``SessionManager.busy_wait`` seconds (``FEMM_AGENT_SESSION_WAIT``, default 5)
+    and then answers ``ok: false`` "session ... is busy with <tool> for N s" instead of holding a worker
+    thread behind a long solve. Status tools (femm_status, femm_session_list, femm_session_close,
+    femm_doctor) do not go through here and never wait."""
     holder: dict[str, Session] = {}
 
     def inner() -> Any:
@@ -114,12 +170,38 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
             require_solution(s)
         return fn(s)
 
-    out = envelope(inner, None, **extra)
-    s = holder.get("s")
-    if not out["ok"] and s is not None:
-        err = out.get("error", {})
-        if isinstance(err, dict) and err.get("command") is not None:   # re-derive with session state
-            err["hint"] = hint_for(FemmError(err["message"], err.get("command")), s)
+    sm = ctx.sessions
+    lock = sm.call_lock(session)
+    tool = sys._getframe(1).f_code.co_name           # the calling tool function (for the busy message)
+    t0 = time.time()
+    if not lock.acquire(timeout=max(float(sm.busy_wait), 0.0)):
+        h = sm.holders.get(session) or {}
+        busy_for = time.time() - h.get("since", t0)
+        return {"ok": False, "session": session,
+                "error": {"message": f"session {session!r} is busy with {h.get('tool', 'another call')} for "
+                                     f"{busy_for:.0f} s (waited {time.time() - t0:.1f} s)",
+                          "hint": SESSION_BUSY_HINT},
+                "seconds": round(time.time() - t0, 3), **extra}
+    me = threading.get_ident()
+    try:
+        h = sm.holders.get(session)
+        if h is not None and h.get("thread") == me:
+            h["depth"] += 1                              # re-entered by a tool calling a tool
+        else:
+            sm.holders[session] = {"tool": tool, "since": time.time(), "thread": me, "depth": 1}
+        out = envelope(inner, None, **extra)
+        s = holder.get("s")
+        if not out["ok"] and s is not None:
+            err = out.get("error", {})
+            if isinstance(err, dict) and err.get("command") is not None:   # re-derive with session state
+                err["hint"] = hint_for(FemmError(err["message"], err.get("command")), s)
+    finally:
+        h = sm.holders.get(session)
+        if h is not None and h.get("thread") == me:
+            h["depth"] -= 1
+            if h["depth"] <= 0:
+                sm.holders.pop(session, None)
+        lock.release()
     out = {"ok": out["ok"], "session": session, **{k: v for k, v in out.items() if k != "ok"}}
     return out
 
@@ -168,8 +250,15 @@ def hint_for(err: Exception, session: Session | None = None) -> str:
     msg = str(err)
     low = msg.lower()
     if isinstance(err, FemmLinkError):
+        if getattr(err, "hint", None):
+            return err.hint
         if "not found" in low:
             return "Install FEMM 5 from https://www.femm.info or set FEMM_DIR to its bin folder, then call femm_status."
+        table = message_hint(msg)
+        if table:
+            return table
+        if "did not answer" in low:
+            return TIMEOUT_HINT
         return "The engine is gone. Call femm_session_open to start a new one (unsaved work is lost)."
     if "materials library" in low:
         return "Material name not in the FEMM 5 library (names changed since 4.2). Call femm_material_search with a partial name."
@@ -197,8 +286,7 @@ def hint_for(err: Exception, session: Session | None = None) -> str:
     if "mesh" in low or "triang" in low or "tangle" in low:
         return "Meshing failed: look for overlapping segments, unclosed regions or labels outside regions (femm_geometry_summary helps)."
     if "did not answer" in low or "timeout" in low:
-        return ("The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again "
-                "check femm_session_list for a stuck engine and femm_session_close it.")
+        return TIMEOUT_HINT
     table = message_hint(msg)
     if table:
         return table

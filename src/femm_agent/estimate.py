@@ -323,6 +323,7 @@ ESTIMATES = {
     "pm_load_line": pm_load_line,
     "spm_gap_b": spm_gap_b,
     "spm_flux_linkage_fundamental": spm_flux_linkage_fundamental,
+    "ipm_gap_b": ipm_gap_b,
     "demag_margin": demag_margin,
     "dq_torque": dq_torque,
     "dq_torque_from_inductances": dq_torque_from_inductances,

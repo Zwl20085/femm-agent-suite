@@ -5,6 +5,9 @@ jobs:
     # FEMM 5 is not installed on CI runners; every test here runs against a fake engine.
     runs-on: ${{ matrix.os }}
     strategy:
+      # every cell runs to the end: with fail-fast, one failing cell (ubuntu 3.10 on PR #10) cancelled the
+      # others, which then looked like failures of their own
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python: ["3.10", "3.12"]
@@ -15,3 +18,22 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q
+
+  sdist:
+    # The offline tests must also pass from an unpacked sdist (what downstream packagers run): build
+    # it, unpack it, install it normally (what users get) and run pytest in the unpacked tree.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the sdist, install from it, run the offline tests inside it
+        run: |
+          python -m pip install build
+          python -m build --sdist --outdir "$RUNNER_TEMP/dist"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP"/unpacked/*/
+          python -m pip install ".[dev]"
+          python -m pytest -q

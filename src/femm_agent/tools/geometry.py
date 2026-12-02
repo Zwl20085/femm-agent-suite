@@ -4,7 +4,9 @@ from __future__ import annotations
 import math
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, as_list, run_tool
@@ -108,7 +110,7 @@ def summarize_file(path: str | Path) -> dict[str, Any]:
 
 def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
-    def femm_add_nodes(points: list[list[float]], session: str = "main") -> dict:
+    def femm_add_nodes(points: Annotated[list[list[float]], Field(description="Node coordinates [[x, y], ...], problem units.")], session: str = "main") -> dict:
         """Add nodes at [[x, y], ...] (problem units; axi: x is r >= 0). Existing nodes at the same
         place are reused by FEMM. Usually you want femm_draw_polygon / femm_add_segments instead."""
         def run(s: Session):
@@ -166,7 +168,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
-    def femm_draw_polygon(points: list[list[float]], closed: bool = True, session: str = "main") -> dict:
+    def femm_draw_polygon(points: Annotated[list[list[float]], Field(description="Vertices [[x, y], ...], problem units.")], closed: bool = True, session: str = "main") -> dict:
         """Polygon through [[x, y], ...]: nodes + segments, closed back to the first point by default.
         Returns the vertex centroid (a block-label candidate only if the polygon is convex)."""
         def run(s: Session):
@@ -320,7 +322,7 @@ def register(mcp, ctx: ToolContext) -> None:
         return run_tool(ctx, session, lambda s: s.pre_call("setgroup", int(group)) or {"group": group}, need="document")
 
     @mcp.tool()
-    def femm_import_dxf(path: str, tolerance: float | None = None, session: str = "main") -> dict:
+    def femm_import_dxf(path: Annotated[str, Field(description="DXF file to read.")], tolerance: float | None = None, session: str = "main") -> dict:
         """Import a DXF drawing into the current model (xi_readdxf). `tolerance` merges nodes closer
         than this (problem units); leave None for FEMM's default. Check the result with
         femm_geometry_summary, then add block labels."""

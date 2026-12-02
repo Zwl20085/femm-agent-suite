@@ -40,7 +40,7 @@ jobs:
           EOF
       - name: Offline tests
         run: |
-          python -m pip install -e ".[dev]"
+          python -m pip install ".[dev]"
           python -m pytest -q
       - name: Build sdist and wheel
         run: |
@@ -48,6 +48,14 @@ jobs:
           python -m build
           python -m twine check --strict dist/*
           ls -l dist
+      - name: Offline tests from the unpacked sdist (fresh venv, normal install of the unpacked tree)
+        run: |
+          python -m venv "$RUNNER_TEMP/sdvenv"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP"/unpacked/*/
+          "$RUNNER_TEMP/sdvenv/bin/python" -m pip install ".[dev]"
+          "$RUNNER_TEMP/sdvenv/bin/python" -m pytest -q
       - uses: actions/upload-artifact@v4
         with:
           name: dist

@@ -26,16 +26,26 @@ import math
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import femfile
+from . import femfile, plotting
 from .experiments import _preflight_rotation, _rotation_sweep
 from .experiments_core import (ExperimentInputError, Run, _flat, _restore_currents, _zero_currents, as_float,
                                check_gap_side)
 
-BLUES = ["#f4f8fd", "#9ec5f0", "#2a78d6", "#14407a", "#0a1f3d"]   # same ramp as plotting.plot_field
-FLUX_LINE = "#eb6834"
-INK = "#0b0b0b"
-INK2 = "#52514e"
-SURFACE = "#fcfcfb"
+
+def _colours(theme: str = "light") -> dict[str, Any]:
+    """The animation's colours from ``plotting.PALETTES[theme]`` (the same |B| ramp, surface and inks as
+    ``plotting.plot_field``; flux lines in the flux / copper orange, the palette's second series)."""
+    pal = plotting.palette(theme)
+    return {"ramp": pal["ramp"], "flux": pal["series"][1], "ink": pal["ink"], "ink2": pal["ink2"],
+            "surface": pal["surface"], "grid": pal["grid"]}
+
+
+# light values under their former names (callers outside this module may use them)
+BLUES = _colours()["ramp"]
+FLUX_LINE = _colours()["flux"]
+INK = _colours()["ink"]
+INK2 = _colours()["ink2"]
+SURFACE = _colours()["surface"]
 
 
 # ============================================================================= geometry helpers (pure)
@@ -103,13 +113,14 @@ def _nodal_a(run: Run, bulk: dict) -> tuple[Any, str]:
 
     nodes = bulk["nodes"]
     try:
-        ans = femfile.parse_file(femfile.solution_path(run.model_path))
-        nd = ans.nodes()
-        if nd.shape[0] == nodes.shape[0] and nd.shape[1] >= 3 and np.allclose(nd[:, :2], nodes, atol=1e-6, rtol=1e-6):
+        # only the node table of the .ans (femfile.read_solution_nodes stops before the element table)
+        nd = femfile.read_solution_nodes(femfile.solution_path(run.model_path))
+        if nd.ndim == 2 and nd.shape[0] == nodes.shape[0] and nd.shape[1] >= 3 and \
+                np.allclose(nd[:, :2], nodes, atol=1e-6, rtol=1e-6):
             return nd[:, 2].astype(float), "ans"
     except Exception:
         pass
-    a_el = np.asarray([as_float(x) for x in _flat(run.ops.call("mo_getalla"))], dtype=float)
+    a_el = np.asarray(run.ops.real_array("mo_getalla"), dtype=float)
     if a_el.shape[0] != bulk["tri"].shape[0]:
         raise ExperimentInputError("mo_getalla returned a different element count than mo_getallelements",
                                    "Re-solve the model (femm_solve) and retry.")
@@ -184,9 +195,38 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
     moving = [edge_rotates(e) for e in edges]
     frames: list[dict[str, Any]] = []
     sources: set[str] = set()
+    # 'age': FEMM keeps one mesh for every rotor angle, so nodes / elements are read on frame 0, read
+    # again on frame 1 and compared (hash of the arrays), and from then on only B is read per frame.
+    # If frame 1 differs, every frame reads the whole mesh as before.
+    mesh: dict[str, Any] = {}
+
+    def _signature(b: dict) -> bytes:
+        import hashlib
+
+        h = hashlib.sha1(np.ascontiguousarray(b["nodes"]).tobytes())
+        for k in ("tri", "area", "group"):
+            h.update(np.ascontiguousarray(b[k]).tobytes())
+        return h.digest()
+
+    def fetch() -> dict:
+        if method != "age" or not mesh.get("static", True) or len(frames) < 2:
+            full = run.ops.bulk()
+            if method == "age":
+                if not frames:
+                    mesh.update({k: full[k] for k in ("nodes", "tri", "centroid", "area", "group")})
+                    mesh["sig"] = _signature(full)
+                    mesh["tri32"] = full["tri"].astype(np.int32)
+                elif len(frames) == 1:
+                    mesh["static"] = _signature(full) == mesh["sig"]
+            return full
+        b = run.ops.complex_array("mo_getallb").reshape(-1, 2)
+        if len(b) != len(mesh["tri"]):          # should not happen with 'age'; read everything then
+            mesh["static"] = False
+            return run.ops.bulk()
+        return {**{k: mesh[k] for k in ("nodes", "tri", "centroid", "area", "group")}, "B": b.real, "B_complex": b}
 
     def grab(rec: dict) -> None:
-        bulk = run.ops.bulk()
+        bulk = fetch()
         a_nodes, src = _nodal_a(run, bulk)
         sources.add(src)
         nodes = bulk["nodes"].astype(float)
@@ -201,7 +241,9 @@ def rotation_frames(link, angles: Sequence[float], rotate_groups: Sequence[int] 
         # model as first saved, so it is turned here for both methods
         bmag = np.hypot(bulk["B"][:, 0], bulk["B"][:, 1])
         # compact dtypes: every frame stays in memory until the GIF is written (see the docstring)
-        frames.append({"angle": ang, "nodes": nodes, "tri": bulk["tri"].astype(np.int32),
+        tri32 = mesh["tri32"] if method == "age" and mesh.get("static") and bulk["tri"] is mesh["tri"] \
+            else bulk["tri"].astype(np.int32)       # one shared triangle array for a static 'age' mesh
+        frames.append({"angle": ang, "nodes": nodes, "tri": tri32,
                        "B": bmag.astype(np.float32), "A": np.asarray(a_nodes, dtype=np.float32),
                        "torque": rec.get("torque"), "outline": outline})
 
@@ -241,13 +283,22 @@ def _plt():
         return None
 
 
+def _remove_artist(art: Any) -> None:
+    try:
+        art.remove()
+    except (AttributeError, NotImplementedError, ValueError):
+        for c in getattr(art, "collections", []):   # matplotlib < 3.8: a ContourSet is not one artist
+            c.remove()
+
+
 def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float | None = None, levels: int = 20,
                      fps: float = 8.0, png_dir: str | Path | None = None, title: str = "|B| and flux lines",
                      show_torque: bool = True, dpi: int = 100, size_in: float = 5.6,
-                     zoom: Sequence[float] | None = None) -> dict[str, Any]:
+                     zoom: Sequence[float] | None = None, theme: str = "light") -> dict[str, Any]:
     """Write a looping GIF (and optionally ``frame_000.png`` ... in ``png_dir``) from frames as
     returned by :func:`rotation_frames` (keys ``nodes``, ``tri``, ``B``, ``A``, ``angle``, optional
-    ``torque`` and ``outline``).
+    ``torque`` and ``outline``). ``theme`` "light" (default) or "dark" picks the colours from
+    ``plotting.PALETTES``; both themes draw the same scale, levels and view.
 
     The colour scale is FIXED across frames: 0 .. ``b_max`` T (default: the largest 99.5th
     percentile of |B| over all frames, so a few singular corner elements do not wash it out). The
@@ -263,6 +314,10 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
     from matplotlib.tri import Triangulation
     from PIL import Image
 
+    if theme not in plotting.THEMES:
+        raise ExperimentInputError(f"theme must be one of {list(plotting.THEMES)}, got {theme!r}",
+                                   "Pass theme='light' or theme='dark'.")
+    col = _colours(theme)
     if not frames:
         raise ExperimentInputError("no frames to render", "Run rotation_frames with at least one angle.")
     if levels < 0:
@@ -282,52 +337,79 @@ def render_animation(frames: Sequence[dict], path: str | Path, *, b_max: float |
         pad = 0.02 * max(np.ptp(allp[:, 0]), np.ptp(allp[:, 1]), 1e-12)
         xlim = (allp[:, 0].min() - pad, allp[:, 0].max() + pad)
         ylim = (allp[:, 1].min() - pad, allp[:, 1].max() + pad)
-    cmap = LinearSegmentedColormap.from_list("blues", BLUES)
+    from matplotlib.collections import LineCollection
+
+    cmap = LinearSegmentedColormap.from_list("femm_ramp", col["ramp"])
     pngs: list[str] = []
     if png_dir:
         Path(png_dir).mkdir(parents=True, exist_ok=True)
     images = []
-    for k, f in enumerate(frames):
-        fig, ax = plt.subplots(figsize=(size_in, size_in * 0.92), dpi=dpi)
-        fig.patch.set_facecolor(SURFACE)
-        ax.set_facecolor(SURFACE)
-        tri = Triangulation(f["nodes"][:, 0], f["nodes"][:, 1], f["tri"])
-        pc = ax.tripcolor(tri, facecolors=np.asarray(f["B"], dtype=float), cmap=cmap, vmin=0.0, vmax=b_max,
-                          shading="flat")
-        if lv:
-            ax.tricontour(tri, np.asarray(f["A"], dtype=float), levels=lv, colors=FLUX_LINE, linewidths=0.7,
-                          linestyles="solid")
-        for poly in f.get("outline") or []:
-            p = np.asarray(poly, dtype=float)
-            ax.plot(p[:, 0], p[:, 1], color=INK2, linewidth=0.45)
-        ax.set_xlim(*xlim)
-        ax.set_ylim(*ylim)
-        ax.set_aspect("equal")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        for s in ax.spines.values():
-            s.set_visible(False)
-        label = f"rotor {f['angle']:+.2f} deg"
-        if show_torque and f.get("torque") is not None:
-            label += f"   T = {f['torque']:.4g} N*m"
-        ax.set_title(title, color=INK, fontsize=10, loc="left")
-        ax.text(0.0, -0.02, label, transform=ax.transAxes, va="top", ha="left", color=INK, fontsize=9,
-                family="monospace")
-        ax.text(1.0, -0.02, f"frame {k + 1}/{len(frames)}  static solves", transform=ax.transAxes, va="top",
-                ha="right", color=INK2, fontsize=7)
-        cb = fig.colorbar(pc, ax=ax, shrink=0.78, pad=0.02)
-        cb.set_label(f"|B| (T), fixed scale 0-{b_max:.3g}", color=INK2, fontsize=8)
-        cb.ax.tick_params(labelsize=7, colors=INK2)
-        fig.tight_layout()
-        fig.canvas.draw()
-        rgba = np.asarray(fig.canvas.buffer_rgba())
-        img = Image.fromarray(rgba[:, :, :3].copy())
-        if png_dir:
-            p = Path(png_dir) / f"frame_{k:03d}.png"
-            img.save(p)
-            pngs.append(str(p))
+    # One figure, axes and colour bar for all frames (the scale is fixed, so the bar never changes);
+    # per frame only the field, the flux lines, the outline and the two captions are replaced. The
+    # layout is solved once on frame 0, so the drawing does not shift between frames.
+    fig, ax = plt.subplots(figsize=(size_in, size_in * 0.92), dpi=dpi)
+    fig.patch.set_facecolor(col["surface"])
+    palette = None
+    try:
+        ax.set_facecolor(col["surface"])
+        ax.set_title(title, color=col["ink"], fontsize=10, loc="left")
+        dynamic: list[Any] = []
+        for k, f in enumerate(frames):
+            for art in dynamic:
+                _remove_artist(art)
+            dynamic = []
+            tri = Triangulation(f["nodes"][:, 0], f["nodes"][:, 1], f["tri"])
+            pc = ax.tripcolor(tri, facecolors=np.asarray(f["B"], dtype=float), cmap=cmap, vmin=0.0, vmax=b_max,
+                              shading="flat")
+            dynamic.append(pc)
+            if lv:
+                cs = ax.tricontour(tri, np.asarray(f["A"], dtype=float), levels=lv, colors=col["flux"], linewidths=0.7,
+                                   linestyles="solid")
+                dynamic.append(cs)
+            polys = [np.asarray(poly, dtype=float) for poly in f.get("outline") or []]
+            if polys:
+                # one collection instead of one Line2D per polyline (hundreds on slotted machines); same
+                # colour, width, joins and caps as the former ax.plot lines, drawn above the contours
+                lc = LineCollection(polys, colors=col["ink2"], linewidths=0.45, capstyle="projecting", joinstyle="round",
+                                    zorder=2)
+                ax.add_collection(lc, autolim=False)
+                dynamic.append(lc)
+            label = f"rotor {f['angle']:+.2f} deg"
+            if show_torque and f.get("torque") is not None:
+                label += f"   T = {f['torque']:.4g} N*m"
+            dynamic.append(ax.text(0.0, -0.02, label, transform=ax.transAxes, va="top", ha="left", color=col["ink"],
+                                   fontsize=9, family="monospace"))
+            dynamic.append(ax.text(1.0, -0.02, f"frame {k + 1}/{len(frames)}  static solves", transform=ax.transAxes,
+                                   va="top", ha="right", color=col["ink2"], fontsize=7))
+            if k == 0:
+                ax.set_xlim(*xlim)
+                ax.set_ylim(*ylim)
+                ax.set_aspect("equal")
+                ax.set_xticks([])
+                ax.set_yticks([])
+                for s in ax.spines.values():
+                    s.set_visible(False)
+                cb = fig.colorbar(pc, ax=ax, shrink=0.78, pad=0.02)
+                cb.set_label(f"|B| (T), fixed scale 0-{b_max:.3g}", color=col["ink2"], fontsize=8)
+                cb.ax.tick_params(labelsize=7, colors=col["ink2"])
+                cb.outline.set_edgecolor(col["grid"])     # as plotting._colorbar
+                fig.tight_layout()
+            fig.canvas.draw()
+            rgba = np.asarray(fig.canvas.buffer_rgba())
+            img = Image.fromarray(rgba[:, :, :3].copy())
+            if png_dir:
+                p = Path(png_dir) / f"frame_{k:03d}.png"
+                img.save(p)
+                pngs.append(str(p))
+            # ONE palette for the whole GIF, taken from frame 0 (fixed colour scale, so frame 0 holds the
+            # ramp); a palette per frame made static pixels change colour between frames (shimmer)
+            if palette is None:
+                palette = img.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+                images.append(palette)
+            else:
+                images.append(img.quantize(palette=palette, dither=Image.Dither.NONE))
+    finally:
         plt.close(fig)
-        images.append(img.quantize(colors=255, method=Image.Quantize.MEDIANCUT))
     duration = max(20, int(round(1000.0 / max(fps, 0.1))))
     images[0].save(path, save_all=True, append_images=images[1:], duration=duration, loop=0, disposal=1)
     return {"gif": str(path), "frames": len(frames), "b_max_T": b_max, "flux_levels": len(lv),
@@ -370,6 +452,14 @@ def animate_rotation(link, angles: Sequence[float], rotate_groups: Sequence[int]
         res["animation"] = None
         return res
     anim.pop("pngs", None)
+    if plotting.companions_active():
+        # inside plotting.dark_companions (FEMM Studio): a dark twin name.dark.gif from the same frames, same
+        # scale and levels; a failure only means the page shows the light GIF
+        try:
+            render_animation(got["frames"], plotting.dark_path(gif), b_max=anim["b_max_T"], levels=levels, fps=fps,
+                             zoom=zoom, theme="dark")
+        except Exception as e:
+            res["warnings"].append(f"dark animation twin not rendered: {type(e).__name__}: {e}")
     res["animation"] = anim
     res["files"]["gif"] = anim["gif"]
     try:

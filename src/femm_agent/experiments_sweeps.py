@@ -71,7 +71,6 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
             extra["torque"] = as_float(ops.block_integral(BI_TORQUE, torque_groups))
         elif gap_boundary:
             extra["torque"] = ops.rotor_gap_torque(gap_boundary, gap_side)
-        ops.close_post()
         return fl, extra
 
     try:
@@ -327,7 +326,6 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
             run.step(vals, len(frequencies))
             if f > 0:
                 run.checks.append(_named(health.power_balance(pin, ptot), f"ac_power_balance[{f:g} Hz]"))
-            ops.close_post()
     finally:
         ops.call("mi_probdef", f0, units, ptype, prec, depth, minang, acs)
         _restore_currents(run)

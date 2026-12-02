@@ -27,7 +27,7 @@ def _parser() -> argparse.ArgumentParser:
                     help="folder for job outputs (default $FEMM_AGENT_WORK/studio or ~/femm-agent-work/studio)")
     ap.add_argument("--verbose", action="store_true", help="log every HTTP request")
     ap.add_argument("--mcp", action="store_true",
-                    help="run the MCP stdio server instead (the same as femm-mcp; for `uvx femm-studio --mcp`)")
+                    help="run the MCP stdio server instead (the same as femm-mcp, with its --profile full|compact; for `uvx femm-studio --mcp`)")
     return ap
 
 
@@ -35,11 +35,15 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     if "--mcp" in argv:
         # MCP stdio server only: no web server, no browser, nothing on stdout before the handshake.
-        if argv != ["--mcp"]:
-            _parser().error("--mcp runs the MCP server and takes no other options")
+        # it takes exactly the femm-mcp options (--profile full|compact) and refuses the Studio ones
+        rest = [a for a in argv if a != "--mcp"]
+        ok = (rest == [] or (len(rest) == 2 and rest[0] == "--profile" and not rest[1].startswith("-"))
+              or (len(rest) == 1 and rest[0].startswith("--profile=")))
+        if not ok:
+            _parser().error("--mcp runs the MCP server and takes only the femm-mcp options (--profile full|compact)")
         from ..server import main as server_main
 
-        server_main()
+        server_main(rest)
         return 0
 
     from .app import Studio
