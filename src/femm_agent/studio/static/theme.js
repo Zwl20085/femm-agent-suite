@@ -1,8 +1,8 @@
 /* FEMM Studio theme, loaded synchronously in <head> so it runs before the first paint: resolves the
-   chosen theme (light | dark | system) to data-theme="light" | "dark" on <html>, so studio.css needs
+   chosen theme (light | dark | system) to data-theme="light" | "dark" on <html>, so base.css needs
    one dark token block and the page never flashes the wrong theme. "system" follows the OS setting
    live. The choice is remembered in localStorage when the browser allows it (else for this page
-   only). studio.js drives it through window.femmTheme and listens for the "femm-theme" event. */
+   only). js/shell/topbar.js drives it through window.femmTheme and listens for the "femm-theme" event. */
 "use strict";
 (function () {
   var KEY = "femmStudioTheme";

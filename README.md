@@ -38,15 +38,17 @@ sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
 
 ## Three ways to use it
 
-**1. FEMM Studio, a local web page.** Pick a template, edit its parameters, watch the geometry
-update, run the solve and experiments, read the results with a PASS / CHECK / FAIL badge on each
-number, and compare a run with an earlier one. Three resizable panes (parameters, views, run and
-results); hovering a parameter group highlights the regions it shapes; a live chart per experiment;
-the field map, plots and rotation GIF in a light or dark theme; a warning under the form when the
-parameters would make a very large mesh; "Load these parameters into the form" to repeat a job; a
-Python snippet (`reproduce.py`) that reruns the job with the package API. Nothing leaves your
-machine: the server listens on 127.0.0.1 with a per-launch token. Details:
-[`docs/studio.md`](docs/studio.md).
+**1. FEMM Studio, a local web GUI.** A workflow ribbon takes a model from setup to results:
+Geometry, Materials, Winding, Operation and Calculation tabs to pick a template, edit its parameters
+(checked as you type, the cross-section redrawn) and choose the experiments; a status dock with live
+progress, ETA and a message log while the job runs; an interactive Field tab (WebGL field on the solved
+mesh, hover probe, line and arc probes, flux lines, region statistics); an Output Data sheet with a
+unit, a source and a PASS / CHECK / FAIL check on every number, full tables and CSV export; a chart
+workspace (curves, spectra, dq and efficiency maps); and a Report with the parameters used, health
+rules, doubts and a Python snippet (`reproduce.py`) that reruns the job with the package API. Compare
+any two runs side by side; light or dark theme. Nothing leaves your machine: the server listens on
+127.0.0.1 with a per-launch token. `femm-studio --backend mock` runs it without FEMM on a synthetic
+model. Details: [`docs/studio.md`](docs/studio.md).
 
 ```powershell
 pip install femm-studio               # after installing FEMM 5
@@ -54,11 +56,9 @@ femm-studio                           # or: python -m femm_agent --studio   (ope
 ```
 
 <div align="center">
-<img src="docs/images/studio_demo.gif" width="800" alt="FEMM Studio: switching to the surface-PM template, changing slot_depth with the preview updating, running cogging with a live chart, results with verdict badges, and comparing the job with an earlier run">
-<br><sub>FEMM Studio 0.3.0 driven by a script in headless Edge (960 x 620 viewport, scaled to 800 px): the
-12-slot / 4-pole SPM, slot_depth changed from 12 to 18 mm, cogging over one period (31 static solves;
-the job took 9.1 s), results with their verdicts, and the comparison with an earlier run at the
-defaults (cogging peak to peak 0.3824 -> 0.4792 N m).</sub>
+<img src="docs/images/studio_field.png" width="800" alt="FEMM Studio on the Field tab: the solved |B| of the interior-PM template with flux lines, a pinned probe, the model check with health rules and analytic estimates, and the status dock of the finished job">
+<br><sub>FEMM Studio after a FEMM 5 job on the IPM template (cogging + back-EMF, 67 solves, 70 s), headless Edge
+1440 x 900, light theme: the Field tab with a pinned probe, the inspector's model check and the dock.</sub>
 </div>
 
 **2. Python.** The same templates and experiments as a library.
@@ -202,7 +202,8 @@ femm_agent  -- templates (parameter schema, validate, build), experiments, healt
    |                    timeouts, journal of every line sent (no pyFEMM import needed)
    |-- server.py        MCP server: 12 tool groups, 98 tools, envelope {ok, result | error{message, hint}};
    |                    skills, facts and template schemas as resources; 3 prompts; compact profile
-   |-- studio/          local web page (127.0.0.1 only, per-launch token), jobs and live progress
+   |-- studio/          local web GUI (127.0.0.1 only, per-launch token): jobs, live progress, field viewer,
+   |                    Output Data, charts; solver backends (FEMM 5, synthetic mock), .hpb data bundles
    |-- catalog.py       data/commands.json: 677 commands, arguments, returns, code tables
    |-- materials.py     data/materials/*.json + the installed .dat libraries, 4.2 rename map
    |-- experiments*.py  force-position, torque-angle, cogging, back-EMF, inductance / L(I), AC sweep,

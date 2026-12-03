@@ -1,0 +1,82 @@
+/* Graphs view: the chart workspace, the line chart, spectrum and map cards; plus the small shared SVG chart
+   styles of chart.js (the job comparison curves on Output Data). */
+:root {
+  --s0: #0072b2; --s1: #e69f00; --s2: #009e73; --s3: #cc79a7; --s4: #56b4e9; --s5: #d55e00; --s6: #4d4d4d;
+}
+:root[data-theme="dark"] {
+  --s0: #5aa9e6; --s1: #f0b43c; --s2: #2bc4a0; --s3: #e59ac7; --s4: #8fd0f5; --s5: #f07a3a; --s6: #c8c8c8;
+}
+.g-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.g-head .grow { flex: 1; }
+.g-head select { width: auto; max-width: 320px; font: inherit; font-size: 12px; }
+.g-head label { display: inline-flex; align-items: center; gap: 6px; }
+.g-grid { display: grid; gap: 10px; margin-bottom: 10px; }
+.g-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.g-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gcard { background: var(--panel); border: 1px solid var(--rule); border-radius: 7px; padding: 6px 10px 8px; min-width: 0; }
+.gcard.wide { grid-column: 1 / -1; }
+.live-card { margin-bottom: 10px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.card-title { font-weight: 650; font-size: 12.5px; }
+.card-ctrls { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0; }
+.card-ctrls select { font: inherit; font-size: 11.5px; width: auto; max-width: 220px; padding: 1px 4px; }
+.card-ctrls label { display: inline-flex; align-items: center; gap: 4px; }
+.ychecks { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+.ychk { display: inline-flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: 11px; }
+.card-msg { min-height: 14px; }
+.chart-hint { margin-top: 2px; }
+
+svg.lchart { display: block; width: 100%; height: 300px; user-select: none; touch-action: none; }
+svg.lchart.heat { height: 380px; }
+svg.lchart.spec { height: 260px; }
+.ln { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.gs0 { stroke: var(--s0); color: var(--s0); } .gs1 { stroke: var(--s1); color: var(--s1); } .gs2 { stroke: var(--s2); color: var(--s2); }
+.gs3 { stroke: var(--s3); color: var(--s3); } .gs4 { stroke: var(--s4); color: var(--s4); } .gs5 { stroke: var(--s5); color: var(--s5); }
+.gs6 { stroke: var(--s6); color: var(--s6); }
+.dot, .hdot { fill: currentColor; stroke: none; }
+.hdot { stroke: var(--panel); stroke-width: 1.5; }
+.mk { stroke-width: 1; stroke-dasharray: 2 4; opacity: .9; }
+.mkt { fill: currentColor; stroke: none; font: 10px var(--mono); }
+.plot-hit { fill: transparent; cursor: crosshair; }
+.xhair { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.readout { fill: var(--panel); stroke: var(--rule-2); opacity: .96; }
+.rtext { fill: var(--ink); font: 10.5px var(--mono); }
+.zbox { fill: var(--accent-soft); stroke: var(--accent); stroke-dasharray: 3 2; opacity: .7; }
+.zoomed { fill: var(--accent); font: 10px var(--sans); }
+.clegend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.lg-item { font: inherit; font-size: 11px; background: none; border: 0; padding: 1px 2px; color: var(--ink-2); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; }
+.lg-item.off { opacity: .4; text-decoration: line-through; }
+.lg-item .lsw { display: block; }
+.lg-stats { color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; }
+.bar { fill: var(--s0); }
+.bar.fund { fill: var(--s1); }
+.spec-facts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.hcell { stroke: none; }
+.contour { fill: none; stroke: var(--panel); stroke-width: 1.1; opacity: .9; }
+.clabel { fill: var(--ink); font: 600 10px var(--mono); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.envelope { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 3; }
+.frame { fill: none; stroke: var(--rule-2); }
+.g-images > summary { cursor: pointer; }
+
+/* shared with chart.js */
+.axis { stroke: var(--ink-3); stroke-width: 1; }
+.grid { stroke: var(--chart-grid); stroke-width: 1; }
+.tick { fill: var(--ink-2); font: 10.5px var(--mono); }
+.alabel { fill: var(--ink-2); font: 11px var(--sans); }
+.series { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; }
+.pt { fill: var(--chart-line); }
+.pt.last { fill: var(--panel); stroke: var(--chart-line); stroke-width: 2; }
+.series.b { stroke: var(--chart-line-2); stroke-dasharray: 5 3; }
+.pt.b { fill: var(--chart-line-2); }
+.cell { stroke: var(--rule-2); stroke-width: 1; }
+.lg { fill: var(--ink-2); font: 11px var(--sans); }
+.plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.plots figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.plots figure img { display: block; width: 100%; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+
+@media (max-width: 900px) {
+  .g-grid.cols-2, .g-grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  svg.lchart { height: 240px; }
+}

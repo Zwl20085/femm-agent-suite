@@ -100,14 +100,15 @@ packages = ["src/femm_agent"]
 "docs/femm5-facts.md" = "femm_agent/docs/femm5-facts.md"
 
 # The sdist is an allowlist: what building the wheel and running the offline tests need (the tests
-# read .claude-plugin/plugin.json, .mcp.json, CLAUDE.md and AGENTS.md), plus the docs and examples. The video
-# sources, the MP4 and every GIF (about 19 MB) stay on GitHub only; link tests skip those targets
-# only in an unpacked sdist.
+# read .claude-plugin/plugin.json, .mcp.json, CLAUDE.md and AGENTS.md; the Studio's JS tests need
+# package.json, which only marks the .js files as ES modules for `node --test`, and tests/goldens),
+# plus the docs and examples. The video sources, the MP4 and every GIF (about 19 MB) stay on GitHub
+# only; link tests skip those targets only in an unpacked sdist.
 [tool.hatch.build.targets.sdist]
 only-include = [
   "src", "data", "tests", "examples", "scripts", "docs", ".claude-plugin", "video/README.md",
   "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "server.json", ".mcp.json", "CLAUDE.md",
-  "AGENTS.md",
+  "AGENTS.md", "package.json",
 ]
 # the two working review notes stay local (untracked) and never ship, even from a dirty checkout
 exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__",
@@ -118,5 +119,10 @@ exclude = ["docs/video", "*.gif", "*.mp4", "*.ans", "*.res", "__pycache__",
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: needs a local FEMM 5 installation (run with -m live)"]
-addopts = "-m 'not live'"
+markers = [
+  "live: needs a local FEMM 5 installation (run with -m live)",
+  "unit: pure tests of one module (no server, no solver)",
+  "integration: tests that start the HTTP server, run a whole job or a node test run",
+  "timing: benchmarks that print measured numbers (run with -m timing -s)",
+]
+addopts = "-m \"not live and not timing\""

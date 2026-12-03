@@ -16,8 +16,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      # node runs the Studio page's JS tests (tests/js, no npm packages); pytest also runs them through
+      # tests/test_studio_js.py, which skips without node
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q
+      - run: node --test tests/js
 
   sdist:
     # The offline tests must also pass from an unpacked sdist (what downstream packagers run): build
@@ -28,6 +34,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
       - name: Build the sdist, install from it, run the offline tests inside it
         run: |
           python -m pip install build
@@ -37,3 +46,4 @@ jobs:
           cd "$RUNNER_TEMP"/unpacked/*/
           python -m pip install ".[dev]"
           python -m pytest -q
+          node --test tests/js

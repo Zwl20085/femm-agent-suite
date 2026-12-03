@@ -123,7 +123,7 @@ def test_studio_refuses_the_payloads_with_a_real_engine(femm_install, tmp_path):
         got["file written"] = (tmp_path / "pwned.txt").exists()
         assert got == {"/api/validate": (False, "steel"), "/api/preview": (False, "steel"),
                        "/api/jobs": (False, "steel"), "file written": False}
-        assert st.preview_link is None and st.jobs == {}
+        assert st.backend.preview_link is None and st.jobs == {}          # no engine was ever started
     finally:
         st.shutdown()
         srv.shutdown()

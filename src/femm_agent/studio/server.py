@@ -1,6 +1,6 @@
 """HTTP layer of FEMM Studio: standard library only (http.server), bound to 127.0.0.1.
 
-Security model (a local server that can start FEMM and write files):
+Security model (a local server that can start a solver and write files):
 
 * listens on 127.0.0.1 only (on Windows with ``SO_EXCLUSIVEADDRUSE``); there is no remote mode;
 * every connection has a socket timeout (``CONNECTION_TIMEOUT_S``), so idle connections are closed;
@@ -11,15 +11,20 @@ Security model (a local server that can start FEMM and write files):
   request a browser marks ``Sec-Fetch-Site: cross-site`` / ``same-site`` (CSRF);
 * every ``/api/`` call needs the per-launch random token (``X-Studio-Token`` header; GET requests
   may pass ``?token=`` instead, for EventSource, images and downloads); POST bodies must be JSON;
-* no endpoint runs caller-supplied code or FEMM commands: the page can only pick a registered template, its
-  validated parameters (numbers range-checked, names allow-listed by ``templates.validate``) and
-  the offered experiments with range-checked options; every string reaching FEMM goes through
-  ``ipc.encode_str``, which refuses anything that could leave its string literal;
-* files are served only from the job's own output folder (resolved path inside it, regular file)
-  and the fixed set of packaged static files.
+* no endpoint runs caller-supplied code or solver commands: the page can only pick a registered
+  template, its validated parameters (numbers range-checked, names allow-listed by the backend's
+  validation) and the offered calculations with range-checked options; with the FEMM 5 backend every
+  string reaching FEMM goes through ``ipc.encode_str``, which refuses anything that could leave its
+  string literal;
+* files are served only from the job's own output folder (resolved path inside it, regular file,
+  allowed suffix) and the fixed set of packaged static files.
+
+Bulk data (``.hpb`` bundles) is streamed from disk with ``Content-Length``; a finished job's bundles
+are immutable and carry an ``ETag`` (``If-None-Match`` answers 304). Every other reply is ``no-store``.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -32,19 +37,26 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .. import templates
-from .app import Studio, StudioError, template_catalogue, validate
+from .app import Studio, StudioError
+from . import backends
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+# the only static sub-folders served: a fixed list (the page's ES modules, docs/dev/studio-architecture.md); a request
+# path is served only when it names a file directly inside one of these folders
+STATIC_SUBDIRS = ("js", "js/shell", "js/panels", "js/views", "js/viewport", "js/output", "js/graphs")
 MAX_BODY = 256 * 1024
 CONNECTION_TIMEOUT_S = 30.0
+CHUNK = 1 << 20                             # bytes per write when streaming a file
+BUNDLE_TYPE = "application/octet-stream"
 FILE_TYPES = {".png": "image/png", ".gif": "image/gif", ".csv": "text/csv; charset=utf-8",
-              ".json": "application/json", ".fem": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8"}
+              ".json": "application/json", ".fem": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8",
+              ".hpb": BUNDLE_TYPE}
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
        "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _JOB_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
+_CALC_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
 
 class StudioHTTPServer(ThreadingHTTPServer):
@@ -73,6 +85,21 @@ class StudioHTTPServer(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.port}/#token={self.token}"
 
 
+def _static_files() -> set[str]:
+    """Served static names: files directly in static/ and in its fixed sub-folders (``js/x.js``)."""
+    out: set[str] = set()
+    if not STATIC_DIR.is_dir():
+        return out
+    for p in STATIC_DIR.iterdir():
+        if p.is_file() and p.suffix in STATIC_TYPES:
+            out.add(p.name)
+    for sub in STATIC_SUBDIRS:
+        d = STATIC_DIR / sub
+        if d.is_dir():
+            out.update(f"{sub}/{p.name}" for p in d.iterdir() if p.is_file() and p.suffix in STATIC_TYPES)
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     server: StudioHTTPServer
     server_version = "FEMMStudio"
@@ -87,7 +114,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.quiet:
             super().log_message(fmt, *args)
 
-    def _headers(self, status: int, ctype: str, length: int | None = None, extra: dict | None = None) -> None:
+    def _headers(self, status: int, ctype: str, length: int | None = None, extra: dict | None = None,
+                 cache: str = "no-store") -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         if length is not None:
@@ -97,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -135,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
     def _guard(self, api: bool, state_changing: bool, query: dict) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
         if host not in self.server.allowed_hosts:
-            self._fail(403, "forbidden host", "Open the Studio at the 127.0.0.1 address it printed.")
+            self._fail(403, "forbidden host", "Open FEMM Studio at the 127.0.0.1 address it printed.")
             return False
         origin = self.headers.get("Origin")
         if origin is not None and origin.strip().lower() not in self.server.allowed_origins:
@@ -150,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             if tok is None and not state_changing:
                 tok = (query.get("token") or [None])[0]
             if not tok or not hmac.compare_digest(str(tok).encode(), self.server.token.encode()):
-                self._fail(401, "missing or wrong studio token",
+                self._fail(401, "missing or wrong token",
                            "Open the full address printed by femm-studio (it carries the token).")
                 return False
         return True
@@ -209,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
             self._api(method, parts, query)
         except StudioError as e:
             self._json(e.status, e.payload())
-        except BrokenPipeError:
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:                       # answer, never crash the server thread
             self._fail(500, f"{type(e).__name__}: {e}", "Unexpected server error; see the console.")
@@ -218,8 +246,7 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         name = "index.html" if path in ("/", "/index.html") else (path[len("/static/"):] if path.startswith("/static/")
                                                                     else None)
-        allowed = {p.name for p in STATIC_DIR.iterdir() if p.is_file()} if STATIC_DIR.is_dir() else set()
-        if name is None or name not in allowed:
+        if name is None or name not in _static_files():
             return self._fail(404, "not found")
         data = (STATIC_DIR / name).read_bytes()
         self._headers(200, STATIC_TYPES.get(Path(name).suffix, "application/octet-stream"), len(data))
@@ -230,72 +257,133 @@ class Handler(BaseHTTPRequestHandler):
     def _api(self, method: str, parts: list[str], query: dict) -> None:
         st = self.server.studio
         n = len(parts)
-        if method in ("GET", "HEAD") and parts == ["status"]:
+        get = method in ("GET", "HEAD")
+        if get and parts == ["status"]:
             return self._ok(st.status())
-        if method in ("GET", "HEAD") and parts == ["doctor"]:
+        if get and parts == ["doctor"]:
             return self._ok(st.doctor())
-        if method in ("GET", "HEAD") and parts == ["templates"]:
-            return self._ok(template_catalogue())
-        if method in ("GET", "HEAD") and n == 2 and parts[0] == "templates":
-            try:
-                return self._ok(templates.describe(parts[1]))
-            except templates.TemplateInputError as e:
-                raise StudioError(str(e), e.hint, status=404) from None
+        if get and parts == ["backend"]:
+            return self._ok(st.capabilities())
+        if get and parts == ["backends"]:
+            return self._ok({"active": st.backend.name, "registered": list(backends.REGISTRY)})
+        if get and parts == ["templates"]:
+            return self._ok(st.catalogue())
+        if get and n == 2 and parts[0] == "templates":
+            return self._ok(st.describe(parts[1]))
         if method == "POST" and parts == ["validate"]:
             body = self._body() or {}
             try:
-                full = validate(body.get("template"), body.get("params"))
+                full = st.validate(body.get("template"), body.get("params"))
             except StudioError as e:
-                return self._json(200, e.payload())          # a validation answer, not a transport error
+                # a validation answer, not a transport error (unless the backend itself is unavailable)
+                return self._json(503 if e.status == 503 else 200, e.payload())
             return self._ok({"params": full})
         if method == "POST" and parts == ["preview"]:
             body = self._body() or {}
             return self._ok(st.preview(body.get("template"), body.get("params")))
         if parts[:1] == ["jobs"]:
-            if method in ("GET", "HEAD") and n == 1:
+            if get and n == 1:
                 return self._ok({"jobs": st.queue_info()})
             if method == "POST" and n == 1:
                 body = self._body() or {}
                 return self._ok(st.submit(body.get("template"), body.get("params"), body.get("experiments")))
             if n >= 2 and not _JOB_RE.match(parts[1]):
                 raise StudioError("no such job", None, status=404)
-            if method in ("GET", "HEAD") and n == 2:
+            if get and n == 2:
                 return self._ok(st.job_view(parts[1]))
             if method == "POST" and n == 3 and parts[2] == "cancel":
                 return self._ok(st.cancel(parts[1]))
             if method == "GET" and n == 3 and parts[2] == "events":
                 return self._events(parts[1])
-            if method in ("GET", "HEAD") and n == 4 and parts[2] == "compare":
-                # read-only: both ids are validated job ids of this Studio; nothing from the request is a path
+            if get and n == 3 and parts[2] == "field":
+                return self._bundle(parts[1], "field")
+            if get and n == 3 and parts[2] == "tables":
+                return self._ok(st.finished(parts[1]).result.get("tables") or {})
+            if get and n == 4 and parts[2] == "tables":
+                if not _CALC_RE.match(parts[3]):
+                    raise StudioError("no such table", None, status=404)
+                return self._bundle(parts[1], "table", parts[3])
+            if get and n == 3 and parts[2] == "output":
+                return self._ok(st.output_data(parts[1]))
+            if get and n == 4 and parts[2] == "compare":
+                # read-only: both ids are validated job ids of this app; nothing from the request is a path
                 if not _JOB_RE.match(parts[3]):
                     raise StudioError("no such job", None, status=404)
                 return self._ok(st.compare(parts[3], parts[1]))
-            if method in ("GET", "HEAD") and n >= 4 and parts[2] == "files":
+            if get and n >= 4 and parts[2] == "files":
                 return self._file(parts[1], parts[3:])
         self._fail(404 if method in ("GET", "HEAD", "POST") else 405, "no such endpoint")
 
-    def _file(self, job_id: str, rel_parts: list[str]) -> None:
-        job = self.server.studio.get(job_id)
-        root = job.dir.resolve()
+    def _resolve(self, job_dir: Path, rel_parts: list[str]) -> Path:
+        root = job_dir.resolve()
         if any(p in ("", ".", "..") or "\\" in p or ":" in p or "\x00" in p for p in rel_parts):
             raise StudioError("bad file path", None, status=400)
-        target = root.joinpath(*rel_parts)
         try:
-            resolved = target.resolve(strict=True)
+            resolved = root.joinpath(*rel_parts).resolve(strict=True)
         except (OSError, RuntimeError):
             raise StudioError("no such file", None, status=404) from None
         if root not in resolved.parents or not resolved.is_file():
             raise StudioError("no such file", None, status=404)
+        return resolved
+
+    def _file(self, job_id: str, rel_parts: list[str]) -> None:
+        job = self.server.studio.get(job_id)
+        resolved = self._resolve(job.dir, rel_parts)
         ctype = FILE_TYPES.get(resolved.suffix.lower())
         if ctype is None:
             raise StudioError("file type not served", None, status=404)
-        data = resolved.read_bytes()
         extra = {}
-        if resolved.suffix.lower() in (".csv", ".fem", ".py", ".json") and "download" in self.path:
+        if resolved.suffix.lower() in (".csv", ".fem", ".py", ".json", ".hpb") and "download" in self.path:
             extra["Content-Disposition"] = f'attachment; filename="{resolved.name}"'
-        self._headers(200, ctype, len(data), extra)
-        if self.command != "HEAD":
-            self.wfile.write(data)
+        self._send_file(job, resolved, ctype, extra, immutable=resolved.suffix.lower() == ".hpb")
+
+    def _bundle(self, job_id: str, kind: str, calc: str | None = None) -> None:
+        """The field bundle or one calculation table bundle of a job (paths come from the job's own
+        result, never from the request)."""
+        st = self.server.studio
+        job = st.get(job_id)
+        res = job.result or {}
+        if kind == "field":
+            rel = res.get("field_bundle")
+            if rel is None and not job.terminal:
+                # written during the field stage: available while the calculations still run
+                rel = "field.hpb" if (job.dir / "field.hpb").is_file() else None
+        else:
+            rel = ((res.get("tables") or {}).get(calc) or {}).get("path")
+        if not rel:
+            if not job.terminal:
+                raise StudioError(f"job {job.id} has no {kind} bundle yet ({job.state})", "Wait for the run to end.",
+                                  status=409)
+            raise StudioError(f"job {job.id} has no {kind} bundle" + (f" for {calc}" if calc else ""),
+                              "See the job's errors.", status=404)
+        resolved = self._resolve(job.dir, rel.split("/"))
+        self._send_file(job, resolved, BUNDLE_TYPE, {}, immutable=True)
+
+    def _send_file(self, job, path: Path, ctype: str, extra: dict, immutable: bool) -> None:
+        """Stream a file. Bundles of a finished job get an ETag (the job's files no longer change) and
+        a revalidating cache policy; If-None-Match with that tag answers 304 without a body."""
+        size = path.stat().st_size
+        cache = "no-store"
+        if immutable and job.terminal:
+            stat = path.stat()
+            tag = hashlib.sha256(f"{job.id}:{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()[:32]
+            etag = f'"{tag}"'
+            extra = {**extra, "ETag": etag}
+            cache = "private, no-cache"
+            inm = self.headers.get("If-None-Match")
+            if inm is not None and etag in [t.strip() for t in inm.split(",")]:
+                self._drain()
+                self._headers(304, ctype, None, extra, cache=cache)
+                return
+        self._headers(200, ctype, size, extra, cache=cache)
+        if self.command == "HEAD":
+            return
+        with open(path, "rb") as fh:
+            while True:
+                buf = fh.read(CHUNK)
+                if not buf:
+                    break
+                self.wfile.write(buf)
 
     def _events(self, job_id: str) -> None:
         job = self.server.studio.get(job_id)

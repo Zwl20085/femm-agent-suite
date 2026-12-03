@@ -1,0 +1,126 @@
+{
+ "backend": "golden",
+ "empty_groups": [
+  {
+   "calculations": [
+    {
+     "id": "inductance_dq",
+     "title": "Inductance Ld / Lq"
+    }
+   ],
+   "id": "inductance",
+   "title": "Inductances"
+  }
+ ],
+ "groups": [
+  {
+   "id": "torque",
+   "rows": [
+    {
+     "formula": null,
+     "key": "cogging.peak_to_peak_Nm",
+     "label": "cogging torque, peak to peak",
+     "note": null,
+     "source": "calculation:cogging",
+     "unit": "N*m",
+     "value": 0.375,
+     "verdict": "PASS"
+    }
+   ],
+   "title": "Torque"
+  },
+  {
+   "id": "flux_voltage",
+   "rows": [
+    {
+     "formula": null,
+     "key": "solve.circuit.A.flux",
+     "label": "circuit A: flux linkage",
+     "note": "mo_getcircuitproperties",
+     "source": "solve",
+     "unit": "Wb",
+     "value": 0.0625,
+     "verdict": "CHECK"
+    }
+   ],
+   "title": "Flux linkage and voltages"
+  },
+  {
+   "id": "losses",
+   "rows": [
+    {
+     "formula": "sum over circuits of I^2 R",
+     "key": "derived.P_cu_total",
+     "label": "copper loss, all circuits",
+     "note": null,
+     "source": "derived",
+     "unit": "W",
+     "value": 3.5,
+     "verdict": "CHECK"
+    }
+   ],
+   "title": "Losses and efficiency"
+  },
+  {
+   "id": "winding",
+   "rows": [
+    {
+     "formula": "R = V / I (magnetostatic solve, I != 0)",
+     "key": "derived.circuit.A.R_dc",
+     "label": "circuit A: DC resistance",
+     "note": null,
+     "source": "derived",
+     "unit": "ohm",
+     "value": 0.03125,
+     "verdict": null
+    },
+    {
+     "formula": null,
+     "key": "model.slots",
+     "label": "slots",
+     "note": null,
+     "source": "model",
+     "unit": "",
+     "value": 24,
+     "verdict": null
+    }
+   ],
+   "title": "Winding"
+  },
+  {
+   "id": "materials",
+   "rows": [
+    {
+     "formula": null,
+     "key": "model.steel",
+     "label": "steel",
+     "note": null,
+     "source": "model",
+     "unit": "",
+     "value": "M-19 14 mil",
+     "verdict": null
+    }
+   ],
+   "title": "Materials"
+  },
+  {
+   "id": "mesh_solver",
+   "rows": [
+    {
+     "formula": null,
+     "key": "field.elements",
+     "label": "mesh elements",
+     "note": null,
+     "source": "mesh",
+     "unit": "",
+     "value": 22418,
+     "verdict": null
+    }
+   ],
+   "title": "Mesh and solver"
+  }
+ ],
+ "job": "golden",
+ "schema_version": "1.2",
+ "synthetic": true
+}

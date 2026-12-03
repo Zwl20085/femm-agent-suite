@@ -113,7 +113,7 @@ def test_palette_follows_studio_tokens():
 
     from femm_agent.studio import server
 
-    css = (server.STATIC_DIR / "studio.css").read_text(encoding="utf-8")
+    css = (server.STATIC_DIR / "base.css").read_text(encoding="utf-8")
     light = css.split(":root[data-theme=\"dark\"]")[0]
     dark = css.split(":root[data-theme=\"dark\"]")[1]
 

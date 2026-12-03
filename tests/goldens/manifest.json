@@ -1,0 +1,11 @@
+{
+ "files": {
+  "expect.json": "27a78d5e65e4e26b248082360038a3876f67b35677f3f4bf15284368d70dab96",
+  "field_small.hpb": "7b59957d71c9421b40f8d78162654554d3876809656a503502092c8cf08a400d",
+  "output_small.json": "b076b3849b36a9da3a9b653308e076e63fd72d1ce41743fcda04b183129c74af",
+  "table_small.hpb": "28e8246bbf07c89fd1e2fc40c7614d1f72cb5a80bc510e8ac5eea7fff8074257"
+ },
+ "format_version": 1,
+ "generator": "tests/tools/regenerate_goldens.py",
+ "schema_version": "1.2"
+}
