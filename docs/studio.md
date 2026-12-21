@@ -22,7 +22,7 @@ runs the MCP server instead (the same as `femm-mcp`, with its `--profile full|co
 
 The printed address looks like `http://127.0.0.1:8765/#token=...`: the token is created at each launch and the page
 needs it for every API call, so open that exact address (the page keeps the token for the browser tab after the first
-load). Ctrl+C stops the server, cancels queued jobs and closes every FEMM engine it started.
+load; opening a new launch's address in the same tab reloads the page). Ctrl+C stops the server, cancels queued jobs and closes every FEMM engine it started.
 
 Without FEMM 5 installed the page still loads, the template list and the parameter form work and validate, and the
 preview and run areas show the `--doctor` diagnosis with the fix (install FEMM 5 or set `FEMM_DIR`).
@@ -135,7 +135,7 @@ by `estimate_meta.verdict` only when the template states a tolerance for that es
 calculation that would fill it (a link selects it on the Calculation tab).
 
 - **Filter** narrows the rows; **Copy sheet** and **Export CSV** take the rows shown, full precision.
-- **Compare**: pick another finished job under "Compare with" in the left pane; the sheet adds B, B − A and %
+- **Compare**: pick another finished job under "Compare with" in the left pane; A is the selected job, B the compare job, in the sheet and in the details: the sheet adds B, B − A and %
   columns and highlights the rows that differ, and the comparison details list the parameters that differ, the
   headline numbers with B − A and the weaker verdict of the two (FAIL if either is FAIL, PASS only if both are
   PASS), each common experiment through `reporting.compare_results` (2 % tolerance) and both jobs' doubts.

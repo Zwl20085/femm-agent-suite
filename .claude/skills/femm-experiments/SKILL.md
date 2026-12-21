@@ -49,7 +49,7 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_cogging` | `rotate_groups`, `slots`, `poles` (= 2p), `steps`, `periods`, `method`, `gap_boundary`, `torque_groups` | cogging torque over 360/lcm(Q, 2p) degrees, peak to peak, rms, harmonics per period and per revolution | zero mean (5 %), periodic end points (10 %), WST vs virtual work (15 %, rotate route) |
 | `femm_experiment_back_emf` | `rotate_groups`, `poles` (= 2p), `rpm`, `steps`, `circuits`, `method`, `gap_boundary`, `psi_estimate` | psi and EMF per phase over one electrical period, fundamental (peak, rms), THD, harmonics, line-line EMF, Ke | three-phase balance (3 %), half-wave antisymmetry (5 %), psi vs analytic (20 %) |
 | `femm_experiment_inductance` | `circuits`, `current`, or `dq` = {circuits, poles, theta0_deg, id, iq}, `torque_groups`/`gap_boundary` | L matrix from (psi(I) - psi(0)) / I; or psi_pm, Ld, Lq, saliency, dq torque vs FEM torque | W = 1/2 L I^2 (linear, no magnets), mutual reciprocity (3 %; a hard check whenever the iron B-H data is linear, magnets or not; informational with nonlinear B-H data, whose secant mutuals at one test current are not reciprocal), FEM torque vs dq (15 %) |
-| `femm_experiment_ac_sweep` | `frequencies` (Hz), `circuits`, `current` | Z, R(f), L(f) = Im Z / omega, losses total/resistive/hysteresis | 1/2 Re(V conj I) = total losses per frequency (5 %) |
+| `femm_experiment_ac_sweep` | `frequencies` (Hz), `circuits`, `current` | Z, R(f), L(f) = Im Z / omega, losses total/resistive/hysteresis | 1/2 Re(V conj I) = total losses per frequency (5 %); at 0 Hz V I, currents are DC values there |
 | `femm_experiment_inductance(currents=[...])` | `currents` list of distinct non-zero amps, `circuits` | rows [circuit, current_A, psi_Wb, L_secant_H, L_incremental_H]: secant (psi(I) - psi(0)) / I and incremental dpsi/dI by finite differences through the 0 A point; each circuit alone, one solve per current (a saturating core shows both falling with I) | energy check per point (W = 1/2 L I^2 for linear models without magnets) |
 | `femm_experiment_parametric` | `cases` [{name, params, commands}], `outputs` [{kind: point/block/circuit/gap/line/expr, ...}], `template` | one row per case | collected errors per case |
 | `femm_experiment_bh_check` | `min_fraction` (0.2) | per magnet label: mean and min B_m along magdir, H_m, Pc, B_m/Br | min B_m >= 0.2 Br (demagnetisation risk) |
@@ -113,7 +113,10 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   virtual-work check fails: 9 steps 32.7 % RMS on the SPM, and the result warns; the check runs on
   rotate-and-remesh only: by the air-gap element the SPM would give 19.1 % at 13 steps, 6.5 % at 31)
   and both routes
-  when the number matters.
+  when the number matters. `periods` >= 1: whole periods with the end point included are used as they
+  are; when the samples do not divide a period evenly the harmonics come from one interpolated period
+  and a warning says so (use `periods=1`). Below one period there are no harmonics and
+  `cogging_zero_mean` / `cogging_periodic` are not applicable, so the verdict cannot rest on them.
 - **Back-EMF**: EMF = omega x dpsi/dtheta by spectral derivative. A large THD is normal for full-pitch
   windings with full-arc magnets (27 % on the SPM). Use the fundamental for dq work.
 - **Ld / Lq**: subtracting the zero-current solve removes magnet flux; with saturating iron these are
@@ -124,7 +127,12 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
   "theta0_deg": 0}` makes the currents follow the rotor (amplitude-invariant dq, theta_e = p x angle +
   theta0, theta0 = electrical angle of the d-axis from phase A). The SPM benchmark has phase A's axis
   and the d-axis both at 0 degrees, so theta0 = 0 there.
-- **AC sweep**: phasors are peak. Mesh must resolve the skin depth (`femm_estimate("skin_depth")`).
+- **AC sweep**: phasors are peak, except at 0 Hz: FEMM solves a magnetostatic problem there and `current` is
+  the DC value, so P_in = V I (= I^2 R) without the factor 1/2. Mesh must resolve the skin depth (`femm_estimate("skin_depth")`).
+- **AC model in a static experiment**: torque vs angle, cogging, back-EMF, inductance, dq map and
+  `bh_check` are defined on magnetostatic solves. On a model whose frequency is not 0 they run, warn and
+  add an inconclusive `magnetostatic_model` check, so the verdict cannot be PASS: set
+  `femm_problem_define(frequency=0)` and repeat.
 - **Parametric**: setup commands must be pre-processor commands (`mi_`/`ei_`/`hi_`/`ci_`); every case
   re-opens the same saved base model, so cases do not leak into each other.
 - **Torque vs slip** (induction): build with `femm_template_build("induction")` and pass its
@@ -144,6 +152,9 @@ Run both on important results and compare with `femm_compare_results(a_json, b_j
 
 ## Torque-speed and efficiency map (PM machines)
 
+- **Arguments that differ.** Unlike the other rotating experiments, `femm_experiment_dq_map` and
+  `femm_experiment_efficiency_map` default to `method="age"`: pass `gap_boundary` (and
+  `gap_side="outer"` for an outer rotor), or `method="rotate"`. Iron loss also needs `slots`.
 - **What it is.** Static solves only (FEMM has no transient solver): `femm_experiment_dq_map` measures
   psi_d(id, iq), psi_q(id, iq) and the FEM torque on a grid; `femm_experiment_efficiency_map` uses it
   (measured in the same call, or `map_path` = a dq_map's `files.map_npz`) with the drive limits:

@@ -53,7 +53,8 @@ project; nothing else has to be configured.
    `raw.githubusercontent.com/Zwl20085/femm-agent-suite/main/...`, so they must be on `main`).
 2. The version is written five times: `pyproject.toml`, `src/femm_agent/__init__.py`,
    `.claude-plugin/plugin.json` (kept equal by `tests/test_versions.py`) and twice in `server.json`
-   (`tests/test_packaging.py`); the top `CHANGELOG.md` heading is `## X.Y.Z (YYYY-MM-DD)`. The
+   (`tests/test_packaging.py`); the top `CHANGELOG.md` heading is `## X.Y.Z (YYYY-MM-DD)`
+   (rename a `## Unreleased` section to it). The
    release workflow's guard checks only the first two against the tag, so run the offline tests
    after a bump.
 3. Optional dry run: Actions > release > Run workflow on `main`. Check

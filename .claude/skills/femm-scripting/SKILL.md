@@ -53,8 +53,11 @@ that the engine does **not** define (`femm_call` warns about those).
    tools (`femm_add_circuit`, `femm_add_boundary`, `femm_material_add`) accept `[re, im]` or
    `"1+2j"` themselves.
 
-`femm_call` and `femm_eval` track `newdocument`, `opendocument`, `*_loadsolution` and `*_saveas`
-in what they send, so the curated tools stay in sync with what you did by hand.
+8. **Large values**: a value above 2000 numbers is cut in the reply (`femm_call`, `femm_eval`,
+   `femm_run_script`); `value_truncated.file` is a JSON file with all of it.
+
+`femm_call`, `femm_eval` and `femm_run_script` track `newdocument`, `opendocument`, `*_loadsolution`,
+`*_saveas` and `*_close` in what they send, so the curated tools stay in sync with what you did by hand.
 
 ## What runs inside FEMM (manual, section 3.1-3.2)
 

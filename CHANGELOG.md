@@ -1,5 +1,76 @@
 # Changelog
 
+## Unreleased
+
+An audit of the whole package. Everything below was checked offline (fake engine, synthetic Studio
+backend); it has not yet been run on a real FEMM 5. The new live checks are in
+`tests/live/test_live_audit_changes.py`.
+
+Behaviour changes you may notice
+
+- **Misspelt tool arguments are refused.** The MCP server used to drop an unknown argument silently
+  and run with the default. It now answers `ok: false` with the closest name, before anything runs.
+  Schema errors and unknown tools get the same envelope with a hint.
+- **`femm_estimate` refuses impossible input** (zero or negative lengths, an outer radius inside the
+  inner one, a magnet arc above 1, ...) instead of returning a number, and `pm_load_line` refuses
+  `leakage` < 1. `leakage` is now magnet flux / gap flux: it raises the permeance coefficient (it
+  lowered it before). Pass 1 / it if you used the inverse definition.
+- **Health rules no longer pass on nothing.** Missing or mismatched data and samples that do not span a
+  whole period give CHECK; NaN or infinity gives FAIL. Both could be PASS before.
+- **A magnetostatic experiment on an AC model cannot PASS**: cogging, torque vs angle, back-EMF,
+  inductance, dq map and `bh_check` warn and add an inconclusive `magnetostatic_model` check when the
+  model's frequency is not 0.
+- **Studio comparison details use the letters of the Output Data sheet**: A = the selected job, B = the
+  compare job, difference = B - A. The details had them the other way round, so their signs flip.
+- **Templates refuse slot and bar corners that cross the gap** (wide flat slots of `spm_outer`, wide
+  bars of `induction`): a thin tip or bridge used to give a broken model.
+- **The SPM reference uses the library magnet**: Br 1.312 T (N42) instead of 1.300, and the winding
+  factor of the actual winding. The flat-gap flux linkage estimate becomes 51.5 mWb (was 51.0).
+- An empty comparison is no longer "the same": `same_within_rtol` is false when two results have
+  nothing in common.
+
+Fixed
+
+- Physics: the round-wire AC resistance estimate misses no curvature term at high frequency (2.8 % low
+  at the switch point); `inductor_ei` and `transformer` core reluctances sum each limb with its own
+  width; the energy check works for currents below 1 A.
+- Experiments: `ac_sweep` at 0 Hz uses P = V I (currents are DC values there) and is checked;
+  cogging harmonics, mean and periodicity with a non-integer `periods` or sample count per period;
+  currents are restored when a torque sweep stops half way; a failed parametric case is a gap in the
+  plot instead of removing the curve; a failed save of the restored model is reported.
+- Comparison (`femm_compare_results`, Studio): rows are matched on the first two or three columns when
+  the first repeats (L(I), dq maps), phasors are compared as complex numbers, NaN is a difference. The
+  Studio's generic backend shares the code (`compare.py`).
+- Reports: `report.md` starts with every doubt the tool returns, including "health check not run" and
+  missing estimates, shows each experiment's verdict, warnings and full-machine values above its
+  numbers, and says CHECK when checks were inconclusive; figures of the same name no longer overwrite
+  each other.
+- Tools: arguments are checked before the first FEMM command, so a bad entry does not leave half an
+  edit; a failed solve no longer leaves the old field marked as this model's solution; the session
+  state follows raw commands in the order they ran, also in a script that fails; script runners close
+  stdin and read UTF-8; file names with a dot (`motor_1.5mm`) keep it; a failed screenshot keeps the
+  existing image; block selections no longer toggle themselves off when a point is given twice;
+  `femm_circuit_results` gives the resistance at any current.
+- Sessions and IPC: session names that would leave the work folder are refused; `timeout` must be
+  positive; attaching to a listener that is not FEMM fails in 15 s, not 600 s; launch errors have hints.
+- mcp 1.x: the server starts and refuses bad arguments correctly on mcp 1.x as well as on 2.x
+  (checked over stdio on 1.10.0, 1.13.1, 1.14.0, 1.18.0, 1.30.0 and 2.3.0; up to 1.13 the server could
+  not start before).
+- Studio: `queued` is always the first event and `done` is never dropped; a table or closing step that
+  fails no longer loses the solved results; request bodies must be JSON objects; refusals by the HTTP
+  layer have the JSON envelope and security headers; the token is not logged. On the page: a newer
+  choice wins over a slower reply, a double click queues one job, lists keep focus and scroll position
+  while a job runs, a broken event stream still ends in the result, and a new launch's address opened
+  in the same tab reloads it.
+
+Added
+
+- MCP tool annotations (read-only / not destructive) for the client's permission dialog, and progress
+  notifications during experiments (mcp 2.x).
+- Reply fields: `non_finite` (where NaN or infinity became null), `value_truncated` (a large value is
+  written to a file), `overwrote_existing`, and `reused` / `warning` from `femm_session_open`.
+- README quick start and Claude Desktop setup; skills and developer docs follow the changes above.
+
 ## 0.3.0 (2026-12-01)
 
 The template library and FEMM Studio: a parameter schema per model that documentation, a web page

@@ -8,7 +8,8 @@ formats (bundles, JSON schema, routes) are `docs/dev/studio-protocol.md`; what a
 
 1. **Layering.** `protocol/` imports nothing else from the package and no solver (standard library and numpy only);
    `backends/` import no HTTP code (`server.py`, `app.py`, the package `__init__.py` that is the CLI); only the femm5
-   backend and the Studio's FEMM-side pure modules (`offers.py`, `geometry.py`) import the rest of `femm_agent`;
+   backend and the Studio's FEMM-side pure modules (`offers.py`, `geometry.py`) import the rest of `femm_agent`, except
+   `femm_agent.compare` (standard library only), the comparison core `backends/base.py` shares with `reporting`;
    nothing in `studio/` imports `mcp` (`--mcp` imports `femm_agent.server` lazily). `tests/test_studio_layering.py`
    checks all four on the source.
 2. **The protocol is an API.** A change to the JSON shapes or the bundle layout bumps `SCHEMA_VERSION`
@@ -64,8 +65,11 @@ formats (bundles, JSON schema, routes) are `docs/dev/studio-protocol.md`; what a
 - Job states: `queued`, `running`, `done`, `failed`, `cancelled`. Cancel of a queued job removes it. Cancel of a
   running job sets `cancel_requested` and calls the session's `kill()` (femm5: `link.kill()` if the link has it, else
   it kills the process and shuts the socket); `_run` checks the flag at each stage and in each progress event.
-- Events: `Job.events` list (at most `MAX_EVENTS` = 20000; later events, including `done`, are dropped), guarded by
-  `Job.cond`. `emit` adds `seq` and `t`.
+- Events: `Job.events` list, guarded by `Job.cond`. Beyond `MAX_EVENTS` = 20000 only `progress` and `log` events are
+  dropped (`_DROPPABLE`); stage, result and `done` events never are. `emit` sets `seq` and `t` (an event cannot
+  override them). `queued` is always the first event: `submit` emits it before the worker can see the job.
+  `Job.finish` makes the job terminal and adds `done` in one step under the lock, so a stream that sees the terminal
+  state also finds the event.
 - Memory: `MAX_FINISHED_JOBS` = 20 finished jobs stay in `Studio.jobs`; older ones give 404 but keep their folders.
   `GET /api/jobs` returns every unfinished job and the 10 newest finished ones.
 - `Studio.shutdown` cancels queued jobs, kills the running job's session and calls the backend's `shutdown` (femm5:
@@ -91,8 +95,10 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
    restored model at its end). Progress values get `units` from `table_columns`. The rows go through `table_rows`
    (femm5: efficiency as a fraction becomes `%`), every row is written to `tables/<calc>.hpb` and a copy of at most
    `JSON_TABLE_ROWS` = 400 rows stays in the result. A calculation error is stored in `errors` with its hint and the
-   job goes on, unless the session is no longer `connected`.
-6. After `close()`: `finalize` (femm5: `offers.estimate_rows`, `reporting.doubts`, `offers.snippet`), headline
+   job goes on, unless the session is no longer `connected`. An error while its rows are converted or its table bundle
+   is written counts as that calculation's error: it is then in `errors` only, not half in `experiments`.
+6. After `close()`: `finalize` (femm5: `offers.estimate_rows`, `reporting.doubts`, `offers.snippet`; when it raises,
+   the solved results are kept with `errors.finalize` and a doubt), headline
    numbers, verdicts (`res["verdict"]` is the model health verdict, CHECK with the doubt "no health check" when it did
    not run), `reproduce.py`, `output_data.json` through `session.output_data`, the file listing (`_listing`: dark
    twins left out, downloads stay light), `result.dark` = {light path: dark twin path}, and `studio_result.json`. The
@@ -123,7 +129,8 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
 - Fetch metadata: a method other than `GET` / `HEAD` with `Sec-Fetch-Site` of `cross-site` or `same-site` is refused
   (403).
 - Body: POST bodies must have `Content-Type: application/json` (415) and a `Content-Length` up to `MAX_BODY` = 256 KiB
-  (413). An unread body up to 4 x `MAX_BODY` is drained before a refusal, so the client sees it.
+  (413). An unread body up to 4 x `MAX_BODY` is drained before a refusal, so the client sees it. A body must be a
+  JSON object (or empty); an array, a bare value, a number beyond the float range or too deep nesting is a 400.
 - Response headers on every reply: `Content-Security-Policy` (`default-src 'none'; script-src 'self'; style-src
   'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none';
   frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:
@@ -131,7 +138,8 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
   (`private, no-cache` with an `ETag`).
 - Launcher: the browser is pointed at a temporary HTML file (`tempfile.mkstemp`) that redirects to
   `http://127.0.0.1:<port>/#token=...`. It is removed after 60 s or at shutdown. `js/main.js` reads the token from
-  the fragment, keeps it in `sessionStorage` (`femmStudioToken`) and removes it from the address.
+  the fragment, keeps it in `sessionStorage` (`femmStudioToken`) and removes it from the address. Opening an address
+  with another token in a tab that already shows the page only changes the fragment: `api.watchHash` reloads then.
 - What the API can do: list and describe templates, validate, preview, submit a job (`template`, `params`,
   `experiments` as `{id, options}`), cancel, stream events, read job files and bundles, compare two jobs. Parameters
   go through the backend's validation (femm5: `templates.validate`); strings are capped at `MAX_STR_PARAM` = 200 here
@@ -171,7 +179,7 @@ Stages, in order: `build`, `solve`, `health`, `field`, then one stage per chosen
 | `GET /api/jobs/<id>/tables` | | `{calc: {path, rows, cols, bytes, title, columns}}`; 409 while running |
 | `GET /api/jobs/<id>/tables/<calc>` | `Handler._bundle` | table bundle |
 | `GET /api/jobs/<id>/output` | `Studio.output_data` | OutputData; 409 while running |
-| `GET /api/jobs/<b>/compare/<a>` | `Studio.compare` -> `compare_jobs` | job B against job A, both finished and still in memory; read-only, both ids must match the job-id pattern (404), no path from the request; same job: 400; unfinished: 409 |
+| `GET /api/jobs/<b>/compare/<a>` | `Studio.compare` -> `compare_jobs` | job B against job A (the page asks with A = the selected job, B = the compare job, the letters of the Output Data sheet), both finished and still in memory; read-only, both ids must match the job-id pattern (404), no path from the request; same job: 400; unfinished: 409 |
 | `GET /api/jobs/<id>/files/<path>` | `Handler._file` | `HEAD` also allowed |
 
 `HEAD` is accepted for the `GET` routes above except `events`. Unknown API paths: 404 for `GET` / `HEAD` / `POST`, 405
@@ -184,8 +192,9 @@ SSE: `Content-Type: text/event-stream`, `Connection: close`, first line `retry: 
 writes `event: end`. Event `type` values: `queued` (`position`), `stage` (`stage`, `label`, `index`, `count`,
 `stages`, `chart`), `progress` (`offer` plus the calculation's fields such as `step`, `total`, `solves`, `elapsed_s`,
 `values`, `units`), `health` (`verdict`, `summary`), `experiment_done` (`offer`, `verdict`, `headline`),
-`experiment_error` (`offer`, `message`, `hint`), `log` (`message`), `done` (`state`, `error`, `verdict`, the last
-`null` when no health check ran).
+`experiment_error` (`offer`, `message`, `hint`), `log` (`message`), `done` (`state`, `error`: always
+present, `null` when there is none, `verdict`: `null` when no health check ran, absent for a job cancelled in the
+queue or an internal error).
 
 ## Job comparison (`compare_jobs`)
 
@@ -194,7 +203,7 @@ from the request) and confined to the job folder; otherwise the compact copy kep
 parameters that differ (`only` marks a parameter one job lacks), headline numbers matched by (source, label, unit)
 with B - A, the relative difference and `combined_verdict` of the two numbers' verdicts (FAIL if either is FAIL, PASS
 only if both are PASS, else CHECK; a number in one job only gets no verdict), every common experiment through the
-backend's `compare_outputs` (femm5: `reporting.compare_results`; summary capped at `COMPARE_MAX_SUMMARY` = 200 rows)
+backend's `compare_outputs` (femm5: `reporting.compare_results`; others: `base.compare_outputs`; both on `femm_agent.compare.compare_tables`; summary capped at `COMPARE_MAX_SUMMARY` = 200 rows)
 with both curves of its live chart (line charts only), the experiments only one job ran, and both jobs' doubts, with
 a first doubt when the two model verdicts are not both PASS. The Output Data sheet compares on the page from the two
 jobs' OutputData.
@@ -237,7 +246,7 @@ Below 900 px wide the panes stack: ribbon and viewport stay pinned on top, the d
 
 ### Module map (`static/js/`)
 
-Pure modules (no DOM at import or call time; tested by `node --test tests/js`):
+Pure modules (no DOM at import or call time; tested by `node --test tests/js/*.test.js`):
 
 | Module | What |
 |---|---|
@@ -416,7 +425,7 @@ the envelope). Series differ by colour and dash, so no two differ by colour alon
 | `backends/femm5/` | `tests/test_studio.py`, `tests/test_studio_femm5_field.py`, `tests/test_studio_output_map.py`, `tests/test_studio_layering.py` | `tests/live/test_live_studio_femm5.py`, `tests/live/test_live_studio_output.py`, `tests/live/test_live_studio_schema12.py`; `tests/tools/record_femm5_summaries.py` re-records `tests/fixtures/femm5_calc_summaries.json` on a real FEMM |
 | `backends/mock*.py` | `tests/test_studio_mock_backend.py`, `tests/test_studio_http_mock.py`, `tests/test_studio_no_femm.py`, `tests/test_studio_goldens.py` | |
 | `geometry.py` | `tests/test_studio.py` (`test_geometry_faces_of_fixture`), `tests/test_geometry_scaling.py`, `tests/test_mesh_estimate.py` | live preview of every template; `scripts/make_gallery.py` imports `studio.geometry` and `studio.offers` |
-| `static/` | `node --test tests/js` (also run by `tests/test_studio_js.py`), `tests/test_studio_frontend.py`, `tests/test_studio.py` (`test_page_and_static_files`, `test_cli_entry_points`, `test_page_offer_minimum_follows_periods`) | open the page by hand, light and dark, on the mock and on FEMM 5 |
+| `static/` | `node --test tests/js/*.test.js` (also run by `tests/test_studio_js.py`), `tests/test_studio_frontend.py`, `tests/test_studio.py` (`test_page_and_static_files`, `test_cli_entry_points`, `test_page_offer_minimum_follows_periods`) | open the page by hand, light and dark, on the mock and on FEMM 5 |
 | `__init__.py` | `tests/test_studio.py`, `tests/test_review_findings.py` (f10a), `tests/test_packaging.py` | `docs/studio.md` (options) |
 
 `test_f10b_port_cannot_be_hijacked_on_windows` skips on other platforms; `tests/test_studio_js.py` and

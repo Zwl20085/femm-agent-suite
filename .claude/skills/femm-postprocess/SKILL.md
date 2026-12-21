@@ -121,8 +121,8 @@ handle this with `gap_side="outer"`.
 | rotor-rotation GIF | `femm_animate_rotation(rotate_groups=[1], method="age", gap_boundary="AGE", stop=90, steps=24)` | one magnetostatic solve per angle (not a transient), fixed B colour scale and flux-line levels across frames, angle and torque per frame; `gap_side="outer"` for an outer rotor; model restored and re-solved afterwards, session left unchecked; returns paths only; planar, needs matplotlib |
 | curve along a line | `femm_make_plot` | text file + stats |
 | experiment plots | `files.png` of each experiment | |
-| report | `femm_report(title, include=["model", "health", "field", "experiments"])` | report.md + report.json + figures in `<work_dir>/reports/<timestamp>/` |
-| A/B comparison | `femm_compare_results(a, b, rtol=0.02)` | two experiment JSON files (or JSON text); rows matched on the first column; differences beyond rtol flagged |
+| report | `femm_report(title, include=["model", "health", "field", "experiments"])` | report.md (doubts and verdicts above the numbers) + report.json + figures in `<work_dir>/reports/<timestamp>/` |
+| A/B comparison | `femm_compare_results(a, b, rtol=0.02)` | two experiment JSON files (or JSON text); rows matched on the first column (on two or three when it repeats, e.g. circuit + current); phasors compared as complex; differences beyond rtol flagged; nothing in common = `same_within_rtol` false |
 
 GUI screenshots: after a solve the post-processor has focus; `view="pre"` switches back to the
 geometry. FEMM's default density plot (legend -1) auto-scales; explicit bounds of 0/0 give a legend

@@ -1,6 +1,6 @@
 ---
 name: femm-troubleshooting
-description: Diagnosing FEMM 5 problems with the femm MCP tools: every error hint, femm_doctor, install and FEMM_DIR, engine sessions and ports, GUI vs headless, missing commands, save-before-analysis, meshing and "region has no material assigned", unknown materials, zero or implausible results. Use when a femm tool returns ok false, FEMM cannot be found, a solve fails, or results are zero, empty or look wrong.
+description: Diagnosing FEMM 5 problems with the femm MCP tools: every error hint, femm_doctor, install and FEMM_DIR, engine sessions and ports, GUI vs headless, missing commands, save-before-analysis, meshing and "region has no material assigned", unknown materials, zero or implausible results. Use when a femm tool returns ok false, FEMM cannot be found, a solve fails, or results are zero, empty or off by a large factor.
 ---
 
 # FEMM troubleshooting

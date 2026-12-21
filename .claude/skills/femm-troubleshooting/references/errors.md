@@ -11,7 +11,10 @@ failed, and one of these hints (first match wins):
 | any other link error | The engine is gone. Call femm_session_open to start a new one (unsaved work is lost). |
 | `materials library` | Material name not in the FEMM 5 library (names changed since 4.2). Call femm_material_search with a partial name. |
 | `name '...' isn't defined` / `not defined`, no document | No document is open. Call femm_new_document or femm_open first. |
-| same, post-processor name or not solved | Postprocessor commands exist only after a solution is loaded. Call femm_solve (or femm_load_solution) first. |
+| same, command of another physics (`ei_*` in a magnetics session): the hint names this session's prefixes, then | (femm_api_search finds them), or open a document of the other physics. |
+| same, unknown `mi_*` / `mo_*` name of this physics: `femm_api_search(<name>)` | lists the closest ones. |
+| same, a name that is no command | That name is defined neither by FEMM nor by this session. Check the spelling (femm_api_search for commands); script variables exist only after the line that sets them ran. |
+| same, post-processor name and not solved | Postprocessor commands exist only after a solution is loaded. Call femm_solve (or femm_load_solution) first. |
 | same, otherwise | Check the command name with femm_api_search. |
 | `input in focus` / `output in focus` | That document was closed. Call femm_new_document or femm_open (pre-processor) or femm_solve/femm_load_solution (post-processor). |
 | `no results file` | This model has no solution file yet. Call femm_solve. |
@@ -22,11 +25,24 @@ failed, and one of these hints (first match wins):
 | `no material assigned` | A closed region has no block label. Add one with femm_add_block_label (use material '<No Mesh>' for holes and for the annulus of an air-gap element); femm_geometry_summary lists label counts. |
 | `mesh` / `triang` / `tangle` | Meshing failed: look for overlapping segments, unclosed regions or labels outside regions (femm_geometry_summary helps). |
 | `did not answer` / `timeout` | The call timed out: retry femm_solve(timeout=<2x the current value> s); if it times out again check femm_session_list for a stuck engine and femm_session_close it. |
+| file error (folder missing, file open elsewhere) | File access failed: check that the folder exists and is writable and that no other program has the file open, or pass another path. |
 | anything else | the first matching fragment of the message-hint table below, else: Look the command up with femm_api_get(name) to check its arguments, then retry with corrected values. |
 
 An unexpected Python exception inside a tool still comes back as `ok: false` with
 `TypeName: message`, a short `trace`, and "Check the argument types and units in the tool
 description." The server never crashes on a bad call.
+
+## Refused before anything runs, and fields that say something was changed
+
+| Reply | Meaning | Do |
+|---|---|---|
+| `<tool> has no argument 'x' (did you mean 'y'?); nothing was run` | a misspelt argument name; it is never ignored | use the name in the hint |
+| `invalid arguments for <tool>: ...` | an argument misses or has the wrong type (one entry per problem) | correct those and call again |
+| `unknown tool '...'` | not a tool of this server, or not in the compact profile | the closest names are in the hint |
+| `non_finite: [...]` in a reply | FEMM returned NaN or infinity at these places; they are `null` in the result | do not report them; check the solve and the point / region |
+| `value_truncated: {file, total_length}` | the value was too large for a reply | read the JSON file |
+| `overwrote_existing: "..."` | a save, solve or model builder replaced another existing file | tell the user; pass `path=` to keep both |
+| `reused: true` + `warning` from `femm_session_open` | the session was already open with other options, which were not applied | another session name, or close it first |
 
 ## FEMM messages observed live (build 06Oct2026)
 
@@ -118,7 +134,7 @@ All of them come back as `ok: false` with `error.message` and `error.hint` and n
 | `femm_open` | file not found / unknown FEMM file type | relative paths resolve in the session work_dir; .fem .fee .feh .fec .ans .res .anh .anc |
 | geometry tools | point must be [x, y]; segment must be ...; arc must be [x1,y1,x2,y2,angle,maxseg]; need at least 2 points; radius must be > 0 | pass the shape documented in the tool |
 | `femm_select` | unknown selection kind; kind=group needs group; rectangle must be [x1, y1, x2, y2]; circle must be [cx, cy, R] | |
-| move/copy/mirror/scale | unknown entity kind | nodes, segments, labels, arcs or group |
+| move/copy/mirror/scale | unknown entity kind | nodes, segments, labels, arcs, group or all |
 | `femm_delete_selected` | unknown kind | all, nodes, segments, arcs, labels |
 | `femm_import_dxf` | DXF not found | an existing .dxf |
 | `femm_add_boundary` | unknown boundary type / BdryFormat invalid for this physics | the per-physics list in the hint |

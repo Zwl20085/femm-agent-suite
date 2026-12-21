@@ -38,13 +38,14 @@ combinations); compute it for the winding you actually lay out.
   "slot_opening": b0, "gap": g})` (`carter_coefficient` is an alias); effective gap g_eff = k_c g.
 - Surface-PM gap flux density: `femm_estimate("spm_gap_b", {"br": 1.31, "mu_r": 1.05,
   "magnet_thickness": l_m, "gap": g, "carter": k_c})` = Br l_m / (l_m + mu_r k_c g). Benchmark:
-  0.843 T formula vs 0.862 T FEM.
+  0.851 T formula (N42, Br 1.312 T) vs 0.862 T FEM.
 - Interior-PM gap flux density (flat top over the pole arc): `femm_estimate("ipm_gap_b", {"br",
   "mu_r", "magnet_width", "magnet_thickness", "pole_arc", "gap", "carter", "leakage_flux"})`, all in
   m (magnet width per pole, both magnets of a V pole; `leakage_flux` = B_sat x total bridge and rib
   width, Wb/m). The `ipm` template uses it; its gap B1 reads 0.94 (V) / 0.97 (flat) of the estimate.
 - Load line: `femm_estimate("pm_load_line", {"br", "mu_r", "magnet_length", "gap", "area_ratio",
-  "leakage"})` -> Pc, B_m, H_m, B_g. Keep B_m / Br well above 0.2 at the worst (hot, maximum
+  "leakage"})` -> Pc, B_m, H_m, B_g. `leakage` = magnet flux / gap flux, >= 1 (a smaller value is
+  refused: pass 1 / it if your source defines it as gap / magnet flux); leakage raises Pc and lowers B_g. Keep B_m / Br well above 0.2 at the worst (hot, maximum
   d-axis current) case; the benchmark sits at 0.70 with Pc about 2.5.
 - Grade conversions: `femm_units_convert("br_from_mgoe", 42)`, `"hc_from_br"` (mu_r 1.05 default).
 
@@ -53,7 +54,7 @@ combinations); compute it for the winding you actually lay out.
 - Peak PM flux linkage per phase (fundamental):
   `femm_estimate("spm_flux_linkage_fundamental", {"bg", "radius", "stack_length", "poles",
   "turns_per_phase", "winding_factor", "magnet_arc_fraction"})`, from B_1 = (4/pi) B_g sin(alpha pi/2)
-  and Phi_1 = 2 B_1 r L / p. Benchmark: 51.0 mWb formula vs 47.6 mWb FEM (flat gap, no leakage).
+  and Phi_1 = 2 B_1 r L / p. Benchmark: 51.5 mWb formula vs 47.6 mWb FEM (flat gap, no leakage).
 - Back-EMF: `femm_estimate("emf_from_flux_linkage", {"psi_peak", "rpm", "poles"})`
   (E = omega_e psi).
 - Torque (amplitude-invariant dq): `femm_estimate("dq_torque", {"poles", "psi_d", "psi_q",

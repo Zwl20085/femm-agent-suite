@@ -71,8 +71,8 @@ femm_add_boundary(name="Hot", bc_type="fixed_temperature", value=400, segments=[
 femm_add_boundary(name="Conv", bc_type="convection", h=25, t_inf=300, segments=[[20, 5]])
 femm_geometry_summary()
 femm_solve()
-femm_point_values(10, 5)                                 # T and heat flux F1, F2 (W/m^2)
-femm_point_values(20, 5)                                 # T at the convecting face
+femm_point_values([[10, 5]])                             # T and heat flux F1, F2 (W/m^2)
+femm_point_values([[20, 5]])                             # T at the convecting face
 ```
 
 - Read the heat flux density F1 at mid-slab (W/m^2): independent of the depth, so no unit
@@ -110,7 +110,7 @@ femm_set_segment_prop(points=[[100, 5]], conductor="out")
 femm_geometry_summary()
 femm_solve()
 femm_circuit_results("in")                               # voltage_V, current_A
-femm_point_values(50, 5)                                 # V and current density J1, J2 (A/m^2)
+femm_point_values([[50, 5]])                             # V and current density J1, J2 (A/m^2)
 ```
 
 - R = V / I. Take I from `femm_circuit_results("in")["current_A"]`, and cross-check it with the

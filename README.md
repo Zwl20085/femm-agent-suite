@@ -22,7 +22,7 @@ every number.**
 
 ---
 
-**Contents:** [Three ways to use it](#three-ways-to-use-it) · [Gallery](#gallery-what-it-can-model) ·
+**Contents:** [Quick start](#quick-start) · [Three ways to use it](#three-ways-to-use-it) · [Gallery](#gallery-what-it-can-model) ·
 [How it talks to FEMM](#how-it-talks-to-femm) · [Can I trust the numbers?](#can-i-trust-the-numbers) ·
 [Limits](#limits) · [Install](#install) · [Tool groups](#tool-groups) · [Skills](#skills) ·
 [Video tour](#video-tour) · [FEMM 5 facts](#femm-5-facts-you-will-hit) · [Development](#development) ·
@@ -35,6 +35,21 @@ inductor, a transformer, a solenoid, a C-core, a coilgun and a round conductor),
 experiments (cogging, back-EMF, torque vs angle, Ld/Lq, torque vs slip, L(I), force vs stroke, AC
 sweeps), and health rules plus 26 closed-form estimates that say whether a result is physically
 sane. Everything you build is an ordinary `.fem` file you can open in FEMM.
+
+## Quick start
+
+With [FEMM 5.0](https://www.femm.info/doku/doku.php?id=download5) installed and Python 3.10 or newer:
+
+```bash
+pip install femm-studio
+python -m femm_agent --doctor    # finds FEMM 5 and says what is missing
+femm-studio                      # local web page: pick a template, then Run (or python -m femm_agent --studio)
+```
+
+The page opens at http://127.0.0.1:8765 (the printed address carries a per-launch token). For an agent,
+register the MCP server with `claude mcp add femm -- femm-mcp`, restart Claude Code and ask *run the FEMM
+self-test*. To look at the page without FEMM: `femm-studio --backend mock` (synthetic numbers).
+Virtual environments, `uvx`, Claude Desktop and other clients: [Install](#install).
 
 ## Three ways to use it
 
@@ -49,11 +64,6 @@ rules, doubts and a Python snippet (`reproduce.py`) that reruns the job with the
 any two runs side by side; light or dark theme. Nothing leaves your machine: the server listens on
 127.0.0.1 with a per-launch token. `femm-studio --backend mock` runs it without FEMM on a synthetic
 model. Details: [`docs/studio.md`](docs/studio.md).
-
-```powershell
-pip install femm-studio               # after installing FEMM 5
-femm-studio                           # or: python -m femm_agent --studio   (opens http://127.0.0.1:8765)
-```
 
 <div align="center">
 <img src="docs/images/studio_field.png" width="800" alt="FEMM Studio on the Field tab: the solved |B| of the interior-PM template with flux lines, a pinned probe, the model check with health rules and analytic estimates, and the status dock of the finished job">
@@ -283,8 +293,12 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
   not modelled.
 - **Magnetics is magnetostatic or time-harmonic.** FEMM 5 has no transient solver with motion:
   rotor sweeps and force-stroke curves are sequences of static solves, and there is no circuit
-  coupling beyond FEMM's own circuits (series or parallel, current-driven). Electrostatics, heat
-  flow and current flow are steady state.
+  coupling beyond FEMM's own circuits (series or parallel, current-driven).
+- **Templates, experiments and `femm_health_check` cover magnetics only.** Electrostatics, heat flow and
+  current flow are driven through the document, geometry, property, solve and post-processing tools, and
+  checked with `femm_check_rule` and `femm_estimate`. They have been exercised in steady state only:
+  `femm_problem_define` passes FEMM's transient heat inputs (`prev_solution`, `time_step`) through, but
+  those were not exercised live.
 - **Templates are full-machine models**, except `spm`, which can draw a 1/N sector with
   (anti)periodic boundaries. `ipm`, `spm_outer` and `induction` always draw the whole machine.
 - **The induction model** is frozen-rotor and time-harmonic at the slip frequency: current-fed,
@@ -348,6 +362,19 @@ page). Restart Claude Code and ask: *run the FEMM self-test*. It solves an axisy
 solenoid and compares the centre field with the closed form (0.7 % on build 06Oct2026), and checks
 materials, units, bulk getters and circuits.
 
+**Claude Desktop**: open Settings > Developer > Edit Config (`claude_desktop_config.json`, in
+`%APPDATA%\Claude\` on Windows, `~/Library/Application Support/Claude/` on macOS), add the server and
+restart the app:
+
+```json
+{"mcpServers": {"femm": {"command": "uvx", "args": ["femm-studio", "--mcp"]}}}
+```
+
+Without uv, set `"command"` to the full path of `femm-mcp` (written with `\\` or `/` on Windows) and drop
+`"args"`. This registers the tools only; the model can read the skills with `femm_guide`. The plot and
+animation tools need matplotlib (`femm-studio[plots]`; with uvx:
+`"args": ["--from", "femm-studio[plots]", "femm-mcp"]`).
+
 <details>
 <summary>As a Claude Code plugin, manual setup, other MCP clients, environment variables</summary>
 
@@ -381,6 +408,8 @@ The console script `femm-mcp` is the same server.
 |---|---|---|
 | `FEMM_DIR` | FEMM 5 bin folder (holding `femm_headless`) | auto: `C:\femm-qt\bin`, `/Applications/femm_gui.app/Contents/MacOS`, `~/.local/opt/femm-qt/bin`, `/opt/femm-qt/bin`, or `femm_headless` on PATH |
 | `FEMM_AGENT_WORK` | root of the per-session work dirs (models, arrays, plots, reports) | `~/femm-agent-work` |
+| `FEMM_AGENT_SESSION_WAIT` | seconds a tool call waits for a busy session before answering "busy" | 5 |
+| `FEMM_AGENT_HOME` | per-user state folder (the star answer) | `%LOCALAPPDATA%\femm-agent-suite`, `~/Library/Application Support/femm-agent-suite`, `~/.local/state/femm-agent-suite` |
 
 </details>
 
@@ -493,7 +522,8 @@ or a release. Only document behaviour observed on a real FEMM 5, and mark the re
 On first use on a machine, `femm_status` / `femm_selftest` ask the agent to offer you a GitHub star
 for this repository. It is opt-in and asked once: the agent stars it (via `gh`, else it opens the
 page in your browser) only if you say yes. Answering no silences it for good; the answer is kept in
-`state.json` under `FEMM_AGENT_HOME` (default `%LOCALAPPDATA%\femm-agent-suite`, `~/.local/state/femm-agent-suite`).
+`state.json` under `FEMM_AGENT_HOME` (default `%LOCALAPPDATA%\femm-agent-suite` on Windows,
+`~/Library/Application Support/femm-agent-suite` on macOS, `~/.local/state/femm-agent-suite` on Linux).
 
 ## Licence
 

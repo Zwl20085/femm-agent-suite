@@ -106,7 +106,7 @@ lists every formula with its arguments and tolerance. Pole counts are `poles` (=
 `pole_pairs` is an alias). To compare by hand, use `femm_check_rule("compare_to_estimate", {"name": ..., "fem_value": ..., "estimate": ...,
 "tolerance": 0.15, "why": "fringing"})`. The expected agreement is the idealisation error of the
 formula, not solver precision: C-core gap B 1 %, C-core force 6 %, C-core inductance 1.55x the
-formula (fringing and leakage), solenoid centre field 0.7 %, SPM flux linkage 7 %.
+formula (fringing and leakage), solenoid centre field 0.7 %, SPM flux linkage 8 %.
 
 ## How to report
 

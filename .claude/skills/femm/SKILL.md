@@ -42,7 +42,9 @@ experiments -> postprocess.
 2. **`ok: false` is a stop sign.** Every tool answers `{"ok", "result" | "error": {"message",
    "hint"}, "session", "seconds"}`. FEMM raises real errors, and a failed command leaves the edits
    made before it in place. Read `error.hint` (it names the next action), fix, and only then
-   continue. Do not "try the next step anyway".
+   continue. Do not "try the next step anyway". Misspelt argument names are refused too, not ignored.
+   In a good reply, `non_finite` (NaN values, now null), `overwrote_existing` and `value_truncated` need
+   your attention: `femm-troubleshooting` explains them.
 3. **Never claim success without a check.** A finished solve proves nothing. Back every number
    with `femm_health_check` (magnetics) or `femm_check_rule`, and with an analytic reference from
    `femm_estimate`. Report every FAIL and CHECK with its numbers; never drop one.

@@ -32,7 +32,7 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"   # dev install (Pyt
 .venv\Scripts\python -m femm_agent --doctor [--json]           # environment diagnosis (also --version)
 .venv\Scripts\python -m femm_agent --studio [--port N] [--no-browser]   # FEMM Studio web GUI (also femm-studio)
 .venv\Scripts\femm-studio --backend mock --no-browser          # FEMM Studio on the synthetic backend (no FEMM)
-node --test tests/js                                           # the page's JS tests (Node >= 18; also run by pytest)
+node --test tests/js/*.test.js                                 # the page's JS tests (also run by pytest). Node >= 21, or a shell that expands *; Node 18 / 20 on Windows: node --test tests/js
 .venv\Scripts\python -m pytest -m timing -s                    # Studio transport benchmarks (excluded by default)
 .venv\Scripts\python tests\tools\regenerate_goldens.py [--check]   # rewrite / check the Studio's golden bundles
 .venv\Scripts\python scripts\sync_agent_docs.py [--check]      # regenerate / check the generated skill tables
@@ -50,7 +50,7 @@ links made absolute at build time (hatch-fancy-pypi-readme substitutions in pypr
 Live tests need `FEMM_DIR` (or a default install) and stay marked `@pytest.mark.live` so CI is
 FEMM-free; `tests/live/test_live_v020.py` re-measures the facts settled in 0.2.0. CI also runs the
 offline tests from an unpacked sdist. The default run excludes the markers `live` and `timing`; `unit` and
-`integration` only label tests. `tests/js/*.test.js` run under `node --test` (no npm packages; the root
+`integration` only label tests. `tests/js/*.test.js` run under `node --test` (Node >= 18, no npm packages; the root
 `package.json` only marks the `.js` files as ES modules), and `tests/test_studio_js.py` runs them from pytest
 (skipped without node). The Studio's golden bundles in `tests/goldens/` are written only by
 `tests/tools/regenerate_goldens.py` (`docs/dev/studio-architecture.md`, Rules).
@@ -114,6 +114,8 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |-- animation.py   rotor-rotation frames (one static solve per angle, model restored) +
                         |                   GIF render with fixed |B| scale and flux-line levels, theme= from
                         |                   plotting.PALETTES; animation.dark.gif inside dark_companions()
+                        |-- compare.py     pure numeric core of an A/B comparison (rows matched on 1-3 key columns,
+                        |                   phasors); used by reporting.py and studio/backends/base.py
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)
                         |-- config.py      FEMM install detection (FEMM_DIR, default locations), PHYSICS
@@ -175,7 +177,9 @@ Besides the tools the `docs` group registers MCP resources (`femm://skills`, `fe
 1. **Envelope, every tool, no exceptions:**
    `{"ok": true, "result": ..., "session": "main", "seconds": 0.01}` or
    `{"ok": false, "error": {"message": "...", "hint": "next action for the agent"}, "session": "main"}`.
-   Hints are part of the UX: write them as the next action the agent should take.
+   Hints are part of the UX: write them as the next action the agent should take. Over MCP the same envelope answers
+   unknown tools, misspelt argument names and schema errors (`server.py` `call_tool`; checked on mcp 1.10.0, 1.13.1, 1.14.0, 1.18.0, 1.30.0 and 2.3.0),
+   and a reply is strict JSON (NaN / inf become null, listed in `non_finite`).
 2. **Session access only inside the envelope:** tool bodies use
    `run_tool(ctx, session, fn, need=None|"document"|"solution")`, which opens the session lazily
    *inside* the envelope (so "FEMM not installed" is an `ok: false` reply), checks document /
