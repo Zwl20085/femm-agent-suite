@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-An audit of the whole package. Everything below was checked offline (fake engine, synthetic Studio
-backend); it has not yet been run on a real FEMM 5. The new live checks are in
-`tests/live/test_live_audit_changes.py`.
+An audit of the whole package, checked offline and with the live suite on FEMM 5.0.20261101 (build
+1144); live checks of the changes are in `tests/live/test_live_audit_changes.py`.
 
 Behaviour changes you may notice
 
