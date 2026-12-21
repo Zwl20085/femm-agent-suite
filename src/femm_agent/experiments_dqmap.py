@@ -40,6 +40,7 @@ def _preflight(run: Run, *, method: str, gap_boundary: str | None, gap_side: str
         run.require_groups(rotate_groups, "rotate_groups")
         run.require_groups(torque_groups or rotate_groups, "torque_groups", need_labels=True)
     run.warn_sector(center, slots, 2 * pole_pairs, method)
+    run.expect_magnetostatic()
     run.torque_from_gap = method == "age"
     if run.scale_unknown:
         raise ExperimentInputError(f"dq map refused: {run.scale_unknown}",

@@ -31,7 +31,7 @@ try:
     tq = experiments.torque_vs_angle(link, meta["rotate_groups"], start=0, stop=30, steps=13,
                                      drive={**meta["drive"], "id": 0.0, "iq": 10.0}, out_dir=out,
                                      restore_path=model, **age)
-    # the check averages one period (end point excluded); summary.mean_torque_Nm averages all 13 rows
+    # the check and summary.mean_torque_Nm both use the trapezoidal mean over the swept period
     c = next(c for c in tq["health"] if c["name"] == "mean_torque_vs_dq")
     print(f"torque at iq = 10 A, {c['name']} {'PASS' if c['ok'] else c['ok']}: {c['message']}; "
           f"verdict {tq['health_summary']['verdict']}")

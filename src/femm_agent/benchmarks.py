@@ -227,7 +227,9 @@ def build_coilgun(link, path: str, *, slug_radius: float = 0.15625, slug_z: floa
     link.call("mi_addsegment", 0, slug_z + R, 0, domain_radius)
     _label(link, R / 3, slug_z, slug, group=1)
     _label(link, (coil_ri + coil_ro) / 2, 0, "Copper", "coil", group=3, turns=turns)
-    _label(link, coil_ro + 0.5, coil_len, "Air")
+    # above the coil, or below it when a large slug covers that point
+    covered = math.hypot(coil_ro + 0.5, coil_len - slug_z) <= 1.05 * R
+    _label(link, coil_ro + 0.5, -coil_len if covered else coil_len, "Air")
     _set_group_rect(link, -0.001, slug_z - R - 1e-3, R + 1e-3, slug_z + R + 1e-3, 1)
     _save(link, path)
     area_in2 = (coil_ro - coil_ri) * coil_len
@@ -382,11 +384,16 @@ def build_spm(link, path: str, *, slots: int = 12, poles: int | None = None, pol
 def _spm_meta(path, slots, p, rotor_r, Rm, Rs, stator_or, magnet_t, gap, slot_open, depth, turns_per_slot, magnet,
               steel, phases, rotor_method, rotate_groups, bdry) -> dict[str, Any]:
     """Metadata and analytic references of an SPM benchmark (full-machine values)."""
-    br = 1.30 if magnet.upper().startswith("N4") else 1.2
+    from . import winding
+    from .templates_pm import magnet_br       # templates_pm imports this module
+
+    br, mu_r, br_src = magnet_br(magnet)
+    w = winding.analyse([[list(s)] for s in phases], [(k + 0.5) * 360.0 / slots for k in range(slots)], p)
+    kw1 = w["kw"]["1"] if w["balanced"] else 1.0      # unbalanced: templates.validate refuses it, a direct call may not
     kc = estimate.carter_coefficient(2 * math.pi * Rs / slots, slot_open, gap)
-    bg = estimate.spm_gap_b(br, 1.05, magnet_t, gap, kc)
+    bg = estimate.spm_gap_b(br, mu_r, magnet_t, gap, kc)
     n_ph = turns_per_slot * slots / 3 / 2  # series turns per phase (single layer: 2 coil sides per turn)
-    psi1 = estimate.spm_flux_linkage_fundamental(bg, (Rm + Rs) / 2 * 1e-3, depth * 1e-3, p, n_ph)
+    psi1 = estimate.spm_flux_linkage_fundamental(bg, (Rm + Rs) / 2 * 1e-3, depth * 1e-3, p, n_ph, kw1)
     return {
         "kind": "spm", "path": str(path), "units": "millimeters", "depth_mm": depth, "slots": slots,
         "pole_pairs": p, "poles": 2 * p, "circuits": ["A", "B", "C"], "turns_per_slot": turns_per_slot,
@@ -394,7 +401,8 @@ def _spm_meta(path, slots, p, rotor_r, Rm, Rs, stator_or, magnet_t, gap, slot_op
         "torque_groups": [1], "air_gap_boundary": bdry, "center": [0.0, 0.0],
         "radii_mm": {"rotor": rotor_r, "magnet": Rm, "bore": Rs, "outer": stator_or},
         "magnet": magnet, "steel": steel,
-        "estimate": {"Br_T": br, "carter": kc, "gap_B_T": bg, "turns_per_phase": n_ph,
+        "estimate": {"Br_T": br, "mu_r": mu_r, "Br_source": br_src, "carter": kc, "gap_B_T": bg,
+                     "turns_per_phase": n_ph, "winding_factor": kw1,
                      "psi_pm_peak_Wb": psi1,
                      "cogging_period_deg": estimate.cogging_period_deg(slots, 2 * p),
                      "emf_peak_V_at_1000rpm": estimate.emf_from_flux_linkage(psi1, 1000, p),

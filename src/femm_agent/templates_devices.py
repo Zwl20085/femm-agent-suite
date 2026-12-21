@@ -200,7 +200,8 @@ def build_inductor_ei(link, path: str, *, gap: float = 1.0, gap_location: str = 
     I-bar (quarter circle) out to t = min(window_w, window_h) ('center') or min(window_w / 2,
     window_h) ('all', the window is shared by two legs); the outer side of an outer leg against the
     flush I-bar end (semicircle) out to t = i_h. 'all': centre gap in series with the two outer gaps
-    in parallel. R'_core (linear cores only) = mean path / (mu_r 2 outer_w). L_window: the window
+    in parallel. R'_core (linear cores only) = sum of l / (mu_r w) over centre leg, outer legs, yoke and
+    I-bar, the two outer loops in parallel. L_window: the window
     field of a coil filling the window height h_c across the window width, H(y) = N I y / (h_c
     window_w), stores mu0 N^2 I^2 d h_c / (6 window_w) per window: L_window = 2 mu0 N^2 d h_c /
     (3 window_w). Fringing and window leakage are added as independent paths although they share the
@@ -270,7 +271,9 @@ def build_inductor_ei(link, path: str, *, gap: float = 1.0, gap_location: str = 
         p_gap = 1 / (1 / p_c + 1 / (2 * p_o))
         parts = {"center_permeance_rel": p_c, "outer_permeance_rel": p_o}
     l_fe = 2 * (xo - outer_w / 2) + 2 * ((yI + i_h / 2) - yoke / 2)
-    r_core = l_fe / (mu_r * 2 * outer_w) if mu_r else 0.0          # relative: mm / mm, per unit depth
+    # core sections in series, the two outer loops in parallel (relative: mm / mm, per unit depth)
+    h_leg, l_y = (yI + i_h / 2) - yoke / 2, xo - outer_w / 2
+    r_core = (h_leg / center_w + (h_leg / outer_w + l_y / yoke + l_y / i_h) / 2) / mu_r if mu_r else 0.0
     l_gap = turns ** 2 * MU0 * d / (1 / p_gap + r_core)
     l_win = 2 * MU0 * turns ** 2 * d * hc / (3 * window_w)
     g_nofringe = center_w / gap if center else 1 / (gap / center_w + gap / (2 * outer_w))
@@ -418,13 +421,13 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
                      "not in 2D")}
     if mu_r:
         if core_type == "shell":
-            l_m = 2 * (leg_w / 2 + window_w + outer_w / 2) + 2 * (window_h + yoke)
-            area = 2 * outer_w * d * 1e-3
+            l_y = leg_w / 2 + window_w + outer_w / 2
+            r_rel = (window_h + yoke) / leg_w + ((window_h + yoke) / outer_w + 2 * l_y / yoke) / 2
         else:
-            l_m = 2 * (leg_w + window_w) + 2 * (window_h + yoke)
-            area = leg_w * d * 1e-3
-        est["magnetising_inductance_H"] = MU0 * mu_r * turns_primary ** 2 * area / (l_m * 1e-3)
-        est["notes"] += "; magnetising_inductance_H (linear core): N1^2 mu0 mu_r A / l, mean path, no tolerance"
+            r_rel = 2 * (window_h + yoke) / leg_w + 2 * (leg_w + window_w) / yoke
+        est["magnetising_inductance_H"] = MU0 * mu_r * turns_primary ** 2 * d / r_rel
+        est["notes"] += ("; magnetising_inductance_H (linear core): N1^2 mu0 mu_r d / sum(l / w) over the limbs and "
+                         "yokes, mean path, no tolerance")
     return {"kind": "transformer", "path": str(path), "units": "millimeters", "depth_mm": depth,
             "core_type": core_type, "groups": {"core": 2, "primary": 3, "secondary": 4},
             "circuits": ["primary", "secondary"], "turns_primary": turns_primary, "turns_secondary": turns_secondary,
@@ -432,7 +435,7 @@ def build_transformer(link, path: str, *, core_type: str = "shell", leg_w: float
             "short_circuit_secondary_current": -turns_primary / turns_secondary * current_primary,
             "core": core_name, "linear": mu_r is not None, "mu_r": mu_r,
             # exactly the keyword arguments of femm_experiment_inductance / experiments.inductance
-            "inductance_test": {"circuits": ["primary", "secondary"], "current": current_primary},
+            "inductance_test": {"circuits": ["primary", "secondary"], "current": current_primary or 0.2},
             "inductance_test_note": "inductance matrix at one test current per circuit "
                                     "(femm_experiment_inductance(**inductance_test)); with a library steel the "
                                     "secant mutuals differ (M12 / M21 = 1.28 at 0.2 A on the default shell core, "

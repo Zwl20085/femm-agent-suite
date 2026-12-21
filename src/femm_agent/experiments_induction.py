@@ -189,6 +189,9 @@ def torque_vs_slip(link, slips: Sequence[float] | None = None, *, frequency: flo
                                    "Pass circuits=['A', 'B', 'C'] (positive sequence order).")
     run = Run(link, "torque_vs_slip", out_dir, restore_path, solve_timeout, tag)
     ops = run.ops
+    if any(angles):
+        run.refuse_rotate_on_sector(center)
+    run.warn_sector(center)
     run.require_circuits(circuits)
     run.require_groups(rotor_groups, "rotor_groups", need_labels=True)
     run.require_groups(bar_groups, "bar_groups", need_labels=True)

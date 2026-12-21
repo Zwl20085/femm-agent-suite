@@ -50,10 +50,14 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                                    "Use dq={...} for Ld/Lq at one operating point, or currents=[...] for L(I).")
     if currents is not None:
         currents = _check_currents(currents)
+    if not dq and currents is None and not (math.isfinite(current) and current != 0):
+        raise ExperimentInputError(f"the test current must be finite and not 0, got {current!r}",
+                                   "Pass current=<A> (L = change of flux linkage / current).")
     if dq:
         estimate.pole_pairs_of(dq, "dq")
         run.require_circuits(list(dq.get("circuits", ["A", "B", "C"])), "dq.circuits")
     run.warn_sector(center)
+    run.expect_magnetostatic()
     run.torque_from_gap = bool(gap_boundary and not torque_groups)
     rows: list[list] = []
     summary: dict[str, Any] = {}
@@ -99,7 +103,10 @@ def inductance(link, circuits: Sequence[str] | None = None, current: float = 1.0
                        "torque_dq_at_id_iq_Nm": estimate.dq_torque(p, kf * res["dq"]["psi_d"], kf * res["dq"]["psi_q"],
                                                                    i_d, i_q),
                        "torque_fem_at_id_iq_Nm": res["dq"].get("torque"), "cases": res}
-            if res["q"].get("torque") is not None and run.sector_mismatch():
+            if res["q"].get("torque") is not None and not i_q:
+                run.checks.append(health.not_applicable("torque_fem_vs_dq", "iq = 0: the dq torque is 0 and the FEM "
+                                                                            "torque is the cogging torque"))
+            elif res["q"].get("torque") is not None and run.sector_mismatch():
                 run.checks.append(health.not_applicable("torque_fem_vs_dq", run.sector_mismatch()))
             elif res["q"].get("torque") is not None:
                 chk = health.force_consistency(res["q"]["torque"], t_dq, "FEM torque", "3/2 p psi_d i_q", 0.15,
@@ -268,9 +275,13 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
     """Time-harmonic sweep: for each frequency set ``mi_probdef(f, ...)`` (other probdef fields kept),
     solve, and read each circuit's phasors (FEMM phasors are peak amplitudes):
     Z = V/I, R = Re Z, L = Im Z / omega, plus block-integral losses over all blocks (6 total,
-    4 resistive, 3 hysteresis/laminations). Health: 1/2 Re(sum V conj I) == total losses.
+    4 resistive, 3 hysteresis/laminations). Health: 1/2 Re(sum V conj I) == total losses (at 0 Hz, where
+    currents are DC values and not peak phasors: sum V I).
     ``estimate_fn(f) -> complex Z`` adds an analytic comparison column. Frequency restored after.
     ``center`` (default (0, 0)) is the rotation centre for sector detection (``full_machine``)."""
+    if not len(frequencies) or any(not math.isfinite(float(f)) or float(f) < 0 for f in frequencies):
+        raise ExperimentInputError(f"frequencies must be a non-empty list of numbers >= 0 Hz, got {list(frequencies)}",
+                                   "Pass e.g. frequencies=[0, 50, 400].")
     run = Run(link, "ac_sweep", out_dir, restore_path, solve_timeout, tag)
     ops = run.ops
     hdr = run.model.header
@@ -305,7 +316,7 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
                 w = 2 * math.pi * f
                 r = z.real
                 l = (z.imag / w) if f > 0 else (cp["flux"].real / i.real if i.real else float("nan"))
-                pin += 0.5 * (v * i.conjugate()).real
+                pin += (0.5 if f > 0 else 1.0) * (v * i.conjugate()).real     # 0 Hz: DC values, not peak phasors
                 R[c].append(r)
                 Lh[c].append(l)
                 row += [i, v, cp["flux"], r, l]
@@ -324,8 +335,7 @@ def ac_sweep(link, frequencies: Sequence[float], circuits: Sequence[str] | None 
                 vals[f"R_{c}_ohm"], vals[f"L_{c}_H"] = R[c][-1], Lh[c][-1]
             vals.update({"P_in_W": pin, "P_loss_total_W": ptot})
             run.step(vals, len(frequencies))
-            if f > 0:
-                run.checks.append(_named(health.power_balance(pin, ptot), f"ac_power_balance[{f:g} Hz]"))
+            run.checks.append(_named(health.power_balance(pin, ptot), f"ac_power_balance[{f:g} Hz]"))
     finally:
         ops.call("mi_probdef", f0, units, ptype, prec, depth, minang, acs)
         _restore_currents(run)
@@ -461,13 +471,18 @@ def parametric(link, cases: Sequence[dict], outputs: Sequence[dict], *, template
     ops.call("opendocument", str(base).replace("\\", "/"))
     cols = ["case"] + pkeys + names
     summary = {"cases": len(cases), "errors": errors}
-    numeric = [i for i, nm in enumerate(names) if all(isinstance(r[1 + len(pkeys) + i], (int, float)) for r in rows)]
+    # a failed case leaves None: it is a gap in the curve, not a reason to drop the whole series
+    numeric = []
+    for i in range(len(names)):
+        col = [r[1 + len(pkeys) + i] for r in rows]
+        if all(v is None or isinstance(v, (int, float)) for v in col) and sum(v is not None for v in col) >= 2:
+            numeric.append(i)
     plots = []
     if len(rows) >= 2 and pkeys and numeric and all(isinstance(r[1], (int, float)) for r in rows):
         xs = [r[1] for r in rows]
         for i in numeric[:3]:
             nm = names[i]
-            ys = [r[1 + len(pkeys) + i] for r in rows]
+            ys = [float("nan") if r[1 + len(pkeys) + i] is None else r[1 + len(pkeys) + i] for r in rows]
             plots.append((nm, lambda p, ys=ys, nm=nm: plotting.plot_curves(p, xs, {nm: ys}, title=f"{nm} vs {pkeys[0]}",
                                                                            xlabel=pkeys[0], ylabel=nm)))
     if errors:

@@ -13,6 +13,9 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+from . import health
+from .compare import EMPTY_COMPARISON, compare_tables
+
 MAX_ROWS = 25
 
 
@@ -29,6 +32,8 @@ def _fmt(v: Any, digits: int = 5) -> str:
         return f"{v:.{digits - 1}e}"
     if isinstance(v, dict) and set(v) <= {"re", "im"}:
         return f"{_fmt(v.get('re'))}{'+' if (v.get('im') or 0) >= 0 else '-'}j{_fmt(abs(v.get('im') or 0))}"
+    if isinstance(v, dict):
+        return "; ".join(f"{_fmt(k)}: {_fmt(x)}" for k, x in v.items())
     if isinstance(v, (list, tuple)):
         return "[" + ", ".join(_fmt(x, 4) for x in v[:6]) + (", ..." if len(v) > 6 else "") + "]"
     s = str(v)
@@ -95,11 +100,22 @@ def model_section(summary: dict) -> str:
     return out
 
 
+def _bullets(items: Iterable[Any]) -> str:
+    return "\n".join("- " + str(x).replace("\n", " ") for x in items)
+
+
 def experiment_section(res: dict, fig_map: dict[str, str]) -> str:
     name = res.get("experiment", "experiment")
     t = res.get("timing", {})
     out = [f"### {name.replace('_', ' ')}\n",
            f"{t.get('solves', '?')} solves in {t.get('total_s', '?')} s ({t.get('per_solve_s', '?')} s per solve).\n"]
+    # the verdict and every limit go above the numbers they qualify
+    hs = res.get("health_summary") or health.summarize(res.get("health") or [])
+    out.append(f"**Verdict:** {hs.get('verdict')}"
+               + (f", failing: {', '.join(map(str, hs['failing']))}" if hs.get("failing") else "") + "\n")
+    for head, items in (("Doubts", res.get("doubts")), ("Warnings", res.get("warnings"))):
+        if items:
+            out.append(f"**{head}**\n\n" + _bullets(items) + "\n")
     params = {k: v for k, v in (res.get("parameters") or {}).items() if v not in (None, [], {})}
     if params:
         out.append("**Parameters:** " + "; ".join(f"{k} = {_fmt(v)}" for k, v in params.items()) + "\n")
@@ -107,6 +123,14 @@ def experiment_section(res: dict, fig_map: dict[str, str]) -> str:
     flat = [(k, v) for k, v in summ.items() if not isinstance(v, (list, dict)) or (isinstance(v, dict) and len(v) <= 4)]
     if flat:
         out.append(md_table(["quantity", "value"], [[k, v] for k, v in flat]) + "\n")
+    fm = res.get("full_machine")
+    if fm:
+        out.append(f"**Full machine (this model is 1/{fm.get('factor')} of it)**\n")
+        if fm.get("notes"):
+            out.append(_bullets(fm["notes"]) + "\n")
+        vals = [[k, v] for k, v in (fm.get("summary") or {}).items() if not isinstance(v, list)]
+        if vals:
+            out.append(md_table(["full-machine quantity", "value"], vals) + "\n")
     for key, path in res.get("files", {}).items():
         if key.startswith("png_") and not key.endswith("_error") and path in fig_map:
             out.append(f"![{name} {key[4:]}]({fig_map[path]})\n")
@@ -119,18 +143,30 @@ def experiment_section(res: dict, fig_map: dict[str, str]) -> str:
 
 def build_report(out_dir: str | Path, title: str, *, model_summary: dict | None = None,
                  experiments: Sequence[dict] = (), checks: Sequence[dict] = (),
-                 figures: Sequence[tuple[str, str]] = (), notes: str | None = None) -> dict[str, Any]:
-    """Write ``report.md`` + ``report.json`` (+ ``figures/``) into ``out_dir``; returns their paths."""
+                 figures: Sequence[tuple[str, str]] = (), notes: str | None = None,
+                 doubts: Sequence[str] | None = None) -> dict[str, Any]:
+    """Write ``report.md`` + ``report.json`` (+ ``figures/``) into ``out_dir``; returns their paths.
+
+    ``doubts`` (the list of :func:`doubts`) is printed at the top. When it is not given, the reasons that
+    follow from the arguments alone are (failing checks, experiments without a passed check, default depth)."""
     out = Path(out_dir)
     figdir = out / "figures"
     figdir.mkdir(parents=True, exist_ok=True)
     fig_map: dict[str, str] = {}
+    taken: set[str] = set()
 
     def take(path: str) -> str | None:
         p = Path(path)
         if not p.is_file():
             return None
-        dest = figdir / (p.parent.name + "_" + p.name if p.parent.name else p.name)
+        if str(path) in fig_map:
+            return fig_map[str(path)]
+        stem, n = (p.parent.name + "_" + p.stem if p.parent.name else p.stem), 1
+        dest = figdir / (stem + p.suffix)
+        while dest.name in taken:            # same folder and file name from another place
+            n += 1
+            dest = figdir / f"{stem}_{n}{p.suffix}"
+        taken.add(dest.name)
         if p.resolve() != dest.resolve():
             shutil.copyfile(p, dest)
         rel = f"figures/{dest.name}"
@@ -144,11 +180,21 @@ def build_report(out_dir: str | Path, title: str, *, model_summary: dict | None 
     md = [f"# {title}\n", f"*Generated {time.strftime('%Y-%m-%d %H:%M')} by FEMM Agent Suite.*\n"]
     if notes:
         md.append(notes + "\n")
+    doubt_list = list(doubts) if doubts is not None else _result_doubts(experiments, checks, model_summary)
+    if doubt_list:
+        md.append("## Doubts\n\nReasons not to take the numbers below at face value:\n\n" + _bullets(doubt_list) + "\n")
     if checks:
         fails = [c for c in checks if c.get("ok") is False]
+        open_ = [c for c in checks if c.get("ok") is None]
         md.append("## Health checks\n")
-        md.append(("All applicable checks pass." if not fails else f"**{len(fails)} check(s) failing:** "
-                   + ", ".join(c["name"] for c in fails)) + "\n")
+        if fails:
+            line = f"**{len(fails)} check(s) failing:** " + ", ".join(c["name"] for c in fails)
+        elif health.verdict(checks) == "PASS":
+            line = "All applicable checks pass."
+        else:
+            line = (f"**Verdict CHECK:** none failed, {len(checks) - len(open_)} passed, {len(open_)} inconclusive or not "
+                    "applicable: " + ", ".join(str(c.get("name")) for c in open_))
+        md.append(line + "\n")
         md.append(checks_table(checks) + "\n")
     if model_summary:
         md.append("## Model\n")
@@ -168,7 +214,7 @@ def build_report(out_dir: str | Path, title: str, *, model_summary: dict | None 
             md.append(experiment_section(res, fig_map))
     md_path = out / "report.md"
     md_path.write_text("\n".join(md), encoding="utf-8")
-    payload = {"title": title, "model": model_summary, "checks": list(checks),
+    payload = {"title": title, "model": model_summary, "checks": list(checks), "doubts": doubt_list,
                "experiments": [{k: v for k, v in r.items() if k != "rows"} | {"n_rows": len(r.get("rows") or [])}
                                for r in experiments],
                "figures": [{"caption": c, "path": str(out / r)} for c, r in figs]}
@@ -179,25 +225,6 @@ def build_report(out_dir: str | Path, title: str, *, model_summary: dict | None 
 
 
 # ----------------------------------------------------------------------------- A/B comparison
-
-def _scalar(v: Any) -> float | None:
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, dict) and "re" in v:
-        return float(v["re"])
-    return None
-
-
-def _walk(prefix: str, v: Any, out: dict[str, float]) -> None:
-    s = _scalar(v)
-    if s is not None:
-        out[prefix] = s
-    elif isinstance(v, dict):
-        for k, x in v.items():
-            _walk(f"{prefix}.{k}" if prefix else str(k), x, out)
-
 
 def _depth_doubt(model_summary: dict | None) -> str | None:
     if not model_summary or model_summary.get("problem_type") != "planar":
@@ -212,6 +239,27 @@ def _depth_doubt(model_summary: dict | None) -> str | None:
     units = (model_summary.get("problem") or {}).get("LengthUnits", "unit")
     return (f"planar depth left at default (1 {units}): forces, torques, energies and flux linkages scale with it; "
             "set the stack length with femm_problem_define(depth=...)")
+
+
+def _result_doubts(exps: Iterable[dict], checks: Iterable[dict], model_summary: dict | None) -> list[str]:
+    """The doubts that follow from the results alone (no session state): see :func:`doubts`."""
+    out: list[str] = []
+    failing = [c.get("name") for c in checks if c.get("ok") is False]
+    if failing:
+        out.append(f"health check verdict FAIL: failing rules {failing}")
+    d = _depth_doubt(model_summary)
+    if d:
+        out.append(d)
+    for e in exps:
+        hs = e.get("health_summary") or {}
+        if hs.get("failed"):
+            out.append(f"experiment {e.get('experiment')} has failing checks: {hs.get('failing')} "
+                       f"({(e.get('files') or {}).get('json', 'no file')})")
+        elif hs.get("passed") == 0:
+            out.append(f"experiment {e.get('experiment')}: no physics check applied or passed, its numbers are unchecked")
+        for d in e.get("doubts") or []:      # an experiment's own limits (e.g. efficiency_map: estimate, neglected losses)
+            out.append(f"{e.get('experiment')}: {d}")
+    return out
 
 
 def doubts(*, experiments: Iterable[dict] = (), checks: Iterable[dict] = (), model_summary: dict | None = None,
@@ -229,32 +277,25 @@ def doubts(*, experiments: Iterable[dict] = (), checks: Iterable[dict] = (), mod
     out: list[str] = []
     if health_run is False:
         out.append("health check not run on this session (call femm_health_check before reporting numbers)")
-    failing = [c.get("name") for c in checks if c.get("ok") is False]
-    if failing:
-        out.append(f"health check verdict FAIL: failing rules {failing}")
+    base = _result_doubts(exps, checks, model_summary)
+    if base and base[0].startswith("health check verdict FAIL"):
+        out.append(base.pop(0))
     names = [str(c.get("name", "")) for c in checks] + [str(c.get("name", "")) for e in exps for c in e.get("health") or []]
     if not ests and not any("analytic" in n or "estimate" in n for n in names):
         out.append("no analytic estimate attached (compare a key number with femm_estimate(name, args, fem_value=..., "
                    "session=...))")
     for r in ests:
         if r.get("verdict") == "INFO":
-            d = r.get("diff_pct")
-            out.append(f"estimate {r.get('name')}: no tolerance stated, not graded (FEM differs by "
-                       f"{d if d is not None else float('nan'):.3g} %)")
+            out.append(f"estimate {r.get('name')}: no tolerance stated, not graded (FEM differs by {_pct(r)} %)")
         elif r.get("verdict") != "PASS":
             out.append(f"estimate {r.get('name')}: verdict {r.get('verdict')} (FEM differs by "
-                       f"{r.get('diff_pct', float('nan')):.3g} %, tolerance {r.get('tolerance_pct')} %)")
-    d = _depth_doubt(model_summary)
-    if d:
-        out.append(d)
-    for e in exps:
-        hs = e.get("health_summary") or {}
-        if hs.get("failed"):
-            out.append(f"experiment {e.get('experiment')} has failing checks: {hs.get('failing')} "
-                       f"({(e.get('files') or {}).get('json', 'no file')})")
-        for d in e.get("doubts") or []:      # an experiment's own limits (e.g. efficiency_map: estimate, neglected losses)
-            out.append(f"{e.get('experiment')}: {d}")
-    return out
+                       f"{_pct(r)} %, tolerance {r.get('tolerance_pct')} %)")
+    return out + base
+
+
+def _pct(r: dict) -> str:
+    d = r.get("diff_pct")
+    return "nan" if d is None else f"{d:.3g}"
 
 
 def _model_summary_of(result: dict) -> dict | None:
@@ -283,41 +324,15 @@ def load_result(obj: Any) -> dict:
 
 def compare_results(a: Any, b: Any, rtol: float = 0.02, label_a: str = "A", label_b: str = "B") -> dict[str, Any]:
     """Compare two experiment outputs: every numeric summary value, and every common numeric column
-    (rows matched on the first column, e.g. angle or position). A difference counts when
-    |a - b| > rtol * max(|a|, |b|) (columns: relative to the column's peak magnitude)."""
+    (rows matched on the first column, e.g. angle or position, or on the first two or three when it
+    repeats, see :func:`compare.pair_rows`). A difference counts when |a - b| > rtol * max(|a|, |b|) (columns:
+    relative to the column's peak magnitude). Complex values: the imaginary part of a summary value is
+    listed as ``<key>.im`` and counts relative to the magnitude; columns compare |a - b| of the phasors.
+    ``same_within_rtol`` is False, with a doubt, when there is nothing in common to compare."""
     A, B = load_result(a), load_result(b)
-    sa, sb = {}, {}
-    _walk("", A.get("summary") or {}, sa)
-    _walk("", B.get("summary") or {}, sb)
-    summ = []
-    for k in sorted(set(sa) & set(sb)):
-        x, y = sa[k], sb[k]
-        den = max(abs(x), abs(y))
-        rel = abs(x - y) / den if den else 0.0
-        summ.append({"key": k, label_a: x, label_b: y, "diff": y - x, "rel_diff": rel, "differs": rel > rtol})
-    cols = []
-    ca, cb = A.get("columns") or [], B.get("columns") or []
-    ra, rb = A.get("rows") or [], B.get("rows") or []
-    if ca and cb and ra and rb:
-        key_a = {(_scalar(r[0]) if _scalar(r[0]) is not None else r[0]): r for r in ra}
-        common_rows = [(key_a[k], r) for r in rb for k in [(_scalar(r[0]) if _scalar(r[0]) is not None else r[0])] if k in key_a]
-        for name in ca[1:]:
-            if name not in cb:
-                continue
-            ia, ib = ca.index(name), cb.index(name)
-            pairs = [(_scalar(x[ia]), _scalar(y[ib])) for x, y in common_rows]
-            pairs = [(p, q) for p, q in pairs if p is not None and q is not None]
-            if not pairs:
-                continue
-            peak = max(max(abs(p), abs(q)) for p, q in pairs) or 1.0
-            mx = max(abs(p - q) for p, q in pairs)
-            rms = math.sqrt(sum((p - q) ** 2 for p, q in pairs) / len(pairs))
-            cols.append({"column": name, "rows_compared": len(pairs), "max_abs_diff": mx, "rms_diff": rms,
-                         "max_rel_to_peak": mx / peak, "differs": mx / peak > rtol})
-    nd = sum(1 for s in summ if s["differs"]) + sum(1 for c in cols if c["differs"])
-    dbt = []
+    c = compare_tables(A, B, rtol, label_a, label_b)
+    dbt = [EMPTY_COMPARISON] if not c["summary"] and not c["columns"] else []
     for lab, R in ((label_a, A), (label_b, B)):
         dbt += [f"{lab}: {d}" for d in doubts(experiments=[R], model_summary=_model_summary_of(R))]
-    return {"experiment": [A.get("experiment"), B.get("experiment")], "rtol": rtol, "summary": summ, "columns": cols,
-            "n_differences": nd, "same_within_rtol": nd == 0, "doubts": dbt,
+    return {"experiment": [A.get("experiment"), B.get("experiment")], **c, "doubts": dbt,
             "timing": {label_a: A.get("timing"), label_b: B.get("timing")}}

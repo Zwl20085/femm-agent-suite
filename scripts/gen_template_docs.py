@@ -61,7 +61,7 @@ PAGES: dict[str, dict] = {
             ("cogging peak to peak, rotate-and-remesh vs air-gap element", "0.3824 vs 0.3835 N m", "two routes agree, 0.3 %", _FACTS_ENG),
             ("mean torque at i_q = 10 A, 0-30 deg", "1.425 N m", "3/2 p psi_d i_q from the FEM flux linkages = 1.428 N m (0.2 %)", _FACTS_ENG),
             ("back-EMF fundamental at 1000 rpm, rotate vs air-gap element", "9.973 vs 9.977 V", "0.04 %", _FACTS_ENG),
-            ("PM flux linkage fundamental", "47.6 mWb", "flat-gap estimate 51.0 mWb", _FACTS_ENG),
+            ("PM flux linkage fundamental", "47.6 mWb", "flat-gap estimate 51.5 mWb", _FACTS_ENG),
             ("Ld / Lq", "0.427 / 0.421 mH", "SPM: Ld close to Lq; mutuals reciprocal to 0.4 %", _FACTS_ENG),
             ("1/2 and 1/4 sectors vs full machine (flux linkage, EMF, torque)", "within 0.05 % (inductance 0.12 %)",
              "scale rule x N / x 1", _FACTS_SECTOR),

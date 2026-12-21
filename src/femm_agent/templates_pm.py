@@ -26,6 +26,7 @@ from .units import MU0
 
 B_SAT_BRIDGE = 2.0      # T, assumed flux density of saturated bridges / ribs in the IPM estimate
 MIN_FEATURE = 0.2       # mm, smallest tooth / yoke / web the validators accept
+MIN_WEB = 0.05          # mm, thinnest iron left at a slot / bar corner (measured: a 0.05 mm rotor bridge meshes)
 MIN_CORE = 1.0          # mm, magnets and pockets keep at least this distance from the rotor centre
 
 
@@ -127,6 +128,11 @@ def stator_checks(slots: int, bore: float, slot_open: float, tip_h: float, slot_
                     f"({slots} parallel slots of {slot_w} mm)", "Reduce slot_w or slots, or move the slots to a "
                                                                  "larger radius."))
     if inward:
+        # the flat slot top is a chord: its corners are farther out than its centre and must stay in the stator
+        corner = math.hypot(r_tip, slot_w / 2)
+        if r_tip > 0 and bore - corner < MIN_WEB:
+            out.append((f"slot corners reach radius {corner:.3f} mm, out of the stator surface at {bore} mm (tip_h "
+                        f"{tip_h} mm is too thin for slot_w {slot_w} mm)", "Increase tip_h or reduce slot_w."))
         if r_bot <= 0:
             out.append((f"slots reach the centre (slot bottom radius {r_bot:.3f} mm)", "Reduce slot_depth or tip_h."))
         elif r_bot - yoke_edge < MIN_FEATURE:
