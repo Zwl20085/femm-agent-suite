@@ -29,7 +29,8 @@ _ALIASES = {
     "cm": "centimeters", "centimeter": "centimeters", "centimetres": "centimeters", "centimetre": "centimeters",
     "mil": "mils", "thou": "mils",
     "m": "meters", "meter": "meters", "metres": "meters", "metre": "meters",
-    "um": "micrometers", "µm": "micrometers", "micrometer": "micrometers", "micron": "microns",
+    "um": "micrometers", "\u00b5m": "micrometers", "\u03bcm": "micrometers",   # micro sign, Greek mu
+    "micrometer": "micrometers", "micron": "microns",
     "micrometres": "micrometers", "micrometre": "micrometers",
 }
 

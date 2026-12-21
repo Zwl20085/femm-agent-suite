@@ -38,9 +38,29 @@ def not_applicable(name: str, why: str) -> dict:
     return _check(name, None, None, None, None, f"not applicable: {why}")
 
 
+def _finite(*series: Any) -> bool:
+    """True when every number in every series is finite (numpy arrays are tested without a Python loop)."""
+    for s in series:
+        if hasattr(s, "dtype"):
+            import numpy as np
+
+            if not np.all(np.isfinite(s)):
+                return False
+        elif not all(math.isfinite(v) for v in s):
+            return False
+    return True
+
+
+def _non_finite(name: str, what: str) -> dict:
+    """FAIL for NaN / inf input. Comparisons with NaN are False and ``max`` skips it, so without this
+    a rule that counts values above a limit passes on data that was never measured."""
+    return _check(name, False, None, None, None,
+                  f"NaN or inf in {what}: the solve or the reading failed; re-solve and read it again")
+
+
 # ----------------------------------------------------------------------------- energy
 
-ZERO_ENERGY_J = 1e-12   # below this a "consistent" 0 = 0 means nothing was excited
+ZERO_ENERGY_J = 1e-12   # below this (at 1 A or more) a "consistent" 0 = 0 means nothing was excited
 
 def energy_consistency(energy: float, flux_linkages: Sequence[float], currents: Sequence[float],
                        linear: bool = True, tolerance: float = 0.03) -> dict:
@@ -52,10 +72,13 @@ def energy_consistency(energy: float, flux_linkages: Sequence[float], currents: 
     name = "energy_vs_flux_linkage"
     if not linear:
         return not_applicable(name, "nonlinear or permanent-magnet problem (W != 1/2 sum I psi)")
-    if not currents or all(abs(i) == 0 for i in currents):
+    if len(currents) != len(flux_linkages):
+        return not_applicable(name, f"{len(currents)} currents but {len(flux_linkages)} flux linkages: give one per circuit")
+    if not len(currents) or all(abs(i) == 0 for i in currents):
         return not_applicable(name, "no circuit carries current")
     w_circ = 0.5 * sum(float(i) * float(p) for i, p in zip(currents, flux_linkages))
-    if max(abs(energy), abs(w_circ)) <= ZERO_ENERGY_J:
+    # field energy goes with I^2: scale the floor below 1 A, or a correct model at 1 mA would read as empty
+    if max(abs(energy), abs(w_circ)) <= ZERO_ENERGY_J * min(1.0, max(abs(i) for i in currents) ** 2):
         return _check(name, False, energy, w_circ, tolerance,
                       f"a current flows but the field stores no energy ({energy:.3g} J, 1/2 sum(I psi) {w_circ:.3g} J): "
                       "the circuit has no coil labels (or zero turns); assign them with "
@@ -82,6 +105,10 @@ def energy_coenergy_linear(energy: float, coenergy: float, linear: bool = True, 
     name = "energy_equals_coenergy"
     if has_magnets:
         return not_applicable(name, f"permanent magnets present (W = {energy:.6g} J, W' = {coenergy:.6g} J differ by magnet terms)")
+    if not _finite((energy, coenergy)):
+        return _non_finite(name, f"W = {energy}, W' = {coenergy}")
+    if energy == 0 and coenergy == 0:
+        return not_applicable(name, "no field energy (nothing is excited)")
     if not linear:
         ratio = coenergy / energy if energy else float("nan")
         if coenergy < energy * 0.999 and energy > 0:
@@ -123,6 +150,10 @@ def saturation(b_magnitude: Sequence[float], areas: Sequence[float], b_limit: fl
     """Fraction of steel area above ``b_limit`` (T). Electrical steels saturate around 1.6-2.0 T;
     a large saturated fraction is not necessarily wrong but must be intended."""
     name = f"saturation_{region}"
+    if len(b_magnitude) != len(areas):
+        return not_applicable(name, f"{len(b_magnitude)} |B| values but {len(areas)} areas")
+    if not _finite(b_magnitude, areas):
+        return _non_finite(name, "the element |B| or areas")
     total = float(sum(areas))
     if total <= 0:
         return not_applicable(name, f"no {region} elements")
@@ -141,6 +172,8 @@ def linear_material_overflux(b_magnitude: Sequence[float], b_limit: float = 2.2)
     name = "linear_iron_unphysical_B"
     if not len(b_magnitude):
         return not_applicable(name, "no linear-iron elements")
+    if not _finite(b_magnitude):
+        return _non_finite(name, "the element |B|")
     bmax = max(b_magnitude)
     ok = bmax <= b_limit
     return _check(name, ok, bmax, f"<= {b_limit}", b_limit,
@@ -187,6 +220,8 @@ def mesh_quality(min_angles: Sequence[float], requested_min_angle: float = 30.0,
     n = len(min_angles)
     if n == 0:
         return not_applicable(name, "no elements")
+    if not _finite(min_angles):
+        return _non_finite(name, "the triangle angles")
     worst = float(min(min_angles))
     bad = sum(1 for x in min_angles if x < bad_angle) / n
     ok = bad <= max_bad_fraction
@@ -253,6 +288,8 @@ def curve_consistency(a: Sequence[float], b: Sequence[float], label_a: str, labe
     """Compare two sampled curves by RMS difference relative to the peak magnitude."""
     if not len(a) or len(a) != len(b):
         return not_applicable(name, "curves missing or of different length")
+    if not _finite(a, b):
+        return _non_finite(name, f"{label_a} or {label_b}")
     peak = max(max(abs(x) for x in a), max(abs(x) for x in b))
     if peak == 0:
         return _check(name, True, 0.0, 0.0, tolerance, "both curves are zero")
@@ -286,6 +323,8 @@ def torque_ripple(torque: Sequence[float]) -> dict:
     name = "torque_ripple"
     if not len(torque):
         return not_applicable(name, "no samples")
+    if not _finite(torque):
+        return _non_finite(name, "the torque samples")
     mean = sum(torque) / len(torque)
     pp = max(torque) - min(torque)
     rip = pp / abs(mean) if mean else float("inf")
@@ -298,8 +337,13 @@ def periodicity(values: Sequence[float], expected_period_samples: int, tolerance
     flux linkage should satisfy psi(theta + T/2) = -psi(theta)."""
     if len(values) < 2:
         return not_applicable(name, "too few samples")
+    if len(values) <= expected_period_samples:
+        return not_applicable(name, f"{len(values)} samples do not span a whole period ({expected_period_samples} samples "
+                                    "+ the repeated end point)")
+    if not _finite(values):
+        return _non_finite(name, "the samples")
     peak = max(abs(v) for v in values) or 1.0
-    d = abs(values[0] - values[-1]) / peak if len(values) > expected_period_samples else 0.0
+    d = abs(values[0] - values[-1]) / peak
     ok = d <= tolerance
     return _check(name, ok, d, 0.0, tolerance, f"end-to-start mismatch {d:.2%} of peak")
 
@@ -308,6 +352,8 @@ def zero_mean(values: Sequence[float], tolerance: float = 0.05, name: str = "cog
     """Cogging torque (no current) averages to zero over a period: mean / peak small."""
     if not len(values):
         return not_applicable(name, "no samples")
+    if not _finite(values):
+        return _non_finite(name, "the samples")
     peak = max(abs(v) for v in values)
     if peak == 0:
         return _check(name, True, 0.0, 0.0, tolerance, "all zero")
@@ -336,7 +382,9 @@ def power_balance(p_input: float, p_losses: float, tolerance: float = 0.05) -> d
 def skin_depth_resolution(delta: float, min_element_size: float, min_ratio: float = 1.0) -> dict:
     """Eddy-current problems need elements smaller than the skin depth in conductors."""
     name = "skin_depth_resolved"
-    ratio = delta / min_element_size if min_element_size > 0 else float("inf")
+    if not min_element_size > 0:
+        return not_applicable(name, f"element size {min_element_size!r} is not a positive length")
+    ratio = delta / min_element_size
     ok = ratio >= min_ratio
     return _check(name, ok, ratio, f">= {min_ratio}", min_ratio,
                   f"skin depth / element size = {ratio:.2f}" + ("" if ok else "; refine the conductor mesh near its surface"))
