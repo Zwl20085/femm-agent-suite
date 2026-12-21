@@ -3,12 +3,15 @@ session's doubts, a correctly run default experiment can still PASS the periodic
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from femm_agent import compare, experiments, health, reporting
 from femm_agent.server import build_server
+from femm_agent.studio.app import compare_jobs
 from femm_agent.studio.backends import base
+from femm_agent.studio.jsonutil import jsonable
 from test_experiments import FakeFemm
 from test_server_tools import FakeEngine, FakeSessions, tool
 
@@ -83,3 +86,23 @@ def test_one_period_without_the_end_point_is_not_graded():
     wave = [math.sin(2 * math.pi * k / 12) for k in range(13)]
     assert health.periodicity(wave[:-1], 12)["ok"] is None
     assert health.periodicity(wave, 12)["ok"] is True
+
+
+@pytest.mark.parametrize("z", [complex(math.nan, 1.0), complex(1.0, math.nan)], ids=["re", "im"])
+def test_a_complex_nan_that_went_through_json_is_a_difference(z):
+    out = jsonable(_out(["f", "V"], [[50, z]], {"Z": z}))
+    c = compare.compare_tables(out, out)
+    assert any(s["differs"] for s in c["summary"]) and c["columns"][0]["differs"] and not c["same_within_rtol"]
+
+
+def test_studio_job_comparison_says_when_no_row_was_paired(tmp_path):
+    def job(jid, angle):
+        x = {"verdict": "PASS", **_out(["angle_deg", "T"], [[angle, 1.0]], {"n": 1})}
+        return SimpleNamespace(id=jid, template="spm", dir=tmp_path, charts={},
+                               result={"verdict": "PASS", "experiments": {"cogging": x}})
+    backend = SimpleNamespace(compare_outputs=base.compare_outputs)
+    c = compare_jobs(job("a", 0), job("b", 5), backend)
+    e, = c["experiments"]
+    assert e["same_within_rtol"] is False and e["not_compared"] == compare.NO_ROW_PAIRED
+    assert f"cogging: {compare.NO_ROW_PAIRED}" in c["doubts"]
+    assert compare_jobs(job("a", 0), job("b", 0), backend)["experiments"][0]["not_compared"] is None

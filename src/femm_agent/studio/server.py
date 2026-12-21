@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import json
 import mimetypes
 import os
@@ -61,8 +62,31 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 _JOB_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
 _CALC_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _TOKEN_RE = re.compile(r"(?<=token=)[^&\s\"']+")
-# a client that went away or stopped reading: nothing to answer, nothing worth a traceback
-_GONE = (ConnectionError, TimeoutError)
+
+
+class _ClientGone(ConnectionError):
+    """The client of this request went away or stopped reading: nothing to answer, nothing worth a traceback.
+    Raised only by I/O on the client's own socket, so that a TimeoutError or ConnectionError of a backend
+    (its solver's socket) is still answered as a server error."""
+
+
+class _ClientWriter(io.BufferedIOBase):
+    """The response stream of a request (``wfile``): a failed write is a :class:`_ClientGone`."""
+
+    def __init__(self, raw: Any):
+        self._raw = raw
+
+    def writable(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self._raw.fileno()
+
+    def write(self, data: Any) -> int:
+        try:
+            return self._raw.write(data)
+        except OSError as e:
+            raise _ClientGone(str(e)) from e
 
 
 def _json_int(text: str) -> int:
@@ -86,7 +110,9 @@ class StudioHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
-        if not isinstance(sys.exc_info()[1], _GONE):
+        # outside Handler._dispatch (which answers every backend error) only client I/O raises these: the request
+        # line that never comes, the refusal of a malformed one
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
             super().handle_error(request, client_address)
 
     def __init__(self, studio: Studio, port: int = 0, token: str | None = None, quiet: bool = True):
@@ -128,6 +154,10 @@ class Handler(BaseHTTPRequestHandler):
     timeout = CONNECTION_TIMEOUT_S
 
     # ------------------------------------------------------------------ plumbing
+    def setup(self) -> None:
+        super().setup()
+        self.wfile = _ClientWriter(self.wfile)
+
     def log_message(self, fmt: str, *args: Any) -> None:
         if not self.server.quiet:                     # the token of a ?token= request never reaches the log
             super().log_message("%s", _TOKEN_RE.sub("...", fmt % args))
@@ -220,7 +250,10 @@ class Handler(BaseHTTPRequestHandler):
         if n < 0 or n > MAX_BODY:
             self._drain()
             raise StudioError("request body too large or without length", None, status=413)
-        raw = self.rfile.read(n) if n else b""
+        try:
+            raw = self.rfile.read(n) if n else b""
+        except OSError as e:
+            raise _ClientGone(str(e)) from e
         self._body_done = True
         try:
             body = json.loads(raw.decode("utf-8") or "{}", parse_int=_json_int)
@@ -272,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
             self._api(method, parts, query)
         except StudioError as e:
             self._json(e.status, e.payload())
-        except _GONE:
+        except _ClientGone:
             self.close_connection = True
         except Exception as e:                       # answer, never crash the server thread
             if self._replied:                        # part of a reply is out: a second one would corrupt its body

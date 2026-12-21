@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from . import health
-from .compare import EMPTY_COMPARISON, compare_tables
+from .compare import compare_tables
 
 MAX_ROWS = 25
 
@@ -324,14 +324,15 @@ def load_result(obj: Any) -> dict:
 
 def compare_results(a: Any, b: Any, rtol: float = 0.02, label_a: str = "A", label_b: str = "B") -> dict[str, Any]:
     """Compare two experiment outputs: every numeric summary value, and every common numeric column
-    (rows matched on the first column, e.g. angle or position, or on the first two or three when it
-    repeats, see :func:`compare.pair_rows`). A difference counts when |a - b| > rtol * max(|a|, |b|) (columns:
+    (rows matched on the first column, e.g. angle or position; when it repeats, on the grid's input
+    columns or by occurrence, see :func:`compare.pair_rows`). A difference counts when |a - b| > rtol * max(|a|, |b|) (columns:
     relative to the column's peak magnitude). Complex values: the imaginary part of a summary value is
     listed as ``<key>.im`` and counts relative to the magnitude; columns compare |a - b| of the phasors.
-    ``same_within_rtol`` is False, with a doubt, when there is nothing in common to compare."""
+    ``same_within_rtol`` is False, with a doubt, when there is nothing in common to compare or no row of
+    the two tables could be paired."""
     A, B = load_result(a), load_result(b)
     c = compare_tables(A, B, rtol, label_a, label_b)
-    dbt = [EMPTY_COMPARISON] if not c["summary"] and not c["columns"] else []
+    dbt = [c["not_compared"]] if c["not_compared"] else []
     for lab, R in ((label_a, A), (label_b, B)):
         dbt += [f"{lab}: {d}" for d in doubts(experiments=[R], model_summary=_model_summary_of(R))]
     return {"experiment": [A.get("experiment"), B.get("experiment")], **c, "doubts": dbt,

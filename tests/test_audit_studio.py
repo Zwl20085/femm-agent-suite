@@ -6,6 +6,7 @@ import json
 import re
 import socket
 import struct
+import sys
 import threading
 import time
 from pathlib import Path
@@ -107,6 +108,51 @@ def test_a_client_that_goes_away_prints_no_traceback(srv, capsys):
     except KeyError:
         srv.handle_error(None, ("127.0.0.1", 1))
     assert "a real bug" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("exc", [TimeoutError("timed out"), ConnectionRefusedError("refused"),
+                                 ConnectionResetError("reset"), BrokenPipeError("pipe")], ids=lambda e: type(e).__name__)
+def test_a_backend_connection_error_is_answered_not_taken_for_a_lost_client(srv, monkeypatch, exc):
+    def boom(*_a, **_k):
+        raise exc
+    monkeypatch.setattr(srv.studio.backend, "preview", boom)
+    status, reply, _ = req(srv, "POST", "/api/preview", {"template": TEMPLATE, "params": {}})
+    assert status == 500 and reply["ok"] is False and type(exc).__name__ in reply["error"]["message"]
+
+
+def _wait_quiet(calls, n):
+    end = time.time() + 5
+    while len(calls) < n and time.time() < end:
+        time.sleep(0.01)
+    assert len(calls) == n
+
+
+def test_a_client_that_resets_is_dropped_quietly(srv, monkeypatch, capsys):
+    """Once while its body is read, once while the reply is written: no traceback, no second reply."""
+    done, failed = [], []
+    dispatch, fail = server_module.Handler._dispatch, server_module.Handler._fail
+
+    def spy(self, method):
+        try:
+            dispatch(self, method)
+        finally:
+            done.append(self.close_connection)
+    monkeypatch.setattr(server_module.Handler, "_dispatch", spy)
+    monkeypatch.setattr(server_module.Handler, "_fail", lambda self, *a: (failed.append(a), fail(self, *a)))
+    gone = threading.Event()
+    monkeypatch.setattr(srv.studio, "status", lambda: (gone.wait(5), "x" * 50_000_000)[1])
+    head = f"Host: 127.0.0.1:{srv.port}\r\nX-Studio-Token: {srv.token}\r\n"
+    for text in (f"POST /api/preview HTTP/1.1\r\n{head}Content-Type: application/json\r\nContent-Length: 500\r\n\r\n{{",
+                 f"GET /api/status HTTP/1.1\r\n{head}\r\n"):
+        c = socket.create_connection(("127.0.0.1", srv.port), timeout=5)
+        c.sendall(text.encode())
+        time.sleep(0.1)
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+        c.close()                                        # RST
+        gone.set() if text.startswith("GET") else None
+        _wait_quiet(done, 1 if text.startswith("POST") else 2)
+    assert done == [True, True] and failed == []
+    assert capsys.readouterr().err == ""
 
 
 # ------------------------------------------------------------------ files

@@ -114,7 +114,7 @@ MCP client --stdio--> server.py (mcp>=2 MCPServer, falls back to mcp 1.x FastMCP
                         |-- animation.py   rotor-rotation frames (one static solve per angle, model restored) +
                         |                   GIF render with fixed |B| scale and flux-line levels, theme= from
                         |                   plotting.PALETTES; animation.dark.gif inside dark_companions()
-                        |-- compare.py     pure numeric core of an A/B comparison (rows matched on 1-3 key columns,
+                        |-- compare.py     pure numeric core of an A/B comparison (rows matched on the input columns,
                         |                   phasors); used by reporting.py and studio/backends/base.py
                         |-- units.py / estimate.py / estimate_meta.py  analytic layer (pure; meta = unit,
                         |                   assumptions, expected FEM tolerance, PASS/CHECK/FAIL verdict)

@@ -386,7 +386,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 raise ToolInputError(f"unknown fmt {fmt!r}", "Use fmt='npz' or fmt='csv'.")
             if not keys:
                 raise ToolInputError("which names no array", f"Use 'all' or some of {list(BULK[s.physics])}.")
-            stem = file_stem(name) if name else f"mesh_{time.time_ns() // 1_000_000}"
+            stem = file_stem(re.sub(r"\.(npz|csv)$", "", name, flags=re.I)) if name else f"mesh_{time.time_ns() // 1_000_000}"
             arrays, summary = {}, {}
             t0 = time.time()
             for k in keys:

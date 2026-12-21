@@ -712,12 +712,13 @@ def compare_jobs(a: Job, b: Job, backend: Backend) -> dict:
             "options_a": xa.get("options"), "options_b": xb.get("options"),
             "summary": summary[:COMPARE_MAX_SUMMARY], "summary_truncated": len(summary) > COMPARE_MAX_SUMMARY,
             "columns": cmp["columns"], "n_differences": cmp["n_differences"], "same_within_rtol": cmp["same_within_rtol"],
-            "rtol": cmp["rtol"],
+            "rtol": cmp["rtol"], "not_compared": cmp.get("not_compared"),
             "curve": None if _curve(xa, chart) is None else {
                 "x": chart["x"], "y": chart["y"], "xlabel": chart.get("xlabel"), "ylabel": chart.get("ylabel"),
                 "a": _curve(xa, chart), "b": _curve(xb, chart) or []},
         })
     doubts = [f"A ({a.id}): {d}" for d in ra.get("doubts") or []] + [f"B ({b.id}): {d}" for d in rb.get("doubts") or []]
+    doubts += [f"{x['title']}: {x['not_compared']}" for x in experiments if x["not_compared"]]
     verdict = combined_verdict(ra.get("verdict"), rb.get("verdict"))
     if verdict != "PASS":
         doubts.insert(0, f"the model health of the two jobs is {ra.get('verdict')} / {rb.get('verdict')}, so the "

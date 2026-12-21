@@ -218,7 +218,7 @@ def register(mcp, ctx: ToolContext) -> None:
             number(precision, "precision", gt=0, lt=1)
             number(min_angle, "min_angle", gt=0, lt=60)
             if depth is not None:
-                number(depth, "depth", gt=0)
+                number(depth, "depth", **({"gt": 0} if pt == "planar" else {"ge": 0}))      # axi ignores it
             if ac_solver not in (None, 0, 1):
                 raise ToolInputError(f"ac_solver must be 0 or 1, got {ac_solver!r}",
                                      "Use 0 (successive approximation) or 1 (Newton).")

@@ -15,6 +15,8 @@ from .document import SOLUTION_EXT, output_path, save_document
 from .geometry import MODEL_EXTENSIONS
 
 
+# formats matplotlib writes; any other suffix ("motor_1.5mm") is part of the name and gets .png
+IMAGE_SUFFIXES = (".png", ".svg", ".svgz", ".pdf", ".jpg", ".jpeg", ".eps", ".ps", ".tif", ".tiff", ".webp")
 REPORT_SECTIONS = ("model", "health", "field", "experiments")
 
 
@@ -151,11 +153,11 @@ def register(mcp: Any, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_compare_results(a: str, b: Annotated[str, Field(description="Second result: path to an experiment .json file, or JSON text.")], rtol: float = 0.02, label_a: Annotated[str, Field(description="Name of result a in the comparison.")] = "A", label_b: Annotated[str, Field(description="Name of result b in the comparison.")] = "B") -> dict:
         """A/B comparison of two experiment results `a`, `b` (.json paths or JSON text): every numeric
-        summary value and common numeric column. Rows match on the first column (e.g. angle), or on two
-        or three when it repeats; phasors compare as complex. Use it for mesh refinements, rotate vs
-        air-gap element, two designs. Differences beyond `rtol` are flagged; nothing in common is no
-        match. `doubts` (per side): failing checks, default depth, no analytic reference. A match of two
-        unchecked results proves nothing."""
+        summary value and common column. Rows match on the first column; when it repeats, on
+        circuit + current, id + iq, speed + torque, else by order; phasors as complex. For
+        mesh refinements, rotate vs air-gap element, two designs. Differences above `rtol` are
+        flagged; no common row: no match. `doubts`: failed checks, default depth, no analytic
+        reference. A match of two unchecked results proves nothing."""
         return envelope(lambda: reporting.compare_results(a, b, rtol, label_a, label_b))
 
     @mcp.tool()
@@ -214,7 +216,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         return run_tool(ctx, session, go, need="document")
 
     @mcp.tool()
-    def femm_plot_field(path: Annotated[str | None, Field(description="PNG to write (default <work_dir>/field_B.png).")] = None, zoom: list[float] | None = None, save_arrays: bool = False,
+    def femm_plot_field(path: Annotated[str | None, Field(description="Image to write (.png, .svg, .pdf).")] = None, zoom: list[float] | None = None, save_arrays: bool = False,
                         session: str = "main") -> dict:
         """|B| colour map of the loaded magnetics solution rendered from the bulk mesh arrays (works
         headless, no GUI screenshot). `zoom` = [xmin, xmax, ymin, ymax] in problem units; default file
@@ -226,7 +228,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             if zoom and len(zoom) != 4:
                 raise ToolInputError(f"zoom must be [xmin, xmax, ymin, ymax], got {zoom!r}", "Pass four numbers.")
             p = output_path(s, path) if path else s.work_dir / "field_B.png"
-            if p.suffix.lower() != ".png":
+            if p.suffix.lower() not in IMAGE_SUFFIXES:
                 p = p.with_name(p.name + ".png")
             p.parent.mkdir(parents=True, exist_ok=True)
             npz = p.with_suffix(".npz") if save_arrays else None

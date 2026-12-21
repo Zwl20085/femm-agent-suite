@@ -5,6 +5,9 @@ import { el, sv, badge, numbersTable } from "../dom.js";
 import { fmt, signed, relText, showValue, unitText } from "../format.js";
 import { drawLines } from "../chart.js";
 
+/** (B - A) / |A| in percent; null when a side is missing or NaN (null in JSON) or A is 0. */
+const relPct = (a, b) => (a && typeof b === "number" ? (b - a) / Math.abs(a) * 100 : null);
+
 export function renderCompare(box, c) {
   box.append(el("div", { class: "chdr" }, el("strong", { class: "small", text: `Job ${c.b.id} (B) vs this job (A)` }),
     badge(c.verdict, "verdict of the differences: the weaker of the two jobs' model health")));
@@ -40,11 +43,12 @@ export function renderCompare(box, c) {
       continue;
     }
     box.append(el("p", { class: "small muted", text: `${e.n_differences} value${e.n_differences === 1 ? "" : "s"} differ by more than ${Math.round(e.rtol * 100)} % (summary values and curve columns)` }));
+    if (e.not_compared) box.append(el("p", { class: "small muted", text: "No row at the same point: the curve columns were not compared." }));
     if (diffs.length) {
       const d = el("details", {}, el("summary", { class: "small", text: `Summary values that differ (${diffs.length})` }));
       d.append(numbersTable("Summary values that differ", ["Key", { text: "A", num: true }, { text: "B", num: true }, { text: "B − A", num: true }],
         diffs.slice(0, 60).map((s) => el("tr", {}, el("td", { class: "mono small", text: s.key }), el("td", { class: "num", text: fmt(s.a) }),
-          el("td", { class: "num", text: fmt(s.b) }), el("td", { class: "num", text: relText(s.a ? (s.b - s.a) / Math.abs(s.a) * 100 : null) })))));
+          el("td", { class: "num", text: fmt(s.b) }), el("td", { class: "num", text: relText(relPct(s.a, s.b)) })))));
       box.append(d);
     }
   }

@@ -443,3 +443,74 @@ def test_parallel_script_files_do_not_collide(kit):
     for _ in range(3):
         kit("femm_run_script", code="a = 1")
     assert len({x for x in kit.eng.sent("exec(open(")}) == 3
+
+
+# ------------------------------------------------------------------ input that is valid and was refused / lost
+
+def test_axisymmetric_depth_may_be_zero(kit):
+    assert kit("femm_problem_define", problem_type="axi", depth=0)["ok"]            # ignored there
+    kit.fails("femm_problem_define", "depth", problem_type="axi", depth=-1)
+    kit.fails("femm_problem_define", "depth", problem_type="planar", depth=0)
+
+
+@pytest.mark.parametrize("code", [0, 7, 8])
+def test_every_lamination_code_of_femm_is_accepted(kit, code):
+    assert kit("femm_material_add", name="w", lam_type=code, wire_d=1.0)["ok"]
+    assert kit.eng.sent("mi_addmaterial")
+
+
+@pytest.mark.parametrize("value,first", [
+    ({(i, q): float(i * q) for i in range(50) for q in range(50)}, "(0, 0)"),
+    ({"s": set(range(3000)), "b": b"\x00"}, "s"),
+    ([float("nan")] * 3000, None),
+], ids=["tuple keys", "set and bytes", "nan"])
+def test_a_large_script_value_of_any_type_is_written(kit, value, first):
+    s = kit.ctx.sessions.sessions["main"]
+    head, note = _common.bounded_value(s, value, "result")
+    text = open(note["file"], encoding="utf-8").read()
+    data = json.loads(text, parse_constant=lambda c: pytest.fail(f"{c} is not JSON"))
+    assert len(json.dumps(_common.json_safe(head))) < 20_000
+    if first is None:
+        assert data == [None] * 3000 and "3000" in note["non_finite"]
+    else:
+        assert first in data and "non_finite" not in note
+
+
+def test_run_script_returns_a_map_keyed_by_tuples(kit):
+    kit.eng.answers["globals().get('result')"] = repr({(i, q): 1.5 for i in range(50) for q in range(50)})
+    err, r = kit.wire("femm_run_script", {"code": "result = 1"})
+    assert not err and r["ok"], r
+    assert r["result"]["result"]["(0, 0)"] == 1.5
+
+
+@pytest.mark.parametrize("given,written,magic", [
+    ("field.svg", "field.svg", b"<?xml"), ("field.pdf", "field.pdf", b"%PDF"), ("field.JPG", "field.JPG", b"\xff\xd8"),
+    ("field.png", "field.png", b"\x89PNG"), ("motor_1.5mm", "motor_1.5mm.png", b"\x89PNG")])
+def test_plot_field_writes_the_format_of_the_suffix(kit, monkeypatch, given, written, magic):
+    pytest.importorskip("matplotlib")
+    import numpy as np
+    from femm_agent.experiments_core import Ops
+    monkeypatch.setattr(Ops, "bulk", lambda self: {
+        "nodes": np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]), "tri": np.array([[0, 1, 2]]),
+        "area": np.array([0.5]), "group": np.array([0]), "B": np.array([[1.0, 0.0]])})
+    assert kit("femm_solve")["ok"]
+    assert kit("femm_plot_field", path=given)["ok"]
+    d = kit.ctx.sessions.sessions["main"].work_dir
+    assert (d / written).read_bytes().startswith(magic)
+    assert [p.name for p in d.glob(given.split(".")[0] + "*") if p.suffix != ".fem"] == [written]
+
+
+@pytest.mark.parametrize("name,fmt,files", [
+    ("mesh.npz", "npz", ["mesh.npz"]), ("mesh.csv", "csv", ["mesh_nodes.csv"]), ("mesh.CSV", "npz", ["mesh.npz"]),
+    ("mesh_0.5mm", "npz", ["mesh_0.5mm.npz"]), ("a.npz.npz", "npz", ["a.npz.npz"])])
+def test_mesh_array_name_may_carry_the_extension(kit, name, fmt, files):
+    assert kit("femm_solve")["ok"]
+    kit.eng.answers["mo_getallnodes"] = ""
+    r = kit("femm_mesh_arrays", which="nodes", name=name, fmt=fmt)
+    assert r["ok"], r
+    assert sorted(p.name for p in (kit.ctx.sessions.sessions["main"].work_dir / "arrays").iterdir()) == files
+
+
+def test_mesh_array_name_that_is_only_an_extension_is_refused(kit):
+    assert kit("femm_solve")["ok"]
+    kit.fails("femm_mesh_arrays", "plain", name=".npz")

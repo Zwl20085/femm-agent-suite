@@ -26,7 +26,8 @@ Behaviour changes you may notice
 - **The SPM reference uses the library magnet**: Br 1.312 T (N42) instead of 1.300, and the winding
   factor of the actual winding. The flat-gap flux linkage estimate becomes 51.5 mWb (was 51.0).
 - An empty comparison is no longer "the same": `same_within_rtol` is false when two results have
-  nothing in common.
+  nothing in common, and also when their tables share columns but no row at the same point, even if the
+  summaries agree (a doubt says so).
 
 Fixed
 
@@ -37,9 +38,10 @@ Fixed
   cogging harmonics, mean and periodicity with a non-integer `periods` or sample count per period;
   currents are restored when a torque sweep stops half way; a failed parametric case is a gap in the
   plot instead of removing the curve; a failed save of the restored model is reported.
-- Comparison (`femm_compare_results`, Studio): rows are matched on the first two or three columns when
-  the first repeats (L(I), dq maps), phasors are compared as complex numbers, NaN is a difference. The
-  Studio's generic backend shares the code (`compare.py`).
+- Comparison (`femm_compare_results`, Studio): when the first column repeats, rows are matched on the
+  inputs of the grid as well (circuit + current, id + iq, speed + torque), else the k-th occurrence with
+  the k-th; phasors are compared as complex numbers, NaN is a difference. The Studio's generic backend
+  shares the code (`compare.py`).
 - Reports: `report.md` starts with every doubt the tool returns, including "health check not run" and
   missing estimates, shows each experiment's verdict, warnings and full-machine values above its
   numbers, and says CHECK when checks were inconclusive; figures of the same name no longer overwrite

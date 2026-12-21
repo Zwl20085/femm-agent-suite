@@ -139,7 +139,7 @@ def register(mcp, ctx: ToolContext) -> None:
         magnetics: mu_x, mu_y (relative), h_c (A/m, magnets), j (source current density MA/m^2,
           complex OK), sigma (MS/m), lam_d (lamination thickness mm), phi_hmax (hysteresis angle deg),
           lam_fill (0..1), lam_type (0 none, 1 laminated x, 2 laminated y, 3 magnet wire, 4 stranded,
-          5 litz, 6 square wire), phi_hx, phi_hy, n_strands, wire_d (mm); bh_points [[B_T, H_A/m], ...]
+          5 litz, 6 square wire, 7 10% CCA, 8 15% CCA), phi_hx, phi_hy, n_strands, wire_d (mm); bh_points [[B_T, H_A/m], ...]
           makes it nonlinear (mu ignored).
         electrostatics: eps_x, eps_y (relative), qv (C/m^3).
         heatflow: k_x, k_y (W/m/K), qv (W/m^3), kt (volumetric heat capacity MJ/m^3/K).
@@ -149,9 +149,10 @@ def register(mcp, ctx: ToolContext) -> None:
             curve = _curve(bh_points, "bh_points") if bh_points else []
             if curve and ph != "magnetics":
                 raise ToolInputError("bh_points is magnetics-only", "Use femm_material_add_bh for T-k curves in heat flow.")
-            if ph == "magnetics" and not 0 <= lam_type <= 6:
-                raise ToolInputError(f"lam_type must be 0..6, got {lam_type}",
-                                     "0 none, 1 laminated in x, 2 in y, 3 magnet wire, 4 stranded, 5 litz, 6 square wire.")
+            if ph == "magnetics" and not 0 <= lam_type <= 8:
+                raise ToolInputError(f"lam_type must be 0..8, got {lam_type}",
+                                     "0 none, 1 laminated in x, 2 in y, 3 magnet wire, 4 stranded, 5 litz, 6 square wire, "
+                                     "7 10% CCA, 8 15% CCA (copper-clad aluminium).")
             if ph == "magnetics":
                 args: list[Any] = [name, mu_x, mu_x if mu_y is None else mu_y, h_c, as_complex(j), sigma, lam_d,
                                    phi_hmax, lam_fill, int(lam_type), phi_hx, phi_hy, int(n_strands), wire_d]

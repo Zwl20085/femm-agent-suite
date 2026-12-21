@@ -167,7 +167,7 @@ MAX_INLINE_CHARS = 20_000
 
 
 def _leaves(v: Any) -> int:
-    if isinstance(v, (list, tuple)):
+    if isinstance(v, (list, tuple, set, frozenset)):
         return sum(_leaves(x) for x in v)
     if isinstance(v, dict):
         return sum(_leaves(x) for x in v.values())
@@ -175,8 +175,8 @@ def _leaves(v: Any) -> int:
 
 
 def _head(v: Any, n: int) -> Any:
-    if isinstance(v, (list, tuple)):
-        return [_head(x, 10) for x in v[:n]]
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [_head(x, 10) for x in list(v)[:n]]
     if isinstance(v, dict):
         return {k: _head(x, 10) for k, x in list(v.items())[:n]}
     return v[:1000] if isinstance(v, str) else v
@@ -191,9 +191,11 @@ def bounded_value(s: Session, value: Any, label: str) -> tuple[Any, dict[str, An
     d = s.work_dir / "arrays"
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', label)[:40] or 'value'}_{time.time_ns() // 1_000_000}.json"
-    p.write_text(json.dumps(value), encoding="utf-8")
-    size = len(value) if isinstance(value, (list, tuple, dict, str)) else 1
-    return _head(value, 100), {"file": p.as_posix(), "total_length": size,
+    bad: list[str] = []
+    p.write_text(json.dumps(json_safe(value, bad), allow_nan=False), encoding="utf-8")
+    size = len(value) if isinstance(value, (list, tuple, set, frozenset, dict, str)) else 1
+    note = {"non_finite": f"{len(bad)} NaN / infinity written as null"} if bad else {}
+    return _head(value, 100), {**note, "file": p.as_posix(), "total_length": size,
                                "note": "too large for a reply: only the first entries are shown, the file has all "
                                        "of them (femm_mesh_arrays and femm_field_stats summarise mesh data)"}
 

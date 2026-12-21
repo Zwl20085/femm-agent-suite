@@ -72,7 +72,8 @@ femm_material_add_bh("MySteel", [[0, 0], [1.0, 200], [1.5, 1000], [1.8, 8000], [
 phi_hmax lam_fill lam_type phi_hx phi_hy n_strands wire_d` for magnetics, the full 14-argument
 `mi_addmaterial`). A B-H curve starts at [0, 0] with B and H strictly increasing;
 `femm_material_add_bh` warns when it is not. `lam_type` codes as documented in the tool: 0 none,
-1 laminated along x, 2 along y, 3 magnet wire, 4 stranded, 5 litz, 6 square wire.
+1 laminated along x, 2 along y, 3 magnet wire, 4 stranded, 5 litz, 6 square wire, 7 and 8 copper-clad
+aluminium (10 % and 15 % CCA).
 
 Heat flow: `femm_material_add(k_x=, k_y=, qv=, kt=)` and `femm_material_add_bh(name, [[T, k], ...])`
 for temperature-dependent conductivity. Electrostatics: `eps_x`, `eps_y`, `qv`. Current flow:

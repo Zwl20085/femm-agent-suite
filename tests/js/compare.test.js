@@ -30,3 +30,19 @@ test("nothing compared is said, not counted as zero differences", () => {
   assert.match(text, /0 values differ by more than 2 %/);
   assert.doesNotMatch(text, /Nothing in common/);
 });
+
+test("a NaN on one side has no relative difference", () => {
+  const row = (a, b) => ({ key: "thd", a, b, diff: null, rel_diff: null, differs: true });
+  for (const [a, b] of [[2, null], [null, 2], [null, null]]) {
+    const text = render({ experiments: [calc({ summary: [row(a, b)], n_differences: 1 })] });
+    assert.match(text, /thd/);
+    assert.doesNotMatch(text, /\d %(?! \()/);
+  }
+  assert.match(render({ experiments: [calc({ summary: [row(2, 3)], n_differences: 1 })] }), /\+50\.0 %/);
+});
+
+test("curves that share no point are said next to the count", () => {
+  const row = { key: "p", a: 1, b: 1, diff: 0, rel_diff: 0, differs: false };
+  assert.match(render({ experiments: [calc({ summary: [row], not_compared: "no row" })] }), /No row at the same point/);
+  assert.doesNotMatch(render({ experiments: [calc({ summary: [row] })] }), /No row at the same point/);
+});

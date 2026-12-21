@@ -204,7 +204,8 @@ parameters that differ (`only` marks a parameter one job lacks), headline number
 with B - A, the relative difference and `combined_verdict` of the two numbers' verdicts (FAIL if either is FAIL, PASS
 only if both are PASS, else CHECK; a number in one job only gets no verdict), every common experiment through the
 backend's `compare_outputs` (femm5: `reporting.compare_results`; others: `base.compare_outputs`; both on `femm_agent.compare.compare_tables`; summary capped at `COMPARE_MAX_SUMMARY` = 200 rows)
-with both curves of its live chart (line charts only), the experiments only one job ran, and both jobs' doubts, with
+with both curves of its live chart (line charts only), the experiments only one job ran, and both jobs' doubts (plus one
+per experiment whose rows could not be paired, `not_compared`), with
 a first doubt when the two model verdicts are not both PASS. The Output Data sheet compares on the page from the two
 jobs' OutputData.
 
