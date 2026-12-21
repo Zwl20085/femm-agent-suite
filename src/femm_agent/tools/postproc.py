@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import math
+import os
+import re
 import time
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,8 +14,9 @@ from pydantic import Field
 
 from .. import catalog
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, as_list, jsonable, run_tool
-from .geometry import _pt
+from ._common import ToolContext, ToolInputError, as_list, file_stem, jsonable, number, require_items, run_tool
+from .document import SOLUTION_EXT, output_path
+from .geometry import MODEL_EXTENSIONS, _pt
 
 # (key, unit) in the order returned by xo_getpointvalues (manual 3.7 / 3.9 / 3.11 / 3.13).
 # 1/2 components are x/y for planar problems and r/z for axisymmetric ones.
@@ -54,6 +57,7 @@ BULK = {
 VECTOR_KEY = {"magnetics": "b", "electrostatics": "d", "heatflow": "f", "currentflow": "j"}
 GAP_INTEGRALS = {0: "torque_dc_Nm", 1: "force_dc_N", 2: "stored_energy_J", 3: "torque_2x_Nm", 4: "force_2x_N",
                  5: "interaction_torque_Nm", 6: "interaction_force_N"}
+_MODEL_FILES = (*MODEL_EXTENSIONS, *SOLUTION_EXT)
 DENSITY_DEFAULT = {"magnetics": "bmag", "electrostatics": 0, "heatflow": 0, "currentflow": 3}
 
 
@@ -104,19 +108,31 @@ def units_table(s: Session) -> dict[str, str]:
 
 def _code_names(s: Session, cmd: str) -> dict[str, str]:
     c = catalog.get(f"{s.post}_{cmd}") or {}
-    return (c.get("enums") or {}).get("type", {})
+    enums = c.get("enums") or {}
+    return enums.get("type") or enums.get("plottype") or {}
+
+
+def _codes(s: Session, cmd: str, codes: Any, default: list[int]) -> list[int]:
+    """Integral codes checked against the catalog's table for this physics."""
+    names = _code_names(s, cmd)
+    out = [int(c) for c in (codes or default)]
+    bad = [c for c in out if names and str(c) not in names]
+    if bad:
+        raise ToolInputError(f"{s.post}_{cmd} has no code {', '.join(map(str, bad))}",
+                             "Codes for " + s.physics + ": " + "; ".join(f"{k} {v}" for k, v in names.items()))
+    return out
 
 
 def _select_blocks(s: Session, points: Any, group: Any) -> int:
+    # selectblock and groupselectblock TOGGLE: start from a cleared selection and never repeat an entry
+    pts = list(dict.fromkeys(_pt(p) for p in as_list(points)))
+    groups = list(dict.fromkeys(int(g) for g in as_list(group)))
     s.post_call("clearblock")
-    n = 0
-    for p in as_list(points):
-        s.post_call("selectblock", *_pt(p))   # NB: selectblock toggles; we start from a cleared selection
-        n += 1
-    for g in as_list(group):
-        s.post_call("groupselectblock", int(g))
-        n += 1
-    return n
+    for p in pts:
+        s.post_call("selectblock", *p)
+    for g in groups:
+        s.post_call("groupselectblock", g)
+    return len(pts) + len(groups)
 
 
 def _set_contour(s: Session, points: Any) -> int:
@@ -185,12 +201,12 @@ def save_arrays(path: Path, arrays: dict[str, tuple[list[list[Any]], list[str]]]
         for k, (rows, _cols) in arrays.items():
             cplx = any(isinstance(v, complex) for r in rows for v in r)
             data[k] = np.array(rows, dtype=complex if cplx else float)
-        target = path.with_suffix(".npz")
+        target = path.with_name(path.name + ".npz")      # with_suffix would cut "mesh_0.5mm" at the dot
         np.savez_compressed(target, **data)
         written.append(target.as_posix())
         return written
     for k, (rows, cols) in arrays.items():
-        target = path.with_name(f"{path.stem}_{k}.csv")
+        target = path.with_name(f"{path.name}_{k}.csv")
         with open(target, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(cols)
@@ -259,28 +275,31 @@ def register(mcp, ctx: ToolContext) -> None:
         Complex (AC) values come back as {"re", "im"} (peak). A point outside the model gives
         outside=true. Up to a few hundred points per call is fine (~1 ms each)."""
         def run(s: Session):
-            return {"units": units_table(s), "values": [point_values(s, *_pt(p)) for p in as_list(points)]}
+            pts = [_pt(p) for p in require_items(points, "points", "[[0, 0]]")]
+            return {"units": units_table(s), "values": [point_values(s, *p) for p in pts]}
         return run_tool(ctx, session, run, need="solution")
 
     @mcp.tool()
     def femm_block_integral(points: list[list[float]] | None = None, group: list[int] | None = None,
                             codes: list[int] | None = None, session: str = "main") -> dict:
         """Integrate over the blocks containing `points` [[x, y]] and/or every block in `group` [ints]; one result per
-        entry of `codes`. Magnetics codes (manual 3.7.1): 0 A.J, 1 A, 2 field energy (J), 3 hysteresis/lamination
+        entry of `codes`. Name each block once: picking a block again (two points in it, or a point plus its
+        group) DESELECTS it. Magnetics codes (manual 3.7.1): 0 A.J, 1 A, 2 field energy (J), 3 hysteresis/lamination
         loss (W), 4 resistive loss (W), 5 area, 6 total loss (W), 7 total current, 8 int Bx, 9 int By, 10 volume,
         11/12 Lorentz force x/y, 13/14 same at 2x, 15 Lorentz torque, 16 2x Lorentz torque, 17 coenergy (J), 18/19
         WST force x/y (N), 20/21 2x WST force, 22 WST torque (N m) about the ORIGIN, counter-clockwise positive
-        (verified on FEMM 5 build 06Oct2026: T = sum r x F about (0, 0); put the rotor axis at the origin), 23 2x
+        (T = sum r x F about (0, 0): put the rotor axis at the origin), 23 2x
         WST torque, 24 R^2, 25/26 1x WST force, 27 1x WST torque, 28/29 1x Lorentz force, 30 1x Lorentz torque.
         WST codes need the part surrounded by air. Planar results are totals over the depth. Defaults:
         magnetics [2,17,5,10,7]."""
         def run(s: Session):
             if not points and not group:
                 raise ToolInputError("nothing selected", "Pass points=[[x, y]] inside the blocks or group=[n].")
+            todo = _codes(s, "blockintegral", codes, DEFAULT_BLOCK_CODES[s.physics])
             n = _select_blocks(s, points, group)
             names = _code_names(s, "blockintegral")
             res = {}
-            for c in (codes or DEFAULT_BLOCK_CODES[s.physics]):
+            for c in todo:
                 v = s.post_call("blockintegral", int(c))
                 res[f"{c}: {names.get(str(c), 'code ' + str(c))}"] = jsonable(v)
             s.post_call("clearblock")
@@ -296,10 +315,11 @@ def register(mcp, ctx: ToolContext) -> None:
         1 F.n (heat flow), 2 length, 3 average T. Current: 0 E.t, 1 J.n (current), 2 length, ...
         Defaults: the first three/four."""
         def run(s: Session):
+            todo = _codes(s, "lineintegral", codes, DEFAULT_LINE_CODES[s.physics])
             n = _set_contour(s, contour)
             names = _code_names(s, "lineintegral")
             res = {}
-            for c in (codes or DEFAULT_LINE_CODES[s.physics]):
+            for c in todo:
                 v = s.post_call("lineintegral", int(c))
                 res[f"{c}: {names.get(str(c), 'code ' + str(c))}"] = jsonable(v)
             return {"contour_points": n, "results": res}
@@ -323,6 +343,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 out: dict[str, Any] = {"current_A": jsonable(i), "voltage_V": jsonable(v), "flux_linkage_Wb": jsonable(flux)}
                 if i not in (None, 0):
                     out["inductance_H"] = jsonable(flux / i) if flux is not None else None
+                if v is not None and i not in (None, 0):
                     out["impedance_ohm" if isinstance(v, complex) or isinstance(i, complex) else "resistance_ohm"] = jsonable(v / i)
                 return out
             r = as_list(s.post_call("getconductorproperties", name))
@@ -341,6 +362,10 @@ def register(mcp, ctx: ToolContext) -> None:
         action=select clears, then selects the blocks containing `points` and/or `group`s;
         action=clear clears the selection. (femm_block_integral does select+integrate+clear itself.)"""
         def run(s: Session):
+            if action not in ("select", "clear"):
+                raise ToolInputError(f"unknown action {action!r}", "Use action='select' or action='clear'.")
+            if action == "select" and not points and not group:
+                raise ToolInputError("nothing to select", "Pass points=[[x, y]] inside the blocks or group=[n].")
             if action == "clear":
                 s.post_call("clearblock")
                 return {"cleared": True}
@@ -357,6 +382,11 @@ def register(mcp, ctx: ToolContext) -> None:
         Load with numpy.load(path)."""
         def run(s: Session):
             keys = list(BULK[s.physics]) if which == "all" else [k.strip().lower() for k in which.split(",") if k.strip()]
+            if fmt not in ("npz", "csv"):
+                raise ToolInputError(f"unknown fmt {fmt!r}", "Use fmt='npz' or fmt='csv'.")
+            if not keys:
+                raise ToolInputError("which names no array", f"Use 'all' or some of {list(BULK[s.physics])}.")
+            stem = file_stem(name) if name else f"mesh_{time.time_ns() // 1_000_000}"
             arrays, summary = {}, {}
             t0 = time.time()
             for k in keys:
@@ -373,7 +403,6 @@ def register(mcp, ctx: ToolContext) -> None:
                 mn = min(min(int(r[0]), int(r[1]), int(r[2])) for r in arrays["elements"][0])
                 summary["elements"]["node_index_range"] = [mn, mx]
                 summary["elements"]["index_base"] = 0 if mx == len(arrays["nodes"][0]) - 1 else (1 if mx == len(arrays["nodes"][0]) else None)
-            stem = name or f"mesh_{int(time.time())}"
             out_dir = s.work_dir / "arrays"
             out_dir.mkdir(parents=True, exist_ok=True)
             files = save_arrays(out_dir / stem, arrays, fmt)
@@ -401,6 +430,7 @@ def register(mcp, ctx: ToolContext) -> None:
         def run(s: Session):
             if s.physics != "magnetics":
                 raise ToolInputError("air-gap elements are magnetics-only", "Use femm_line_integral instead.")
+            number(npts, "npts", ge=2, le=100_000)
             out: dict[str, Any] = {"boundary": boundary}
             ints = {}
             for c in ([0, 1, 2, 3, 4, 5, 6] if include_ac else [0, 1, 2]):
@@ -418,7 +448,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 rows = [[i * 360.0 / (len(flat) // 2), flat[2 * i], flat[2 * i + 1]] for i in range(len(flat) // 2)]
                 d = s.work_dir / "arrays"
                 d.mkdir(parents=True, exist_ok=True)
-                p = d / f"gap_{boundary}_{int(time.time())}.csv"
+                p = d / f"gap_{re.sub(r'[^A-Za-z0-9_.-]+', '_', boundary)}_{int(time.time())}.csv"
                 with open(p, "w", newline="") as f:
                     w = csv.writer(f)
                     w.writerow(["angle_deg", "Br_T", "Bt_T"])
@@ -438,7 +468,7 @@ def register(mcp, ctx: ToolContext) -> None:
                     table.append({"n": n, "Br_amp_T": math.hypot(brc, brs), "Bt_amp_T": math.hypot(btc, bts),
                                   "brc": brc, "brs": brs})
                 table.sort(key=lambda t: -t["Br_amp_T"])
-                out["harmonics"] = {"count": len(rows), "largest": table[:harmonics],
+                out["harmonics"] = {"count": len(rows), "largest": table[:abs(harmonics)],
                                     "note": "row index = harmonic number n (row 0 = DC); verified on a 2-pole magnet model"}
             return out
         return run_tool(ctx, session, run, need="solution")
@@ -448,8 +478,7 @@ def register(mcp, ctx: ToolContext) -> None:
                          lower: float = 0.0, upper: float = 0.0, legend: Annotated[bool, Field(description="Show the density-plot legend.")] = True, grayscale: Annotated[bool, Field(description="Grey-scale density plot.")] = False,
                          contours: int | None = None, zoom: list[float] | None = None, session: str = "main") -> dict:
         """Screenshot of the current view to an image file (xo_savebitmap / xi_savebitmap), .png or
-        .bmp. VERIFIED: works only in a session opened with femm_session_open(headless=False)
-        (a GUI window); the headless engine accepts the command but writes nothing.
+        .bmp. Works only in a session opened with femm_session_open(headless=False) (a GUI window).
         view: post (solution plot) or pre (geometry). density: show a density plot of plot_type
         (magnetics 'bmag','breal','bimag','hmag','jmag',...; electrostatics 0 V,1 |D|,2 |E|;
         heatflow 0 T,1 |F|,2 |G|; currentflow 0..8, 3 = |J|). Leave plot_type, lower and upper
@@ -458,15 +487,17 @@ def register(mcp, ctx: ToolContext) -> None:
         contours: number of flux/equipotential lines. zoom: [x1, y1, x2, y2] or None = natural.
         For data plots that work headless use femm_make_plot or femm_mesh_arrays."""
         def run(s: Session):
-            p = Path(path)
-            if not p.is_absolute():
-                p = s.work_dir / p
+            if view not in ("post", "pre"):
+                raise ToolInputError(f"unknown view {view!r}", "Use view='post' (solution) or view='pre' (geometry).")
+            if zoom and len(zoom) != 4:
+                raise ToolInputError(f"zoom must be [x1, y1, x2, y2], got {zoom!r}", "Pass four numbers, or leave zoom unset.")
+            p = output_path(s, path)
             if p.suffix.lower() not in (".png", ".bmp", ".jpg", ".jpeg"):
-                p = p.with_suffix(".png")
+                p = p.with_name((p.stem if p.suffix.lower() in _MODEL_FILES else p.name) + ".png")
             p.parent.mkdir(parents=True, exist_ok=True)
-            target = p.resolve().as_posix()
-            if p.exists():
-                p.unlink()
+            final = p.resolve()
+            # FEMM writes to a new name first: an existing image is replaced only by a new one
+            target = final.with_name(f"{final.stem}.{time.time_ns()}{final.suffix}").as_posix()
             stem = Path(s.document).stem if s.document else None
             if view == "pre":
                 if stem:
@@ -515,10 +546,11 @@ def register(mcp, ctx: ToolContext) -> None:
                 s.post_call("savebitmap", target)
             exists = Path(target).is_file()
             if not exists:
-                raise ToolInputError(f"FEMM wrote no image to {target}",
+                raise ToolInputError(f"FEMM wrote no image for {final.as_posix()}",
                                      "Screenshots need a GUI engine: femm_session_open(name='gui', headless=False), "
                                      "re-open/solve the model there (femm_open + femm_solve with session='gui'), then retry.")
-            return {"file": target, "bytes": Path(target).stat().st_size}
+            os.replace(target, final)
+            return {"file": final.as_posix(), "bytes": final.stat().st_size}
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
@@ -531,14 +563,17 @@ def register(mcp, ctx: ToolContext) -> None:
         Current: 0 V, 1 |J|, 2 J.n, 3 J.t, 4 |E|, ... Returns the file path, column header and
         min/max/mean of the sampled values (position is distance along the contour)."""
         def run(s: Session):
-            _set_contour(s, contour)
+            number(npts, "npts", ge=2, le=1_000_000)
+            _codes(s, "makeplot", [plot_type], [])
             if path:
-                p = Path(path)
-                if not p.is_absolute():
-                    p = s.work_dir / p
+                p = output_path(s, path)
+                if p.suffix.lower() in _MODEL_FILES:
+                    raise ToolInputError(f"{p.name} is a FEMM model or solution name; the samples would replace it",
+                                         "Pass a .txt or .csv path, or leave path unset.")
             else:
                 (s.work_dir / "plots").mkdir(parents=True, exist_ok=True)
                 p = s.work_dir / "plots" / f"plot_{plot_type}_{int(time.time())}.txt"
+            _set_contour(s, contour)
             p.parent.mkdir(parents=True, exist_ok=True)
             target = p.resolve().as_posix()
             n = s.post_call("makeplot", int(plot_type), int(npts), target, 0)

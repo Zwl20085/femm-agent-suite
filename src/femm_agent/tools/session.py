@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -178,23 +179,36 @@ def register(mcp, ctx: ToolContext) -> None:
     def femm_session_open(name: str = "main", headless: bool = True, port: int | None = None,
                           work_dir: str | None = None, attach: bool = False) -> dict:
         """Start (or reuse) a named FEMM engine. Every other tool takes `session` (default "main")
-        and opens it lazily, so call this only to choose options.
+        and opens it lazily, so call this only to choose options. A session that is already open is returned
+        as it is (`reused`, and `warning` when it differs from the options asked for).
 
         headless=True spawns femm_headlessw (no window, fastest). headless=False opens the
         femm_gui window: needed for femm_save_bitmap (screenshots are not written headless).
         attach=True connects to an engine already listening on `port` (e.g. a GUI the user
-        started) instead of spawning one. `work_dir` is the engine's current directory; relative
+        started) instead of spawning one; closing that session quits it too. `work_dir` is the engine's current directory; relative
         paths in other tools resolve there (default ~/femm-agent-work/<name>, env FEMM_AGENT_WORK)."""
         def run():
+            before = ctx.sessions.sessions.get(name)
             s = ctx.sessions.open(name, headless=headless, port=port, work_dir=work_dir, attach=attach)
-            return s.info()
+            if s is not before:
+                return s.info()
+            differs = [what for what, no in (
+                (f"headless={s.link.headless}", not attach and headless != s.link.headless),
+                (f"port={s.link.port}", bool(port) and port != s.link.port),
+                (f"work_dir={s.work_dir.as_posix()}", bool(work_dir) and Path(work_dir).expanduser().absolute() != s.work_dir),
+            ) if no]
+            out = {**s.info(), "reused": True}
+            if differs:
+                out["warning"] = (f"session {name!r} was already open with {', '.join(differs)}; your options were not "
+                                  "applied. Pass another name, or femm_session_close it first (femm_save before).")
+            return out
         return {**envelope(run), "session": name}
 
     @mcp.tool()
     def femm_session_close(name: str = "main") -> dict:
         """Quit the FEMM engine of session `name` (default "main") and forget the session. Unsaved models are lost:
         call femm_save first. Returns {closed: bool} (False if no such session). Other sessions keep running. A
-        later tool call with session "main" starts a fresh engine lazily; other names need femm_session_open.
+        later tool call with that session name starts a fresh engine without a document.
         List sessions with femm_session_list."""
         return {**envelope(lambda: {"closed": ctx.sessions.close(name)}), "session": name}
 
@@ -210,9 +224,8 @@ def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_selftest(keep_session: Annotated[bool, Field(description="Keep the 'selftest' session open afterwards (default: closed).")] = False, tolerance_pct: Annotated[float, Field(description="Allowed error of the centre field against the formula, %.")] = 3.0) -> dict:
         """End-to-end check of the install with a known answer (~1-2 s). In a separate session
-        "selftest" it builds an axisymmetric thick solenoid (a=10 mm, b=12 mm, L=100 mm, 500 turns,
-        1 A), solves, and compares |B| at the centre with the analytic formula
-        B0 = mu0*J*l*ln[(b+sqrt(b^2+l^2))/(a+sqrt(a^2+l^2))] (expect < 1 % error). Also checks
+        "selftest" it builds an axisymmetric thick solenoid, solves, and compares |B| at the centre
+        with the analytic formula (expect < 1 % error). Also checks
         library material loading, the error path for a FEMM 4.2 name, current-density units,
         bulk getters, circuit results and timing. Returns pass/fail per check."""
         return with_first_run_note(

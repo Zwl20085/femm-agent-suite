@@ -128,7 +128,8 @@ def femm_version(install: FemmInstall) -> str | None:
     if not exe.is_file():
         exe = install.headless
     try:
-        r = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=20)
+        r = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", stdin=subprocess.DEVNULL, timeout=20)
         return (r.stdout or r.stderr).strip() or None
     except Exception:
         return None

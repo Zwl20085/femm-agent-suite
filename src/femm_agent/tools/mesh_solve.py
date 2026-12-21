@@ -7,10 +7,10 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from .. import femfile
+from .. import femfile, ipc
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, run_tool
-from .document import save_document
+from .document import overwrite_note, save_document
 
 SOLUTION_EXT = {"magnetics": ".ans", "electrostatics": ".res", "heatflow": ".anh", "currentflow": ".anc"}
 
@@ -36,14 +36,16 @@ def next_check(s: Session, doc: str | None = None) -> str:
 
 def solve(s: Session, timeout: float = 600.0, hide_window: bool = True, load_solution: bool = True,
           path: str | None = None) -> dict[str, Any]:
+    timeout = ipc.check_timeout(timeout)
     doc = save_document(s, path)
     t0 = time.time()
+    s.solved = False        # if the solve fails, the old field must not pass for this model's result
     s.pre_call("analyze", 1 if hide_window else 0, timeout=timeout)
     solve_s = time.time() - t0
-    out: dict[str, Any] = {"document": doc, "solve_seconds": round(solve_s, 3)}
+    out: dict[str, Any] = {"document": doc, "solve_seconds": round(solve_s, 3),
+                           **overwrite_note(s.notes["overwrote"], doc)}
     sol = Path(doc).with_suffix(SOLUTION_EXT[s.physics])
     out["solution_file"] = sol.as_posix() if sol.is_file() else None
-    s.solved = False
     if load_solution:
         s.pre_call("loadsolution")
         s.solved = True
@@ -106,6 +108,8 @@ def register(mcp, ctx: ToolContext) -> None:
             code = {"on": 1, "off": 0, "default": -1, "1": 1, "0": 0, "-1": -1}.get(st)
             if code is None:
                 raise ToolInputError(f"state must be on/off/default, got {state!r}", "Use on, off or default.")
+            if scope not in ("document", "global"):
+                raise ToolInputError(f"unknown scope {scope!r}", "Use scope='document' or scope='global'.")
             if scope == "global":
                 s.call("smartmesh", code)
             else:

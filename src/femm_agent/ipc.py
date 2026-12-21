@@ -41,6 +41,10 @@ BUSY_HINT = ("The engine is still finishing a call that timed out (a solve keeps
              "retry the same tool (it answers once that call ends), or call femm_session_close to stop the engine "
              "(unsaved work is lost) and start again.")
 PORT_HINT = "Pass a port between 1024 and 65535, or leave port unset so the operating system picks a free one."
+ATTACH_HINT = ("Start FEMM first (femm_gui, or femm_headless --port N) and pass its port, or call femm_session_open "
+               "without attach to start an engine here.")
+LAUNCH_HINT = "Run femm_doctor and act on its FAIL rows (install, executables), then retry femm_session_open."
+MAX_TIMEOUT = 1e6         # s; larger values overflow the socket layer
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _COMPLEX_RE = re.compile(r"^[0-9eE.+\-*Ii ]+$")  # e.g. 1+I*2, I*2.5, -I*3, 1.5+2I
 
@@ -135,6 +139,19 @@ def encode_arg(v: Any) -> str:
     if hasattr(v, "dtype") and getattr(v, "shape", None) == ():
         return encode_arg(v.item())
     raise TypeError(f"cannot encode {type(v).__name__} for FEMM")
+
+
+def check_timeout(timeout: Any) -> float:
+    """``timeout`` in seconds as a usable float. 0 would make the socket non-blocking (the reply is
+    then never awaited and the session is lost); negative, NaN and infinite values have no meaning."""
+    try:
+        t = float(timeout)
+    except (TypeError, ValueError):
+        t = math.nan
+    if not (math.isfinite(t) and t > 0):
+        raise ArgumentError(f"timeout must be a positive number of seconds, got {timeout!r}",
+                            "Pass timeout > 0, e.g. timeout=600.")
+    return min(t, MAX_TIMEOUT)
 
 
 def build_command(name: str, args: Sequence[Any] = ()) -> str:
@@ -387,15 +404,21 @@ class FemmLink:
         if "\n" in line or "\r" in line:
             raise ValueError("a FEMM command must be a single line")
         payload = (line.replace("\\", "\\\\") + "\n").encode("utf-8")
+        wait = None if timeout is None else check_timeout(timeout)
         with self.lock:
             if self.sock is None:
                 raise FemmLinkError("not connected to FEMM")
-            self.sock.settimeout(self.default_timeout if timeout is None else timeout)
+            self.sock.settimeout(self.default_timeout if wait is None else wait)
             if self._stale_replies:
                 self._skip_stale(line)
             t0 = time.time()
             try:
-                self.sock.sendall(payload)
+                try:
+                    self.sock.sendall(payload)
+                except socket.timeout as e:     # part of the line may be sent: the stream is unusable now
+                    sock, self.sock = self.sock, None
+                    sock.close()
+                    raise FemmLinkError(f"FEMM stopped reading while a command was sent: {line[:80]}") from e
                 try:
                     data = self._recv_reply()
                 except socket.timeout:
@@ -629,11 +652,17 @@ def _close_launched() -> None:
 
 def connect(port: int = DEFAULT_PORT, host: str = "127.0.0.1", timeout: float = 2.0) -> FemmLink:
     """Attach to an engine that is already listening (e.g. a femm_gui the user opened)."""
+    port = _check_port(port)
     s = _try_connect(host, port, timeout)
     if s is None:
-        raise FemmLinkError(f"no FEMM engine listening on {host}:{port}")
+        raise FemmLinkError(f"no FEMM engine listening on {host}:{port}", hint=ATTACH_HINT)
     link = FemmLink(host=host, port=port, sock=s, proc=None)
-    link.raw("setcurrentdirectory(" + encode_arg(os.getcwd().replace("\\", "/")) + ")")
+    try:        # short timeout: a listener that is not FEMM never answers (the default would wait 600 s)
+        link.raw("setcurrentdirectory(" + encode_arg(os.getcwd().replace("\\", "/")) + ")", timeout=15.0)
+    except (FemmError, FemmLinkError) as e:
+        link.close(quit_engine=False, wait_lock=1.0)
+        raise FemmLinkError(f"the listener on {host}:{port} did not answer as a free FEMM engine: {e}",
+                            hint=ATTACH_HINT) from e
     return link
 
 
@@ -684,7 +713,8 @@ def launch(install: FemmInstall | None = None, headless: bool = True, port: int 
                 return _launch_on(exe, headless, os_free_port(), cwd, startup_timeout)
             except _PortTaken as e:
                 last = e
-        raise FemmLinkError(f"{exe.name} could not be started on a free port after {AUTO_PORT_ATTEMPTS} tries: {last}")
+        raise FemmLinkError(f"{exe.name} could not be started on a free port after {AUTO_PORT_ATTEMPTS} tries: {last}",
+                            hint=LAUNCH_HINT)
 
 
 def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout: float) -> FemmLink:
@@ -692,7 +722,10 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
     kwargs: dict[str, Any] = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen([str(exe), "--port", str(port)], cwd=cwd or None, **kwargs)
+    try:
+        proc = subprocess.Popen([str(exe), "--port", str(port)], cwd=cwd or None, **kwargs)
+    except OSError as e:
+        raise FemmLinkError(f"{exe} could not be started: {e}", hint=LAUNCH_HINT) from e
     if headless:
         _assign_to_job(proc)
     deadline = time.time() + startup_timeout
@@ -701,7 +734,7 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
         if proc.poll() is not None:
             if not port_is_free(port):
                 raise _PortTaken(f"{exe.name} exited with code {proc.returncode}; port {port} is held by another process")
-            raise FemmLinkError(f"{exe.name} exited immediately with code {proc.returncode}")
+            raise FemmLinkError(f"{exe.name} exited immediately with code {proc.returncode}", hint=LAUNCH_HINT)
         # short attempts: on Windows a connect to a port nobody listens on yet is retried, not refused,
         # so each failed attempt costs its whole timeout; a listening engine accepts in well under 1 ms
         t_try = time.time()
@@ -712,7 +745,7 @@ def _launch_on(exe, headless: bool, port: int, cwd: str | None, startup_timeout:
             time.sleep(0.02)
     if sock is None:
         _kill_own(proc)                       # ours, and it never accepted anybody
-        raise FemmLinkError(f"{exe.name} started but never listened on port {port}")
+        raise FemmLinkError(f"{exe.name} started but never listened on port {port}", hint=LAUNCH_HINT)
     link = FemmLink(host="127.0.0.1", port=port, sock=sock, proc=proc, headless=headless)
     try:
         # a fresh engine answers at once; a short timeout keeps a non-FEMM listener on the port from

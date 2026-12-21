@@ -1,6 +1,8 @@
 """Shared plumbing for every tool group: the envelope, hints, and the tool context."""
 from __future__ import annotations
 
+import json
+import math
 import re
 import sys
 import threading
@@ -129,6 +131,73 @@ class ToolInputError(Exception):
         self.hint = hint or message_hint(message) or DEFAULT_INPUT_HINT
 
 
+def number(v: Any, what: str, *, gt: float | None = None, ge: float | None = None, lt: float | None = None,
+           le: float | None = None) -> float:
+    """``v`` as a finite float inside the given bounds, else a ToolInputError that states them."""
+    try:
+        x = math.nan if isinstance(v, bool) else float(v)
+    except (TypeError, ValueError):
+        x = math.nan
+    bounds = [f"{op} {b:g}" for op, b in ((">", gt), (">=", ge), ("<", lt), ("<=", le)) if b is not None]
+    want = "a finite number" + (" " + " and ".join(bounds) if bounds else "")
+    if not math.isfinite(x) or (gt is not None and x <= gt) or (ge is not None and x < ge) \
+            or (lt is not None and x >= lt) or (le is not None and x > le):
+        raise ToolInputError(f"{what} must be {want}, got {v!r}", f"Pass {what} as {want}.")
+    return x
+
+
+def require_items(v: Any, what: str, example: str) -> list:
+    """``v`` as a non-empty list; an empty one would silently do nothing."""
+    items = as_list(v)
+    if not items:
+        raise ToolInputError(f"{what} is empty: nothing to do", f"Pass at least one entry, e.g. {what}={example}.")
+    return items
+
+
+def file_stem(name: str, what: str = "name") -> str:
+    """A plain file stem (no folder part): used where a tool writes inside a fixed folder."""
+    if not name.strip() or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.strip(". ") == "":
+        raise ToolInputError(f"{what} must be a plain file name without folders, got {name!r}",
+                             f"Pass {what} such as 'run_1' (no / \\\\ : * ? \" < > |).")
+    return name
+
+
+MAX_INLINE_VALUES = 2000      # numbers / items in one reply value; more goes to a file
+MAX_INLINE_CHARS = 20_000
+
+
+def _leaves(v: Any) -> int:
+    if isinstance(v, (list, tuple)):
+        return sum(_leaves(x) for x in v)
+    if isinstance(v, dict):
+        return sum(_leaves(x) for x in v.values())
+    return 1 + (len(v) // 10 if isinstance(v, str) else 0)
+
+
+def _head(v: Any, n: int) -> Any:
+    if isinstance(v, (list, tuple)):
+        return [_head(x, 10) for x in v[:n]]
+    if isinstance(v, dict):
+        return {k: _head(x, 10) for k, x in list(v.items())[:n]}
+    return v[:1000] if isinstance(v, str) else v
+
+
+def bounded_value(s: Session, value: Any, label: str) -> tuple[Any, dict[str, Any] | None]:
+    """(value, None) when it is small enough for a reply, else (its first entries, a note naming the
+    file under <work_dir>/arrays that holds all of it). Bulk arrays never enter an MCP reply."""
+    n = _leaves(value)
+    if n <= MAX_INLINE_VALUES:
+        return value, None
+    d = s.work_dir / "arrays"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', label)[:40] or 'value'}_{time.time_ns() // 1_000_000}.json"
+    p.write_text(json.dumps(value), encoding="utf-8")
+    size = len(value) if isinstance(value, (list, tuple, dict, str)) else 1
+    return _head(value, 100), {"file": p.as_posix(), "total_length": size,
+                               "note": "too large for a reply: only the first entries are shown, the file has all "
+                                       "of them (femm_mesh_arrays and femm_field_stats summarise mesh data)"}
+
+
 def require_document(s: Session) -> str:
     """Return the session physics or raise a ToolInputError with the right hint."""
     if s.physics is None:
@@ -143,6 +212,22 @@ def require_solution(s: Session) -> str:
         raise ToolInputError("no solution is loaded in the post-processor",
                              "Call femm_solve (or femm_load_solution if the model was already solved) first.")
     return ph
+
+
+def _require(ctx: "ToolContext", s: Session, need: str | None) -> None:
+    """The document / solution check of run_tool. When this session has none but another one does, the
+    hint names it: a forgotten ``session=`` argument is the usual cause."""
+    if need is None:
+        return
+    try:
+        (require_document if need == "document" else require_solution)(s)
+    except ToolInputError as e:
+        others = [o.name for o in list(ctx.sessions.sessions.values())
+                  if o is not s and o.physics and o.link is not None and o.link.connected
+                  and (need == "document" or o.solved)]
+        if others:
+            e.hint += f" Session(s) that have one: {', '.join(repr(n) for n in others)}: pass session=<name>."
+        raise
 
 
 def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], need: str | None = None,
@@ -164,10 +249,7 @@ def run_tool(ctx: "ToolContext", session: str, fn: Callable[[Session], Any], nee
     def inner() -> Any:
         s = ctx.session(session)
         holder["s"] = s
-        if need == "document":
-            require_document(s)
-        elif need == "solution":
-            require_solution(s)
+        _require(ctx, s, need)
         return fn(s)
 
     sm = ctx.sessions
@@ -212,15 +294,18 @@ def as_complex(v: Any) -> Any:
         return 0
     if isinstance(v, (int, float, complex)) and not isinstance(v, bool):
         return v
-    if isinstance(v, (list, tuple)) and len(v) == 2:
-        z = complex(float(v[0]), float(v[1]))
-        return z if z.imag else z.real
-    if isinstance(v, dict) and "re" in v:
-        z = complex(float(v.get("re", 0)), float(v.get("im", 0)))
-        return z if z.imag else z.real
-    if isinstance(v, str):
-        z = complex(v.replace(" ", "").replace("i", "j").replace("I", "j"))
-        return z if z.imag else z.real
+    try:
+        z = None
+        if isinstance(v, (list, tuple)) and len(v) == 2:
+            z = complex(float(v[0]), float(v[1]))
+        elif isinstance(v, dict) and "re" in v:
+            z = complex(float(v.get("re", 0)), float(v.get("im", 0)))
+        elif isinstance(v, str):
+            z = complex(v.replace(" ", "").replace("i", "j").replace("I", "j"))
+        if z is not None:
+            return z if z.imag else z.real
+    except (TypeError, ValueError):
+        pass                    # reported below with the accepted forms
     raise ToolInputError(f"cannot read {v!r} as a number or complex", "Use a number, [re, im] or \"1+2j\".")
 
 
@@ -233,6 +318,31 @@ def jsonable(v: Any) -> Any:
     if isinstance(v, dict):
         return {k: jsonable(x) for k, x in v.items()}
     return v
+
+
+def json_safe(v: Any, bad: list[str] | None = None, path: str = "") -> Any:
+    """``v`` as strict JSON data for the MCP reply: numpy values, complex numbers and paths converted, and
+    NaN / infinity (no JSON literal) replaced by null, their location appended to ``bad``."""
+    if v is None or isinstance(v, (str, bool, int)):
+        return v
+    if isinstance(v, float):
+        if math.isfinite(v):
+            return float(v)
+        if bad is not None:
+            bad.append(f"{path} = {float(v)}")
+        return None
+    if isinstance(v, complex):
+        return json_safe({"re": v.real, "im": v.imag} if v.imag else v.real, bad, path)
+    if isinstance(v, dict):
+        return {k if isinstance(k, str) else str(k): json_safe(x, bad, f"{path}.{k}" if path else str(k))
+                for k, x in v.items()}
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [json_safe(x, bad, f"{path}[{i}]") for i, x in enumerate(v)]
+    if isinstance(v, Path):
+        return v.as_posix()
+    if hasattr(v, "dtype") and hasattr(v, "tolist"):
+        return json_safe(v.tolist(), bad, path)
+    return str(v)
 
 
 def as_list(v: Any) -> list:
@@ -265,6 +375,19 @@ def hint_for(err: Exception, session: Session | None = None) -> str:
     if "name '" in low and "isn't defined" in low or "not defined" in low:
         if session is not None and session.physics is None:
             return "No document is open. Call femm_new_document or femm_open first."
+        named = re.search(r"name '(([mehc])([io])_\w*)'", msg)
+        if named:
+            cmd, family, phase = named.groups()
+            own = {"magnetics": "m", "electrostatics": "e", "heatflow": "h", "currentflow": "c"}.get(
+                getattr(session, "physics", None) or "")
+            if own and family != own:
+                return (f"{cmd} is not a {session.physics} command: this session's commands start with {own}i_ / {own}o_ "
+                        "(femm_api_search finds them), or open a document of the other physics.")
+            if phase == "i" or (session is not None and session.solved):
+                return f"Check the command name: femm_api_search({cmd[3:]!r}) lists the closest ones."
+        elif "name '" in low and session is not None:
+            return ("That name is defined neither by FEMM nor by this session. Check the spelling (femm_api_search for "
+                    "commands); script variables exist only after the line that sets them ran.")
         if "o_" in low[:12] or (session is not None and not session.solved):
             return "Postprocessor commands exist only after a solution is loaded. Call femm_solve (or femm_load_solution) first."
         return "Check the command name with femm_api_search."
@@ -320,6 +443,12 @@ def envelope(fn: Callable[[], Any], session: Session | None = None, **extra: Any
             out["ok"] = False
             out["error"] = {"message": str(e), "hint": getattr(e, "hint", None) or message_hint(str(e))
                             or DEFAULT_INPUT_HINT}
+    except OSError as e:
+        out["ok"] = False
+        out["error"] = {"message": f"{type(e).__name__}: {e}",
+                        "hint": message_hint(str(e)) or "File access failed: check that the folder exists and is "
+                        "writable and that no other program has the file open, or pass another path.",
+                        "trace": traceback.format_exc(limit=3)}
     except Exception as e:  # programming or input error: still answer, never crash the server
         out["ok"] = False
         out["error"] = {"message": f"{type(e).__name__}: {e}",

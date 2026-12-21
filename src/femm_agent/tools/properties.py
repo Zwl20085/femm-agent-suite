@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, as_complex, as_list, run_tool
+from ._common import ToolContext, ToolInputError, as_complex, number, require_items, run_tool
 from .geometry import _pt
 
 # Boundary types per physics -> BdryFormat code (manual 3.6.9 / 3.8.9 / 3.10.9 / 3.12.9).
@@ -48,10 +48,22 @@ def _bc_code(physics: str, bc_type: str | int) -> int:
     return table[k]
 
 
+def _mesh_args(mesh_size: float | None) -> tuple[int, float]:
+    """(automesh flag, size) for the xi_set...prop commands; None or 0 = automatic."""
+    if mesh_size is None:
+        return 1, 0
+    size = number(mesh_size, "mesh_size", ge=0)
+    return (1 if size == 0 else 0), size
+
+
+def _need_circuits(s: Session) -> None:
+    if s.physics != "magnetics":
+        raise ToolInputError("circuits are magnetics-only", "For other physics use femm_add_conductor.")
+
+
 def set_block(s: Session, x: float, y: float, material: str, mesh_size: float | None, circuit: str,
               magdir: float, group: int, turns: int) -> list[Any]:
-    automesh = 1 if mesh_size in (None, 0) else 0
-    ms = 0 if mesh_size is None else float(mesh_size)
+    automesh, ms = _mesh_args(mesh_size)
     s.pre_call("clearselected")
     s.pre_call("selectlabel", x, y)
     if s.physics == "magnetics":
@@ -64,11 +76,9 @@ def set_block(s: Session, x: float, y: float, material: str, mesh_size: float | 
 
 
 def _select_each(s: Session, fn: str, points: Any) -> list[Any]:
+    pts = [_pt(p) for p in require_items(points, "points", "[[5, 0]]")]
     s.pre_call("clearselected")
-    picks = []
-    for p in as_list(points):
-        picks.append(s.pre_call(fn, *_pt(p)))
-    return picks
+    return [s.pre_call(fn, *p) for p in pts]
 
 
 def register(mcp, ctx: ToolContext) -> None:
@@ -85,6 +95,9 @@ def register(mcp, ctx: ToolContext) -> None:
         Each closed region needs exactly one label; a label in the wrong region is a common bug
         (check with femm_geometry_summary)."""
         def run(s: Session):
+            _mesh_args(mesh_size)           # refused before the label exists
+            for v, what in ((x, "x"), (y, "y"), (magdir, "magdir")):
+                number(v, what)
             s.pre_call("addblocklabel", x, y)
             args = set_block(s, x, y, material, mesh_size, circuit, magdir, group, turns)
             return {"label": [x, y], "setblockprop": args}
@@ -98,9 +111,7 @@ def register(mcp, ctx: ToolContext) -> None:
         NOT a partial update: every field is sent on each call, so an omitted argument RESETS that field to its
         default (circuit cleared, group 0, turns 1, magdir 0, mesh automatic). Pass everything you want kept (read
         it with femm_file_summary). Re-solve afterwards. Example:
-        femm_set_block_prop(10, 5, "Copper", circuit="A", turns=100, group=2). (Full replacement is deliberate:
-        it is what FEMM's xi_setblockprop does, and FEMM 5 has no label getter, so keeping old values would
-        need a save + re-parse of the model on every call.)"""
+        femm_set_block_prop(10, 5, "Copper", circuit="A", turns=100, group=2)."""
         def run(s: Session):
             args = set_block(s, x, y, material, mesh_size, circuit, magdir, group, turns)
             return {"label": [x, y], "setblockprop": args}
@@ -132,6 +143,9 @@ def register(mcp, ctx: ToolContext) -> None:
         def run(s: Session):
             ph = s.physics
             code = _bc_code(ph, bc_type)
+            for p in [*(segments or []), *(arcs or [])]:      # refused before the property is defined
+                _pt(p)
+            number(arc_maxseg, "arc_maxseg", gt=0)
             if ph == "magnetics":
                 args: list[Any] = [name, a0, a1, a2, phi, mu, sigma, as_complex(c0), as_complex(c1), code]
                 if code in (6, 7) or inner_angle or outer_angle:
@@ -171,9 +185,9 @@ def register(mcp, ctx: ToolContext) -> None:
         mesh_size (max element size along the segment; None = automatic), hide-in-postprocessor flag,
         group, and (non-magnetics) conductor name."""
         def run(s: Session):
+            auto, size = _mesh_args(mesh_size)
             picks = _select_each(s, "selectsegment", points)
-            auto = 1 if mesh_size in (None, 0) else 0
-            args: list[Any] = [boundary, 0 if mesh_size is None else float(mesh_size), auto, int(hide), int(group)]
+            args: list[Any] = [boundary, size, auto, int(hide), int(group)]
             if s.physics != "magnetics":
                 args.append(conductor or NONE)
             s.pre_call("setsegmentprop", *args)
@@ -187,6 +201,7 @@ def register(mcp, ctx: ToolContext) -> None:
         """Select the arcs nearest each of `points` and set discretisation (max_seg_deg, degrees per
         straight piece; air gaps want <= 1), boundary name, hide flag, group, (non-magnetics) conductor."""
         def run(s: Session):
+            number(max_seg_deg, "max_seg_deg", gt=0)
             picks = _select_each(s, "selectarcsegment", points)
             args: list[Any] = [float(max_seg_deg), boundary, int(hide), int(group)]
             if s.physics != "magnetics":
@@ -221,8 +236,7 @@ def register(mcp, ctx: ToolContext) -> None:
         labels; stranded coils). series=False (parallel): `current` is the total, split between
         blocks by impedance (solid conductors). Results: femm_circuit_results."""
         def run(s: Session):
-            if s.physics != "magnetics":
-                raise ToolInputError("circuits are magnetics-only", "For other physics use femm_add_conductor.")
+            _need_circuits(s)
             i = as_complex(current)
             s.pre_call("addcircprop", name, i, 1 if series else 0)
             return {"circuit": name, "current": str(i) if isinstance(i, complex) else i, "series": series}
@@ -237,6 +251,7 @@ def register(mcp, ctx: ToolContext) -> None:
         change; at least one is required. Maps to mi_modifycircprop propnum 1 (current), 2 (type: 1 series,
         0 parallel), 0 (name). Re-run femm_solve afterwards. Example: femm_modify_circuit("A", current=5.0)."""
         def run(s: Session):
+            _need_circuits(s)
             done = {}
             if current is not None:
                 s.pre_call("modifycircprop", name, 1, float(current))
@@ -289,6 +304,8 @@ def register(mcp, ctx: ToolContext) -> None:
                 v, q = _real(value), _real(source)
             else:
                 v, q = as_complex(value), as_complex(source)
+            for p in points or []:
+                _pt(p)
             s.pre_call("addpointprop", name, v, q)
             n = 0
             if points:
