@@ -11,7 +11,8 @@ const DEBOUNCE_MS = 450;
 
 export function createForm(store) {
   let timer = null;
-  let seq = 0;
+  let seq = 0;                // the last validation started; an edit makes the running one stale
+  let pick = 0;               // the last template asked for
   let lastChanged = null;
 
   async function loadCatalogue() {
@@ -23,14 +24,18 @@ export function createForm(store) {
     await selectTemplate(names.includes(last) ? last : names.includes("ipm") ? "ipm" : names[0]);
   }
 
+  /** Resolves to true when `name` is in the form; false when it failed or a later choice overtook it. */
   async function selectTemplate(name) {
-    if (!name) return;
+    if (!name) return false;
+    const my = ++pick;
     sstore("femmStudioTemplate", name);
     const r = await api("/api/templates/" + encodeURIComponent(name));
-    if (!r.ok) { store.set({ formError: r.error }); return; }
+    if (my !== pick) return false;
+    if (!r.ok) { store.set({ formError: r.error }); return false; }
     store.set({ template: name, schema: r.result, values: defaults(r.result), errors: {}, formError: null,
       preview: null, previewError: null, previewState: "", runError: null });
     schedule(0);
+    return true;
   }
 
   /** A typed value for one parameter (raw: input text, or a bool for a checkbox). */
@@ -62,6 +67,7 @@ export function createForm(store) {
 
   function schedule(ms) {
     clearTimeout(timer);
+    seq++;                    // what is in flight answers for the values (or the template) before this change
     timer = setTimeout(validateAndPreview, ms);
   }
 
@@ -114,7 +120,7 @@ export function createForm(store) {
     if (!st.catalogue) return "no catalogue";
     const names = st.catalogue.families.flatMap((f) => f.templates.map((t) => t.name));
     if (!names.includes(res.template)) return `template ${res.template} is not offered by this backend`;
-    if (st.template !== res.template) await selectTemplate(res.template);
+    if (st.template !== res.template && !(await selectTemplate(res.template))) return "not loaded: the template changed or could not be read";
     st = store.get();
     const values = { ...defaults(st.schema) };
     for (const p of st.schema.parameters) if (res.params && p.name in res.params) values[p.name] = res.params[p.name];

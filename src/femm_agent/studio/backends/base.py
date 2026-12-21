@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 from typing import Any, Callable
 
+from ...compare import compare_tables
 from ..protocol import schema
 from ..protocol.schema import Column, OutputData, OutputGroup, OutputRow
 
@@ -266,61 +267,10 @@ def check_options(offer: dict[str, Any], opts: Any) -> dict[str, Any]:
     return out
 
 
-def _scalar(v: Any) -> float | None:
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, dict) and "re" in v:
-        return float(v["re"])
-    return None
-
-
-def _walk(prefix: str, v: Any, out: dict[str, float]) -> None:
-    s = _scalar(v)
-    if s is not None:
-        out[prefix] = s
-    elif isinstance(v, dict):
-        for k, x in v.items():
-            _walk(f"{prefix}.{k}" if prefix else str(k), x, out)
-
-
 def compare_outputs(a: dict, b: dict, rtol: float = 0.02) -> dict[str, Any]:
-    """Two calculation outputs side by side (ported from femm_agent.reporting.compare_results, without
-    the FEMM-specific doubts): every numeric summary value, and every common numeric column with rows
-    matched on the first column. A difference counts when |a - b| > rtol * max(|a|, |b|) (columns:
-    relative to the column's peak magnitude)."""
-    sa: dict[str, float] = {}
-    sb: dict[str, float] = {}
-    _walk("", a.get("summary") or {}, sa)
-    _walk("", b.get("summary") or {}, sb)
-    summ = []
-    for k in sorted(set(sa) & set(sb)):
-        x, y = sa[k], sb[k]
-        den = max(abs(x), abs(y))
-        rel = abs(x - y) / den if den else 0.0
-        summ.append({"key": k, "a": x, "b": y, "diff": y - x, "rel_diff": rel, "differs": rel > rtol})
-    cols = []
-    ca, cb = a.get("columns") or [], b.get("columns") or []
-    ra, rb = a.get("rows") or [], b.get("rows") or []
-    if ca and cb and ra and rb:
-        key_a = {(_scalar(r[0]) if _scalar(r[0]) is not None else r[0]): r for r in ra}
-        common = [(key_a[k], r) for r in rb for k in [(_scalar(r[0]) if _scalar(r[0]) is not None else r[0])] if k in key_a]
-        for name in ca[1:]:
-            if name not in cb:
-                continue
-            ia, ib = ca.index(name), cb.index(name)
-            pairs = [(_scalar(x[ia]), _scalar(y[ib])) for x, y in common]
-            pairs = [(p, q) for p, q in pairs if p is not None and q is not None]
-            if not pairs:
-                continue
-            peak = max(max(abs(p), abs(q)) for p, q in pairs) or 1.0
-            mx = max(abs(p - q) for p, q in pairs)
-            rms = math.sqrt(sum((p - q) ** 2 for p, q in pairs) / len(pairs))
-            cols.append({"column": name, "rows_compared": len(pairs), "max_abs_diff": mx, "rms_diff": rms,
-                         "max_rel_to_peak": mx / peak, "differs": mx / peak > rtol})
-    nd = sum(1 for s in summ if s["differs"]) + sum(1 for c in cols if c["differs"])
-    return {"rtol": rtol, "summary": summ, "columns": cols, "n_differences": nd, "same_within_rtol": nd == 0}
+    """Two calculation outputs side by side: ``femm_agent.compare.compare_tables``, the numeric core of
+    ``reporting.compare_results`` without the FEMM-specific doubts."""
+    return compare_tables(a, b, rtol)
 
 
 # ----------------------------------------------------------------------------- Output Data

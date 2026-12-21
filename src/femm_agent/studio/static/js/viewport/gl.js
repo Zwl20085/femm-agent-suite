@@ -85,30 +85,41 @@ function compile(gl, type, src) {
   return s;
 }
 
-/** A renderer on the canvas, or {error} when WebGL2 is not available. */
-export function createRenderer(canvas) {
+/** A renderer on the canvas, or {error} when WebGL2 is not available. onRestored(): the browser gave the GPU context
+ *  back after losing it (driver reset, sleep, too many contexts); the caller uploads its field again. */
+export function createRenderer(canvas, onRestored) {
   let gl = null;
   try { gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false }); } catch (e) { gl = null; }
   if (!gl) return { error: "WebGL2 is not available in this browser, so the field cannot be drawn. The class, material and winding views still work." };
-  let prog;
-  try {
+  let prog, vao;
+  const U = {};
+  function setup() {
     prog = gl.createProgram();
     gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
     gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(prog));
-  } catch (e) {
+    const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(prog, i); U[u.name] = gl.getUniformLocation(prog, u.name); }
+    vao = gl.createVertexArray();
+  }
+  try { setup(); } catch (e) {
     return { error: "WebGL2 shaders failed to build (" + e.message + "); the field cannot be drawn." };
   }
-  const U = {};
-  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
-  for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(prog, i); U[u.name] = gl.getUniformLocation(prog, u.name); }
-  const vao = gl.createVertexArray();
   const W = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const maxTexels = W * gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const T = {};               // name -> {tex, unit}
   const UNITS = { tri: 0, node: 1, A: 2, B: 3, nB: 4, B2: 5, nB2: 6, face: 7, fstate: 8, lut: 9 };
   let m = 0, hasA = false;
+  const onLost = (e) => e.preventDefault();        // without it the browser never restores the context
+  const onBack = () => {
+    for (const k of Object.keys(T)) delete T[k];   // the old objects died with the context
+    m = 0;
+    setup();
+    if (onRestored) onRestored();
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onBack);
 
   /** Upload count items of `comps` components from a typed array to texture `name` (rows of W, no copy). */
   function upload(name, ifmt, fmt, type, data, comps, count) {
@@ -208,6 +219,8 @@ export function createRenderer(canvas) {
     finish() { gl.finish(); },
     lost: () => gl.isContextLost(),
     destroy() {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onBack);
       for (const t of Object.values(T)) gl.deleteTexture(t);
       gl.deleteProgram(prog);
       gl.deleteVertexArray(vao);

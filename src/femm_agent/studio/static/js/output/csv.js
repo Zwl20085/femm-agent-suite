@@ -101,7 +101,7 @@ export function parseCsv(text, opts) {
   const recs = splitRecords(body, delimiter);
   if (!recs.length) throw new CsvError("no rows");
   const decimal = o.decimal || detectDecimal(recs, delimiter);
-  const width = Math.max(...recs.map((r) => r.length));
+  const width = recs.reduce((w, r) => Math.max(w, r.length), 0);
   if (width > MAX_COLS) throw new CsvError(`more than ${MAX_COLS} columns`);
   const isNum = (c) => { const v = cellNumber(c, decimal); return v !== null && !Number.isNaN(v); };
   const first = recs[0];

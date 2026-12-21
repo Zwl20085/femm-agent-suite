@@ -19,7 +19,8 @@ export function scrollToTop(node) {
   let p = node.parentElement;
   while (p && !(p.scrollHeight > p.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
   if (!p) return;
-  p.scrollTo({ top: p.scrollTop + node.getBoundingClientRect().top - p.getBoundingClientRect().top - 4, behavior: "smooth" });
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  p.scrollTo({ top: p.scrollTop + node.getBoundingClientRect().top - p.getBoundingClientRect().top - 4, behavior: calm ? "auto" : "smooth" });
 }
 
 function valueCell(v, cls) {

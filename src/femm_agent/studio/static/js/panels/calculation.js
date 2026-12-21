@@ -1,7 +1,7 @@
 // Left panel of the Calculation tab: mesh / solver parameters, the pre-solve mesh estimate, the
 // calculations the backend offers with their options, the Run button (Ctrl+Enter) and the queue.
 
-import { el, fill, clear, showMsg } from "../dom.js";
+import { el, fill, refill, clear, onChange, showMsg } from "../dom.js";
 import { count } from "../format.js";
 import { withKey } from "../store.js";
 import { offerKey, checkNumber, hintText, selectedExperiments } from "../offers.js";
@@ -92,13 +92,13 @@ function queueList(ctx, st) {
   if (!st.jobs.length) return el("p", { class: "muted small", text: "No jobs yet. One job runs at a time; the rest wait here." });
   const ul = el("ul", { class: "queue" });
   for (const j of st.jobs) {
-    const open = el("button", { type: "button", class: "link", title: "Show this job on the result tabs",
+    const open = el("button", { type: "button", class: "link", "data-focus": "o" + j.id, title: "Show this job on the result tabs",
       text: `${j.template}: ${j.experiments.join(", ") || "solve + checks"}` });
     open.addEventListener("click", () => jobs.select(j.id));
     const li = el("li", { class: j.id === st.selectedId ? "current" : "" }, el("div", {}, open, el("div", { class: "jid", text: j.id })),
       el("span", { class: "small muted", text: j.state + (j.stage ? ` (${j.stage})` : "") }));
     if (!isTerminal(j.state)) {
-      const b = el("button", { type: "button", class: "btn small danger", text: "Cancel", "aria-label": "Cancel job " + j.id });
+      const b = el("button", { type: "button", class: "btn small danger", "data-focus": "c" + j.id, text: "Cancel", "aria-label": "Cancel job " + j.id });
       b.addEventListener("click", () => jobs.cancel(j.id));
       li.append(b);
     } else li.append(el("span"));
@@ -126,6 +126,7 @@ export function calculationPanel(root, ctx) {
         el("section", { class: "block" }, el("div", { class: "h sub" }, "Queue ", el("span", { class: "muted small", text: "(one job at a time)" })), queue));
       run.addEventListener("click", () => jobs.run());
       let offersKey = null;
+      const drawQueue = onChange((st) => refill(queue, queueList(ctx, st)));
       const sync = (st) => {
         const k = st.preview ? st.preview.hash + ":" + st.template : null;
         if (k !== offersKey) {
@@ -141,7 +142,7 @@ export function calculationPanel(root, ctx) {
         const n = st.preview ? selectedExperiments(st.template, st.preview.offers, st.offerSel, st.offerOpts).length : 0;
         note.textContent = why || `${n} calculation${n === 1 ? "" : "s"} + health check + field map · Ctrl+Enter`;
         showMsg(err, st.runError);
-        fill(queue, queueList(ctx, st));
+        drawQueue([st.selectedId, st.jobs.map((j) => [j.id, j.template, j.experiments, j.state, j.stage])], st);
       };
       const off = store.subscribe(["preview", "template", "offerSel", "offerOpts", "offerInvalid", "errors", "status", "runError", "jobs", "selectedId"], sync);
       sync(store.get());

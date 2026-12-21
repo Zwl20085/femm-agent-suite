@@ -13,7 +13,7 @@ def jsonable(x: Any) -> Any:
     if isinstance(x, (list, tuple)):
         return [jsonable(v) for v in x]
     if isinstance(x, complex):
-        return {"re": x.real, "im": x.imag}
+        return {"re": jsonable(x.real), "im": jsonable(x.imag)}
     if isinstance(x, float) and (math.isnan(x) or math.isinf(x)):
         return None
     if hasattr(x, "tolist"):

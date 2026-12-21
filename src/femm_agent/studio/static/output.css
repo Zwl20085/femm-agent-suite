@@ -49,8 +49,8 @@ table.sheet tr.changed td { background: color-mix(in srgb, var(--check-bg) 70%, 
 table.sheet td.chg { color: var(--check); font-weight: 600; }
 table.sheet td.bcol { color: var(--accent); }
 table.sheet tr.onlyb td { color: var(--ink-3); font-style: italic; }
-.rowcopy { visibility: hidden; font: inherit; font-size: 11px; background: none; border: 0; color: var(--ink-3); cursor: pointer; }
-table.sheet tr:hover .rowcopy, .rowcopy:focus-visible { visibility: visible; }
+.rowcopy { opacity: 0; font: inherit; font-size: 11px; background: none; border: 0; color: var(--ink-3); cursor: pointer; }
+table.sheet tr:hover .rowcopy, .rowcopy:focus-visible { opacity: 1; }
 .linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
 
 /* Tables: the virtualised grid */

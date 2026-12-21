@@ -61,7 +61,7 @@ export function mount(root, ctx) {
   // the next pointer move places it again, clear of the chart
   const dock = { ...chart, showLine(...a) { tip.hidden = true; chart.showLine(...a); }, showArc(...a) { tip.hidden = true; chart.showArc(...a); } };
 
-  const rend = createRenderer(canvas);
+  const rend = createRenderer(canvas, () => { field.restored(); refresh(); });
   const glErr = rend.error || null;
   const units = () => (V.g ? UNIT_ABBR[V.g.units] || V.g.units || "" : "");
   const fieldMode = () => V.mode === "field";

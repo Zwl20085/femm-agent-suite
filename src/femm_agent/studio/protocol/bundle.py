@@ -62,8 +62,8 @@ DTYPES: dict[str, str] = {
     "int32": "<i4", "uint32": "<u4",
 }
 _BY_STR = {v: k for k, v in DTYPES.items()}
-_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,63}$")
-_KIND = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,63}\Z")
+_KIND = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
 _HEADER_KEYS = {"schema_version", "kind", "meta", "arrays", "data_bytes"}
 _ARRAY_KEYS = {"name", "dtype", "shape", "offset", "nbytes", "unit", "quantity"}
 
@@ -262,6 +262,10 @@ def parse_header(buf: Any) -> tuple[dict[str, Any], tuple[ArraySpec, ...], int]:
         raise BundleError("bundle header is not UTF-8") from None
     except json.JSONDecodeError as e:
         raise BundleError(f"bundle header is not JSON: {e.msg}") from None
+    except (RecursionError, ValueError) as e:          # nested too deeply; an integer over the digit limit
+        if isinstance(e, BundleError):
+            raise
+        raise BundleError(f"bundle header is not readable JSON ({type(e).__name__})") from None
     if not isinstance(header, dict) or set(header) != _HEADER_KEYS:
         got = sorted(header) if isinstance(header, dict) else type(header).__name__
         raise BundleError(f"bundle header must have exactly the keys {sorted(_HEADER_KEYS)}; got {got}")
@@ -293,7 +297,7 @@ def parse_header(buf: Any) -> tuple[dict[str, Any], tuple[ArraySpec, ...], int]:
         if not isinstance(name, str) or not _NAME.match(name) or name in names:
             raise BundleError(f"arrays[{i}]: bad or repeated name {name!r}")
         names.add(name)
-        if a["dtype"] not in DTYPES:
+        if not isinstance(a["dtype"], str) or a["dtype"] not in DTYPES:
             raise BundleError(f"{name}: dtype {a['dtype']!r} is not one of {sorted(DTYPES)}")
         shape = a["shape"]
         if not isinstance(shape, list) or not 1 <= len(shape) <= MAX_NDIM:

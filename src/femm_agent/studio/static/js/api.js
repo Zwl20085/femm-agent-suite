@@ -51,7 +51,17 @@ export function fileUrl(jobId, rel, download) {
   return `/api/jobs/${jobId}/files/${p}?token=${encodeURIComponent(TOKEN)}${download ? "&download=1" : ""}`;
 }
 
-/** Open a job's event stream. onEvent(ev) per event, onEnd() once when the job ended. Returns close(). */
+/** A tokenised address opened in a tab that already shows the page changes only the fragment, so nothing reloads:
+ *  onToken(token) is called when that fragment carries another token than `current` (the server was restarted). */
+export function watchHash(win, current, onToken) {
+  win.addEventListener("hashchange", () => {
+    const { token } = parseHash(win.location.hash, []);
+    if (token && token !== current) onToken(token);
+  });
+}
+
+/** Open a job's event stream. onEvent(ev) per event, onEnd() once when the job ended, onBroken(why, closed): closed is
+ *  true when the browser gave the stream up (no more events will come). Returns close(). */
 export function openEvents(jobId, onEvent, onEnd, onBroken) {
   const es = new EventSource(`/api/jobs/${jobId}/events?token=${encodeURIComponent(TOKEN)}`);
   let ended = false;
@@ -61,7 +71,7 @@ export function openEvents(jobId, onEvent, onEnd, onBroken) {
     if (ev) onEvent(ev);
   };
   es.addEventListener("end", () => { ended = true; es.close(); onEnd(); });
-  es.onerror = () => { if (!ended && es.readyState === EventSource.CLOSED && onBroken) onBroken("event stream closed"); };
+  es.onerror = () => { if (!ended && es.readyState === EventSource.CLOSED && onBroken) onBroken("event stream closed", true); };
   return () => { ended = true; es.close(); };
 }
 

@@ -12,7 +12,7 @@ const ms = (v) => (typeof v === "number" ? `${v.toFixed(1)} ms` : "–");
 const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN);
 
 export function createField(store, V, hooks) {
-  const S = { F: null, res: null, seq: 0, loading: null, error: null, cmp: null, cmpJob: null, cmpErr: null, cmpLoading: null,
+  const S = { F: null, res: null, seq: 0, loading: null, error: null, failed: null, cmp: null, cmpJob: null, cmpErr: null, cmpLoading: null,
     scKey: null, sc: null, pendingFirst: null, hover: [], perf: {} };
   const rend = hooks.rend;
 
@@ -40,10 +40,15 @@ export function createField(store, V, hooks) {
   }
 
   async function load(jobId) {
-    if ((S.F && S.F.job === jobId) || S.loading === jobId) return;
+    if (S.loading === jobId) return;
+    if (S.F && S.F.job === jobId) {              // already shown: drop another job's field still on its way
+      if (S.loading) { S.seq++; S.loading = null; hooks.refresh(); }
+      return;
+    }
     const seq = ++S.seq;
     S.loading = jobId;
     S.error = null;
+    S.failed = null;
     hooks.refresh();
     try {
       const F = await loadField(jobId);
@@ -54,6 +59,7 @@ export function createField(store, V, hooks) {
     } catch (e) {
       if (seq !== S.seq) return;
       S.F = null;
+      S.failed = jobId;
       S.error = `The field of job ${jobId} could not be loaded: ${e.message}`;
     } finally {
       if (seq === S.seq) S.loading = null;
@@ -66,6 +72,7 @@ export function createField(store, V, hooks) {
     S.seq++;
     S.loading = null;
     S.F = null;
+    S.failed = null;
     S.error = msg || null;
     hooks.probes();
     hooks.refresh();
@@ -75,8 +82,9 @@ export function createField(store, V, hooks) {
     const st = store.get();
     if (S.res && S.res.job === st.selectedId) return;
     const live = st.selectedId ? st.live[st.selectedId] : null;
-    if (live && live.stageState && live.stageState.field === "ok") load(st.selectedId);
-    else if (!S.res && S.F && S.F.job !== st.selectedId) clear(null);
+    if (live && live.stageState && live.stageState.field === "ok") {
+      if (S.failed !== st.selectedId) load(st.selectedId);     // one try per job while it runs, not one per event
+    } else if (!S.res && ((S.F && S.F.job !== st.selectedId) || (S.loading && S.loading !== st.selectedId) || (S.failed && S.failed !== st.selectedId))) clear(null);
   }
 
   // ---- compare field (difference mode)
@@ -186,6 +194,8 @@ export function createField(store, V, hooks) {
       S.pendingFirst = null;
       setTimeout(hooks.refresh, 0);
     },
+    /** The GPU came back after a lost context: every texture is gone, upload the shown field again. */
+    restored: () => upload(),
     faceMapOf: () => (S.F ? faceMap(S.F) : null),
     recordHover(t) { S.hover.push(t); if (S.hover.length > 200) S.hover.shift(); },
     perf: () => S.perf,

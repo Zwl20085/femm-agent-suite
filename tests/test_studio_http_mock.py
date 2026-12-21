@@ -295,7 +295,7 @@ PAGE_CALLS = ['api("/api/status")', 'api("/api/backend")', 'api("/api/templates"
               'api("/api/templates/" + encodeURIComponent(name))', 'api("/api/validate", {', 'api("/api/preview", {',
               'api("/api/jobs", {', 'api("/api/jobs")', "/api/jobs/${jobId}/events?token=", 'api("/api/jobs/" + jobId)',
               "api(`/api/jobs/${jobId}/output`)", "/api/jobs/${jobId}/files/${p}",
-              "api(`/api/jobs/${st.selectedId}/compare/${otherId}`)", "api(`/api/jobs/${jobId}/cancel`, {})"]
+              "api(`/api/jobs/${otherId}/compare/${st.selectedId}`)", "api(`/api/jobs/${jobId}/cancel`, {})"]
 
 
 def test_the_page_flow_works_on_the_mock(srv):
