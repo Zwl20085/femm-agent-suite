@@ -1,7 +1,9 @@
 """Named FEMM engine sessions. One `FemmLink` per session; the default session is "main"."""
 from __future__ import annotations
 
+import math
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -13,6 +15,32 @@ from .config import FemmInstall, find_femm
 
 PHYSICS_BY_CODE = {0: "magnetics", 1: "electrostatics", 2: "heatflow", 3: "currentflow"}
 PHYSICS_BY_EXT = {".fem": "magnetics", ".fee": "electrostatics", ".feh": "heatflow", ".fec": "currentflow"}
+
+
+DEFAULT_BUSY_WAIT = 5.0
+_BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_DEVICE_NAME = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+
+
+def check_session_name(name: Any) -> str:
+    """``name`` if it can be a folder name: a session's default work dir is <work root>/<name>, so a
+    path separator, ``..`` or a drive letter would leave the work root."""
+    if (not isinstance(name, str) or not name.strip() or len(name) > 64 or _BAD_NAME.search(name)
+            or name[-1] in ". " or _DEVICE_NAME.match(name)):
+        raise ipc.ArgumentError(f"invalid session name {name!r}",
+                                "Use a short plain name such as 'main' or 'gui' (no path separators, no < > : \" | ? *, "
+                                "not ending in a dot or space). To choose a folder pass work_dir to femm_session_open.")
+    return name
+
+
+def _busy_wait_from_env() -> float:
+    """FEMM_AGENT_SESSION_WAIT in seconds; an unusable value falls back to the default (a typo in the
+    environment must not stop the server from starting)."""
+    try:
+        v = float(os.environ.get("FEMM_AGENT_SESSION_WAIT") or DEFAULT_BUSY_WAIT)
+    except ValueError:
+        return DEFAULT_BUSY_WAIT
+    return min(max(v, 0.0), 3600.0) if math.isfinite(v) else DEFAULT_BUSY_WAIT
 
 
 @dataclass
@@ -89,7 +117,7 @@ class SessionManager:
         # who holds each call lock: {name: {"tool", "since", "thread", "depth"}} (for the busy message)
         self.holders: dict[str, dict[str, Any]] = {}
         # seconds a tool call waits for its session before answering "busy" (FEMM_AGENT_SESSION_WAIT)
-        self.busy_wait = float(os.environ.get("FEMM_AGENT_SESSION_WAIT", "5") or 5)
+        self.busy_wait = _busy_wait_from_env()
 
     def call_lock(self, name: str = "main") -> threading.RLock:
         """The lock that serialises tool calls on session ``name`` (re-entrant: a tool may call tools on
@@ -117,17 +145,28 @@ class SessionManager:
         s = self._live(name)
         if s is not None:
             return s
+        check_session_name(name)
         with self._lock:
             gate = self._opening.setdefault(name, threading.Lock())
         with gate:
             s = self._live(name)            # opened by another thread while we waited
             if s is not None:
                 return s
-            wd = Path(work_dir) if work_dir else self.default_work_dir / name
-            wd.mkdir(parents=True, exist_ok=True)
+            # absolute: the engine is started IN this folder and then told to change to it again
+            wd = (Path(work_dir).expanduser() if work_dir else self.default_work_dir / name).absolute()
+            try:
+                wd.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise ipc.ArgumentError(f"cannot create the work dir {wd}: {e}",
+                                        "Pass work_dir=<a writable folder> to femm_session_open, or set "
+                                        "FEMM_AGENT_WORK.") from e
             if attach:
                 link = ipc.connect(port=port or ipc.DEFAULT_PORT)
-                link.raw("setcurrentdirectory(" + ipc.encode_arg(str(wd).replace("\\", "/")) + ")")
+                try:
+                    link.raw("setcurrentdirectory(" + ipc.encode_arg(str(wd).replace("\\", "/")) + ")", timeout=15.0)
+                except Exception:
+                    link.close(quit_engine=False, wait_lock=1.0)
+                    raise
             else:
                 link = ipc.launch(self.install, headless=headless, port=port, cwd=str(wd))
             s = Session(name=name, link=link, work_dir=wd)

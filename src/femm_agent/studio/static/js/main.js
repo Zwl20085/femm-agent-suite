@@ -2,11 +2,11 @@
 // docs/dev/studio-architecture.md.
 
 import { $, el, sstore } from "./dom.js";
-import { api, setToken, parseHash } from "./api.js";
+import { api, setToken, parseHash, watchHash } from "./api.js";
 import { createStore } from "./store.js";
 import { TABS, tabById } from "./tabs.js";
 import { createForm } from "./form.js";
-import { createJobs } from "./jobs.js";
+import { createJobs, isRunKey } from "./jobs.js";
 import { rethemeImages } from "./images.js";
 import { mountTopbar } from "./shell/topbar.js";
 import { mountRibbon } from "./shell/ribbon.js";
@@ -34,6 +34,7 @@ function readHash() {
 async function start() {
   const hash = readHash();
   setToken(hash.token);
+  watchHash(window, hash.token, () => location.reload());
   const lastTab = sstore("femmStudioTab");
   const tab = hash.tab || (tabById(lastTab) ? lastTab : "geometry");
   const store = createStore({ token: hash.token, activeTab: tab, colourMode: tabById(tab).mode || "class", drawerOpen: hash.messages });
@@ -72,10 +73,10 @@ async function start() {
 
   // Ctrl+Enter / Cmd+Enter runs when Run is possible (the button's own checks)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    if (isRunKey(e)) {
       if (lightbox.isOpen()) return;
       e.preventDefault();
-      jobs.run();
+      if (!e.repeat) jobs.run();                      // a held key does not queue a job per repeat
     }
   });
 

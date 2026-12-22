@@ -66,7 +66,7 @@ once with FEMM 5's periodic air-gap element (`BdryFormat 6`, stepped with
 | quantity | FEMM 5 | reference |
 |---|---|---|
 | cogging torque, peak to peak | 0.382 N*m (rotate) / 0.384 N*m (air-gap element) | the two methods agree to 0.3 % |
-| PM flux linkage, fundamental | 47.6 mWb | flat-gap estimate 51.0 mWb |
+| PM flux linkage, fundamental | 47.6 mWb | flat-gap estimate 51.5 mWb |
 | back-EMF at 1000 rpm | 9.97 V peak, THD 27 % (full-pitch winding, full-arc magnets) | |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq |
 | mean torque at iq = 10 A | 1.425 N*m | 3/2 p psi_d iq from the FEM flux linkages = 1.428 N*m |

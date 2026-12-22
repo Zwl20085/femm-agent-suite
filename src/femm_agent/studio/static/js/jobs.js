@@ -7,14 +7,20 @@ import { api, openEvents } from "./api.js";
 import { withKey } from "./store.js";
 import { newLive, reduceLive, isTerminal } from "./live.js";
 import { addMessages, messageFromEvent, messagesFromResult } from "./messages.js";
-import { selectedExperiments } from "./offers.js";
+import { offerKey, selectedExperiments } from "./offers.js";
 import { stepsFromOptions } from "./progress.js";
 
 const QUEUE_POLL_MS = 2000;
 
+/** Ctrl+Enter / Cmd+Enter. */
+export function isRunKey(e) {
+  return e.key === "Enter" && !!(e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+}
+
 export function createJobs(store, form) {
   const streams = new Map();          // job id -> close()
   let queueTimer = null;
+  let submitting = false;             // one submit at a time: a double click does not queue the job twice
 
   function setJobs(jobs) {
     store.set({ jobs: jobs || [] });
@@ -30,10 +36,12 @@ export function createJobs(store, form) {
 
   async function run() {
     const st = store.get();
-    if (runBlocker(st)) return;
+    if (submitting || runBlocker(st)) return;
     const experiments = selectedExperiments(st.template, st.preview.offers, st.offerSel, st.offerOpts);
     store.set({ runError: null });
-    const r = await api("/api/jobs", { template: st.template, params: form.changed(), experiments });
+    submitting = true;
+    let r;
+    try { r = await api("/api/jobs", { template: st.template, params: form.changed(), experiments }); } finally { submitting = false; }
     if (!r.ok) {
       const f = r.error && r.error.field;
       const patch = { runError: r.error };
@@ -61,7 +69,9 @@ export function createJobs(store, form) {
     if (st.status && !st.status.available) return `${(st.backend && st.backend.label) || "the solver"} is not available`;
     if (Object.keys(st.errors).length) return "fix the parameter fields first";
     if (!st.preview) return "waiting for a valid preview";
-    if (Object.keys(st.offerInvalid).some((k) => st.offerSel[k.split(".")[0]])) return "a calculation option is out of range";
+    // only the calculations offered now: a bad option left on another template's calculation is not in this run
+    const bad = (key) => st.offerSel[key] && Object.keys(st.offerInvalid).some((k) => k.startsWith(key + "."));
+    if (st.preview.offers.some((o) => bad(offerKey(st.template, o.id)))) return "a calculation option is out of range";
     return "";
   }
 
@@ -84,7 +94,8 @@ export function createJobs(store, form) {
       streams.delete(jobId);
       loadResult(jobId);
       refreshQueue();
-    }, (why) => {
+    }, (why, closed) => {
+      if (closed) { streams.delete(jobId); loadResult(jobId); refreshQueue(); }
       const st = store.get();
       store.set({ messages: addMessages(st.messages, jobId, [{ id: `b${Date.now()}`, t: null, level: "warn", text: why }], Date.now()) });
     });
@@ -99,13 +110,14 @@ export function createJobs(store, form) {
       compareId: st.compareId === jobId ? null : st.compareId });
     const info = st.jobs.find((j) => j.id === jobId);
     if (!st.live[jobId] && !streams.has(jobId)) follow(jobId, { replay: !!(info && isTerminal(info.state)) });
-    else if (info && isTerminal(info.state)) loadResult(jobId);
+    else if (!streams.has(jobId)) loadResult(jobId);         // its stream has ended (the queue list may lag behind)
   }
 
   async function loadResult(jobId) {
     const r = await api("/api/jobs/" + jobId);
     if (!r.ok) return;
     const res = r.result.result;
+    closeLive(r.result.job);
     const st = store.get();
     if (res) store.set({ messages: addMessages(st.messages, jobId, messagesFromResult(res), Date.now()) });
     if (store.get().selectedId !== jobId || !res) return;
@@ -115,6 +127,15 @@ export function createJobs(store, form) {
       if (o.ok && store.get().selectedId === jobId) store.set({ output: o.result });
     }
     if (store.get().compareId) compareWith(store.get().compareId);
+  }
+
+  /** A job that has ended but whose "done" event never came (a broken stream): end its live record too. */
+  function closeLive(job) {
+    const st = store.get();
+    const lv = st.live[job.id];
+    if (!lv || isTerminal(lv.state) || !isTerminal(job.state)) return;
+    const done = { type: "done", seq: lv.lastSeq + 1, t: lv.t, state: job.state, error: job.error };
+    store.set({ live: { ...st.live, [job.id]: reduceLive(lv, done, Date.now()) } });
   }
 
   async function cancel(jobId) {
@@ -131,8 +152,9 @@ export function createJobs(store, form) {
     const st = store.get();
     store.set({ compareId: otherId || null, compare: null });
     if (!otherId || !st.selectedId) return;
-    const r = await api(`/api/jobs/${st.selectedId}/compare/${otherId}`);
-    if (store.get().compareId !== otherId) return;
+    // A = the selected job, B = the compare job, as on the Output Data sheet
+    const r = await api(`/api/jobs/${otherId}/compare/${st.selectedId}`);
+    if (store.get().compareId !== otherId || store.get().selectedId !== st.selectedId) return;
     store.set({ compare: r.ok ? r.result : { error: r.error } });
   }
 

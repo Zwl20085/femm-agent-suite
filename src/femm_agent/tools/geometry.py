@@ -9,17 +9,20 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, as_list, run_tool
-from .document import resolve_path, save_document
+from ._common import ToolContext, ToolInputError, as_list, number, require_items, run_tool
+from .document import output_path, save_document
 
-EDIT_ACTION = {"nodes": 0, "segments": 1, "labels": 2, "blocks": 2, "arcs": 3, "group": 4, "groups": 4}
+EDIT_ACTION = {"nodes": 0, "segments": 1, "labels": 2, "blocks": 2, "arcs": 3, "group": 4, "groups": 4, "all": 4}   # 4: every selected entity
+
+
+MODEL_EXTENSIONS = (".fem", ".fee", ".feh", ".fec")
 
 
 def _pt(p: Any, what: str = "point") -> tuple[float, float]:
-    if isinstance(p, dict):
-        return float(p["x"]), float(p["y"])
+    if isinstance(p, dict) and "x" in p and "y" in p:
+        p = (p["x"], p["y"])
     if isinstance(p, (list, tuple)) and len(p) == 2:
-        return float(p[0]), float(p[1])
+        return number(p[0], f"x of {what}"), number(p[1], f"y of {what}")
     raise ToolInputError(f"{what} must be [x, y], got {p!r}", "Pass points as [[x1, y1], [x2, y2], ...] in problem units.")
 
 
@@ -28,7 +31,7 @@ def _seg(seg: Any) -> tuple[float, float, float, float]:
         (x1, y1), (x2, y2) = _pt(seg[0]), _pt(seg[1])
         return x1, y1, x2, y2
     if isinstance(seg, (list, tuple)) and len(seg) == 4:
-        return tuple(float(v) for v in seg)  # type: ignore[return-value]
+        return tuple(number(v, "segment coordinate") for v in seg)  # type: ignore[return-value]
     raise ToolInputError(f"segment must be [[x1,y1],[x2,y2]] or [x1,y1,x2,y2], got {seg!r}",
                          "Pass segments as [[[x1, y1], [x2, y2]], ...].")
 
@@ -38,7 +41,7 @@ def _action(kind: str | None) -> int | None:
         return None
     k = kind.strip().lower()
     if k not in EDIT_ACTION:
-        raise ToolInputError(f"unknown entity kind {kind!r}", "Use nodes, segments, labels, arcs or group.")
+        raise ToolInputError(f"unknown entity kind {kind!r}", "Use nodes, segments, labels, arcs, group or all.")
     return EDIT_ACTION[k]
 
 
@@ -114,9 +117,10 @@ def register(mcp, ctx: ToolContext) -> None:
         """Add nodes at [[x, y], ...] (problem units; axi: x is r >= 0). Existing nodes at the same
         place are reused by FEMM. Usually you want femm_draw_polygon / femm_add_segments instead."""
         def run(s: Session):
-            for p in points:
-                s.pre_call("addnode", *_pt(p))
-            return {"added": len(points)}
+            pts = [_pt(p) for p in require_items(points, "points", "[[0, 0], [10, 0]]")]   # all checked before any
+            for p in pts:
+                s.pre_call("addnode", *p)
+            return {"added": len(pts)}
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
@@ -126,9 +130,10 @@ def register(mcp, ctx: ToolContext) -> None:
         split by FEMM at the intersection. Segments only bound regions: add a block label inside each closed
         region afterwards (femm_add_block_label). Example: femm_add_segments([[0,0,10,0],[10,0,10,5]])."""
         def run(s: Session):
-            for g in segments:
-                add_segment(s, *_seg(g))
-            return {"added": len(segments)}
+            segs = [_seg(g) for g in require_items(segments, "segments", "[[0, 0, 10, 0]]")]
+            for g in segs:
+                add_segment(s, *g)
+            return {"added": len(segs)}
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
@@ -137,13 +142,17 @@ def register(mcp, ctx: ToolContext) -> None:
         (x2,y2) sweeping `angle_deg` (0 < angle <= 180); maxseg_deg is the arc discretisation
         (1 deg fine, 5-10 coarse; air gaps want <= 1). End nodes are created as needed."""
         def run(s: Session):
-            for a in arcs:
+            todo = []
+            for a in require_items(arcs, "arcs", "[[1, 0, 0, 1, 90, 1]]"):
                 if len(a) == 5:
                     a = list(a) + [1.0]
                 if len(a) != 6:
                     raise ToolInputError(f"arc must be [x1,y1,x2,y2,angle,maxseg], got {a!r}", "Six numbers per arc.")
-                add_arc(s, *[float(v) for v in a])
-            return {"added": len(arcs)}
+                todo.append([*(number(v, "arc coordinate") for v in a[:4]), number(a[4], "arc angle_deg", gt=0, le=180),
+                             number(a[5], "arc maxseg_deg", gt=0)])
+            for a in todo:
+                add_arc(s, *a)
+            return {"added": len(todo)}
         return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
@@ -164,6 +173,9 @@ def register(mcp, ctx: ToolContext) -> None:
         def run(s: Session):
             if r <= 0:
                 raise ToolInputError("radius must be > 0", "Pass r > 0 in problem units.")
+            for v, what in ((cx, "cx"), (cy, "cy"), (r, "r")):
+                number(v, what)
+            number(maxseg, "maxseg", gt=0, le=90)
             return {"nodes": draw_circle(s, cx, cy, r, maxseg), "label_hint": [cx, cy]}
         return run_tool(ctx, session, run, need="document")
 
@@ -198,30 +210,41 @@ def register(mcp, ctx: ToolContext) -> None:
         to it. Returns {kind, picked: [...]}: one entry per point pick (the selected object's coordinates);
         group / rectangle / circle give an empty `picked`, so verify the effect another way (femm_file_summary)."""
         def run(s: Session):
-            if clear_first:
-                s.pre_call("clearselected")
             k = kind.strip().lower()
             picks: list[Any] = []
             fn = {"nodes": "selectnode", "node": "selectnode", "segments": "selectsegment", "segment": "selectsegment",
                   "arcs": "selectarcsegment", "arc": "selectarcsegment", "labels": "selectlabel",
                   "label": "selectlabel", "blocks": "selectlabel"}.get(k)
+            def clear() -> None:             # only once the arguments are known to be good
+                if clear_first:
+                    s.pre_call("clearselected")
+
             if fn:
-                for p in as_list(points):
-                    picks.append(s.pre_call(fn, *_pt(p)))
+                pts = [_pt(p) for p in require_items(points, "points", "[[5, 0]]")]
+                clear()
+                for p in pts:
+                    picks.append(s.pre_call(fn, *p))
             elif k == "group":
                 if group is None:
                     raise ToolInputError("kind=group needs group=<n>", "Pass group=<integer>.")
+                clear()
                 s.pre_call("selectgroup", int(group))
             elif k in ("rectangle", "circle"):
-                mode = {"nodes": 0, "segments": 1, "labels": 2, "arcs": 3, "all": 4}.get(entities, 4)
+                mode = _action(entities)
+                if mode is None:
+                    mode = 4
                 if k == "rectangle":
                     if not rectangle or len(rectangle) != 4:
                         raise ToolInputError("rectangle must be [x1, y1, x2, y2]", "Pass rectangle=[x1, y1, x2, y2].")
-                    s.pre_call("selectrectangle", *[float(v) for v in rectangle], mode)
+                    box = [number(v, "rectangle coordinate") for v in rectangle]
+                    clear()
+                    s.pre_call("selectrectangle", *box, mode)
                 else:
                     if not circle or len(circle) != 3:
                         raise ToolInputError("circle must be [cx, cy, R]", "Pass circle=[cx, cy, R].")
-                    s.pre_call("selectcircle", *[float(v) for v in circle], mode)
+                    ring = [number(circle[0], "cx"), number(circle[1], "cy"), number(circle[2], "R", gt=0)]
+                    clear()
+                    s.pre_call("selectcircle", *ring, mode)
             else:
                 raise ToolInputError(f"unknown selection kind {kind!r}",
                                      "Use nodes, segments, arcs, labels, group, rectangle or circle.")
@@ -255,8 +278,8 @@ def register(mcp, ctx: ToolContext) -> None:
     def femm_move_selected(dx: float = 0.0, dy: float = 0.0, rotate_deg: float | None = None,
                            about: list[float] | None = None, entities: str | None = None, session: str = "main") -> dict:
         """Move the selection: translate by (dx, dy), or rotate by `rotate_deg` (counter-clockwise)
-        about `about`=[x, y] (default origin). entities: nodes|segments|labels|arcs|group restricts
-        what moves (default: FEMM's current edit mode; use 'group' after femm_select(kind='group'))."""
+        about `about`=[x, y] (default origin). entities: nodes|segments|labels|arcs|all restricts
+        what moves; pass 'all' (= 'group') to move everything selected."""
         def run(s: Session):
             ea = _action(entities)
             extra = [ea] if ea is not None else []
@@ -278,6 +301,9 @@ def register(mcp, ctx: ToolContext) -> None:
         def run(s: Session):
             ea = _action(entities)
             extra = [ea] if ea is not None else []
+            if copies < 1:
+                raise ToolInputError(f"copies must be >= 1, got {copies}",
+                                     "copies counts the new objects: for Q slots in total pass copies=Q-1.")
             if rotate_deg is not None:
                 bx, by = _pt(about) if about else (0.0, 0.0)
                 s.pre_call("copyrotate", bx, by, rotate_deg, int(copies), *extra)
@@ -295,6 +321,9 @@ def register(mcp, ctx: ToolContext) -> None:
         femm_mirror_selected(0, -1, 0, 1) mirrors about the y axis."""
         def run(s: Session):
             ea = _action(entities)
+            if (x1, y1) == (x2, y2):
+                raise ToolInputError("the mirror line needs two different points",
+                                     "Pass e.g. (0, -1) and (0, 1) to mirror about the y axis.")
             s.pre_call("mirror", x1, y1, x2, y2, *([ea] if ea is not None else []))
             return {"mirror_line": [[x1, y1], [x2, y2]]}
         return run_tool(ctx, session, run, need="document")
@@ -307,6 +336,7 @@ def register(mcp, ctx: ToolContext) -> None:
         fields and results change. `entities` optionally restricts the object kind. Example:
         femm_scale_selected(2.0, about=[0, 0]) doubles every selected dimension."""
         def run(s: Session):
+            number(factor, "factor", gt=0)
             bx, by = _pt(about) if about else (0.0, 0.0)
             ea = _action(entities)
             s.pre_call("scale", bx, by, factor, *([ea] if ea is not None else []))
@@ -319,7 +349,10 @@ def register(mcp, ctx: ToolContext) -> None:
         (femm_move_selected, experiments' rotor/force groups), and feed femm_block_integral(group=[...]) and
         femm_field_stats(region="group:N"). A block's group is that of its label (femm_set_block_prop group=).
         Typical: femm_select(kind="circle", circle=[0,0,R], entities="all"); femm_set_group(1)."""
-        return run_tool(ctx, session, lambda s: s.pre_call("setgroup", int(group)) or {"group": group}, need="document")
+        def run(s: Session):
+            s.pre_call("setgroup", int(group))
+            return {"group": group}
+        return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
     def femm_import_dxf(path: Annotated[str, Field(description="DXF file to read.")], tolerance: float | None = None, session: str = "main") -> dict:
@@ -342,12 +375,15 @@ def register(mcp, ctx: ToolContext) -> None:
     @mcp.tool()
     def femm_export_dxf(path: str, session: str = "main") -> dict:
         """Write the current geometry (nodes, segments, arcs; not labels or properties) to a DXF file (xi_savedxf).
-        `path`: absolute path, forward slashes; it is written by the engine. Needs an open document. Units follow
-        the problem units. Check the file exists afterwards. For a model you can reopen use femm_save instead."""
+        `path`: absolute, or relative to the session work dir. Needs an open document. Units follow the problem
+        units. `exists` false = nothing was written. For a model you can reopen use femm_save instead."""
         def run(s: Session):
-            p = resolve_path(s, path)
-            if not p.lower().endswith(".dxf"):
-                p = str(Path(p).with_suffix(".dxf").as_posix())
+            out = output_path(s, path)
+            if out.suffix.lower() != ".dxf":
+                keep = out.stem if out.suffix.lower() in MODEL_EXTENSIONS else out.name
+                out = out.with_name(keep + ".dxf")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            p = out.resolve().as_posix()
             s.pre_call("savedxf", p)
             return {"saved": p, "exists": Path(p).is_file()}
         return run_tool(ctx, session, run, need="document")

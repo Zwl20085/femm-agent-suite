@@ -27,7 +27,8 @@ from .backends.base import (Backend, BackendFailure, BackendInputError, BackendU
 from .protocol import schema
 from .protocol.fields import write_table
 
-MAX_EVENTS = 20000
+MAX_EVENTS = 20000             # progress and log events beyond it are dropped; stage, result and done events never
+_DROPPABLE = ("progress", "log")
 # finished jobs kept in memory (result and event history); older ones are dropped from the queue view,
 # their output folders stay on disk. /api/jobs lists the 10 most recent finished jobs.
 MAX_FINISHED_JOBS = 20
@@ -105,10 +106,21 @@ class Job:
 
     def emit(self, ev: dict) -> None:
         with self.cond:
-            ev = {"seq": len(self.events), "t": round(time.time() - self.created, 3), **_jsonable(ev)}
-            if len(self.events) < MAX_EVENTS:
+            # seq and t are the app's: a backend's event cannot override them
+            ev = {**_jsonable(ev), "seq": len(self.events), "t": round(time.time() - self.created, 3)}
+            if len(self.events) < MAX_EVENTS or ev.get("type") not in _DROPPABLE:
                 self.events.append(ev)
             self.cond.notify_all()
+
+    def finish(self, state: str, error: dict | None = None, **ev: Any) -> None:
+        """Make the job terminal and add its ``done`` event in one step: a stream that sees the terminal state
+        always finds the event too (it ends as soon as the job is terminal and every event is sent)."""
+        with self.cond:
+            self.error = error
+            self.stage = None
+            self.finished = time.time()
+            self.state = state
+            self.emit({"type": "done", "state": state, "error": error, **ev})
 
     @property
     def terminal(self) -> bool:
@@ -295,10 +307,11 @@ class Studio:
         job.air_gap = (pv.get("model_view") or {}).get("air_gap")
         job.dir.mkdir(parents=True, exist_ok=True)
         with self.qcond:
+            # before the worker can take the job, so "queued" is always its first event
+            job.emit({"type": "queued", "position": len(self.queue) + 1})
             self.jobs[job.id] = job
             self.queue.append(job)
             self.qcond.notify_all()
-        job.emit({"type": "queued", "position": self._position(job)})
         return {"job": job.info(), "queue": self.queue_info()}
 
     def _position(self, job: Job) -> int:
@@ -365,18 +378,19 @@ class Studio:
                     self.queue.remove(job)
                 except ValueError:
                     pass
-                job.state = "cancelled"
-                job.finished = time.time()
-                job.emit({"type": "done", "state": "cancelled"})
+                job.finish("cancelled")
                 info = job.info()
             else:
                 info = None
         if info is not None:
             self._evict_finished()
             return info
-        if job.state == "running":
-            job.cancel_requested = True
-            job.emit({"type": "log", "message": "cancel requested: stopping the solver"})
+        with job.cond:                              # not after "done": the job may be finishing right now
+            running = job.state == "running"
+            if running:
+                job.cancel_requested = True
+                job.emit({"type": "log", "message": "cancel requested: stopping the solver"})
+        if running:
             kill_session(job.session)
         return job.info()
 
@@ -384,8 +398,7 @@ class Studio:
         self._stop = True
         with self.qcond:
             for j in list(self.queue):
-                j.state = "cancelled"
-                j.emit({"type": "done", "state": "cancelled"})
+                j.finish("cancelled")
             self.queue.clear()
             self.qcond.notify_all()
         if self.current is not None:
@@ -413,9 +426,8 @@ class Studio:
             try:
                 self._run(job)
             except Exception:                       # never let the worker die
-                job.state = "failed"
-                job.error = {"message": "internal error", "hint": traceback.format_exc(limit=4)}
-                job.emit({"type": "done", "state": "failed", "error": job.error})
+                err = {"message": "internal error", "hint": traceback.format_exc(limit=4)}
+                job.finish("failed", err)
             finally:
                 self.current = None
                 self._evict_finished()
@@ -488,7 +500,11 @@ class Studio:
                         if job.cancel_requested:
                             kill_session(session)
                     try:
-                        r = session.run_calculation(oid, opts, forward)
+                        r = raw = session.run_calculation(oid, opts, forward)
+                        if r.get("columns") and r.get("rows"):   # the rows in the units table_columns states
+                            r = {**r, "rows": session.table_rows(oid, list(r["columns"]), list(r["rows"]))}
+                        compact = self._compact(job, session, oid, opts, r)
+                        tab = self._table(job, session, oid, r)
                     except Exception as e:
                         if job.cancel_requested:
                             raise Cancelled() from None
@@ -498,11 +514,8 @@ class Studio:
                         if not session.connected:
                             raise
                         continue
-                    raw_results[oid] = r
-                    if r.get("columns") and r.get("rows"):       # the rows in the units table_columns states
-                        r = {**r, "rows": session.table_rows(oid, list(r["columns"]), list(r["rows"]))}
-                    res["experiments"][oid] = self._compact(job, session, oid, opts, r)
-                    tab = self._table(job, session, oid, r)
+                    raw_results[oid] = raw
+                    res["experiments"][oid] = compact
                     if tab:
                         res["tables"][oid] = tab
                     job.emit({"type": "experiment_done", "offer": oid,
@@ -525,7 +538,11 @@ class Studio:
                     pass
         if state == "failed" and job.error:          # the job's own error with its hint, for the Report and the result
             res["errors"]["job"] = job.error
-        fin = session.finalize(res, raw_results, job.chosen, state)
+        try:
+            fin = session.finalize(res, raw_results, job.chosen, state)
+        except Exception as e:                       # the solved numbers are kept, marked as not fully evaluated
+            res["errors"]["finalize"] = f"{type(e).__name__}: {e}"
+            fin = {"doubts": ["the closing evaluation (estimates, doubts, script) failed: see the errors"]}
         res["estimates"] = fin.get("estimates") or []
         res["doubts"] = list(fin.get("doubts") or [])
         if not res.get("health"):
@@ -555,13 +572,9 @@ class Studio:
         res["timing"] = {"total_s": round(time.time() - (job.started or job.created), 3), "solve_s": res.get("solve_s")}
         job.result = _jsonable(res)
         (job.dir / "studio_result.json").write_text(json.dumps(job.result, indent=1), encoding="utf-8")
-        job.state = state
-        job.finished = time.time()
-        job.stage = None
         # the event's verdict is the model health check's, so it is absent when that check never ran (a job that
         # failed before it); the result keeps CHECK with the "no health check" doubt
-        job.emit({"type": "done", "state": state, "error": job.error,
-                  "verdict": res["verdict"] if res.get("health") else None})
+        job.finish(state, job.error, verdict=res["verdict"] if res.get("health") else None)
 
     def _compact(self, job: Job, session: JobSession, oid: str, opts: dict, r: dict) -> dict:
         files = {k: _rel(job, v) for k, v in (r.get("files") or {}).items() if isinstance(v, str)}
@@ -699,12 +712,13 @@ def compare_jobs(a: Job, b: Job, backend: Backend) -> dict:
             "options_a": xa.get("options"), "options_b": xb.get("options"),
             "summary": summary[:COMPARE_MAX_SUMMARY], "summary_truncated": len(summary) > COMPARE_MAX_SUMMARY,
             "columns": cmp["columns"], "n_differences": cmp["n_differences"], "same_within_rtol": cmp["same_within_rtol"],
-            "rtol": cmp["rtol"],
+            "rtol": cmp["rtol"], "not_compared": cmp.get("not_compared"),
             "curve": None if _curve(xa, chart) is None else {
                 "x": chart["x"], "y": chart["y"], "xlabel": chart.get("xlabel"), "ylabel": chart.get("ylabel"),
                 "a": _curve(xa, chart), "b": _curve(xb, chart) or []},
         })
     doubts = [f"A ({a.id}): {d}" for d in ra.get("doubts") or []] + [f"B ({b.id}): {d}" for d in rb.get("doubts") or []]
+    doubts += [f"{x['title']}: {x['not_compared']}" for x in experiments if x["not_compared"]]
     verdict = combined_verdict(ra.get("verdict"), rb.get("verdict"))
     if verdict != "PASS":
         doubts.insert(0, f"the model health of the two jobs is {ra.get('verdict')} / {rb.get('verdict')}, so the "

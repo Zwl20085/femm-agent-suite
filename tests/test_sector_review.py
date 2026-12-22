@@ -209,7 +209,7 @@ def test_tool_layer_passes_center():
         body = src[src.index(f"def {tool}("):]
         body = body[:body.index("@mcp.tool()")]
         assert re.search(r"center: (Annotated\[)?list\[float\] \| None(, _f\([^)]*\)\])? = None", body)
-        assert "center=tuple(center or (0.0, 0.0))" in body
+        assert "center=tuple(center or (0.0, 0.0))" in body or "center=_xy(center)" in body
 
 
 # ============================================================================= item 8: stale text

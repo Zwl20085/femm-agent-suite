@@ -51,6 +51,7 @@ def test_pypi_long_description_has_no_relative_links():
 
 def test_changelog_top_heading_is_this_version():
     heads = re.findall(r"(?m)^## (.+)$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    heads = heads[1:] if heads[:1] == ["Unreleased"] else heads      # changes on main after the last release
     assert heads and re.fullmatch(re.escape(__version__) + r" \(\d{4}-\d{2}-\d{2}\)", heads[0]), heads[:2]
 
 

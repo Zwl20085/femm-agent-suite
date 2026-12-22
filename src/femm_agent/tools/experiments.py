@@ -3,6 +3,7 @@ health checks and timings), plus benchmark-model builders for validation."""
 from __future__ import annotations
 
 import filecmp
+import inspect
 import time
 from pathlib import Path
 from typing import Annotated, Any, Callable
@@ -11,7 +12,8 @@ from pydantic import Field
 
 from .. import benchmarks, experiments, experiments_core, experiments_dqmap, experiments_induction, templates
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, envelope, run_tool
+from ._common import ToolContext, ToolInputError, envelope, number, run_tool
+from .document import overwrite_note, replaces_file, resolve_path
 
 MAX_ROWS_INLINE = 120
 
@@ -106,6 +108,36 @@ def _point_back(s: Session, started: float) -> str | None:
     return None
 
 
+def _xy(v: Any, what: str = "center") -> tuple[float, float]:
+    """An optional [x, y] argument (default the origin)."""
+    if v is None:
+        return 0.0, 0.0
+    if len(v) != 2:
+        raise ToolInputError(f"{what} must be [x, y], got {v!r}", f"Pass {what}=[x, y] in problem units, or leave it unset.")
+    return number(v[0], what), number(v[1], what)
+
+
+def _build(s: Session, path: str | None, stem: str, build: Callable[[str], dict]) -> dict:
+    """Run a model builder (new magnetics document saved to the target) and make the session state truthful,
+    also when the builder stops half way: FEMM's current document is then the unfinished new one, so the
+    session must not keep the previous model's path (the next save would write over that file)."""
+    target = resolve_path(s, path, default_stem=stem, physics="magnetics")
+    replaced = replaces_file(s, target)
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    stats = getattr(s.link, "stats", None) or {}
+    before = stats.get("calls")
+    try:
+        meta = build(target)
+    except Exception:
+        if before is None or stats.get("calls") != before:
+            s.physics, s.document, s.solved = "magnetics", None, False
+            s.notes.pop("axi", None)
+        raise
+    s.physics, s.document, s.solved = "magnetics", target, False
+    s.notes.pop("axi", None)          # planar / axisymmetric is read again from the new model
+    return {**meta, **overwrite_note(replaced, target)} if isinstance(meta, dict) else meta
+
+
 def _compact(res: dict) -> dict:
     rows = res.get("rows") or []
     if len(rows) > MAX_ROWS_INLINE:
@@ -158,7 +190,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         Example: femm_experiment_force_vs_position(groups=[1], dy=0.25, steps=9)."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.force_vs_position, groups=groups, dx=dx, dy=dy,
                                                      steps=steps, force_groups=force_groups,
-                                                     start_offset=tuple(start_offset or (0.0, 0.0))), need="document")
+                                                     start_offset=_xy(start_offset, "start_offset")), need="document")
 
     @mcp.tool()
     def femm_experiment_torque_vs_angle(
@@ -183,7 +215,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         torque, ...], harmonics, checks and file paths."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.torque_vs_angle, rotate_groups=rotate_groups,
                                                      angles=angles, start=start, stop=stop, steps=steps,
-                                                     center=tuple(center or (0.0, 0.0)), method=method,
+                                                     center=_xy(center), method=method,
                                                      gap_boundary=gap_boundary, torque_groups=torque_groups,
                                                      drive=drive, gap_side=gap_side), need="document")
 
@@ -206,7 +238,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         Needs a magnetics document; currents and geometry restored, session left unchecked."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.cogging, rotate_groups=rotate_groups, slots=slots,
                                                      poles=poles, pole_pairs=pole_pairs, steps=steps, periods=periods,
-                                                     center=tuple(center or (0.0, 0.0)), method=method,
+                                                     center=_xy(center), method=method,
                                                      gap_boundary=gap_boundary, torque_groups=torque_groups,
                                                      gap_side=gap_side),
                         need="document")
@@ -230,11 +262,11 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         dpsi/dtheta, fundamental, THD, harmonics, line-line EMF, Ke. Currents zeroed and restored. On a
         1/N sector rows are as drawn and `full_machine` holds the full-machine values (x N). Needs a
         magnetics document; session left unchecked. Example: femm_experiment_back_emf(rotate_groups=[1, 10],
-        poles=4, rpm=1500). (Renamed from femm_experiment_backemf in 0.2.0.)"""
+        poles=4, rpm=1500)."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.back_emf, rotate_groups=rotate_groups,
                                                      poles=poles, pole_pairs=pole_pairs, rpm=rpm, steps=steps,
                                                      circuits=circuits,
-                                                     center=tuple(center or (0.0, 0.0)), method=method,
+                                                     center=_xy(center), method=method,
                                                      gap_boundary=gap_boundary, psi_estimate=psi_estimate,
                                                      gap_side=gap_side),
                         need="document")
@@ -261,7 +293,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         magnetics document; currents restored, session left unchecked; `full_machine` on a sector."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.inductance, circuits=circuits, current=current,
                                                      dq=dq, currents=currents, torque_groups=torque_groups,
-                                                     gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)),
+                                                     gap_boundary=gap_boundary, center=_xy(center),
                                                      gap_side=gap_side),
                         need="document")
 
@@ -278,7 +310,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         skin_depth). Needs a magnetics document; frequency restored, session left unchecked."""
         return run_tool(ctx, session, lambda s: _run(s, experiments.ac_sweep, frequencies=frequencies,
                                                      circuits=circuits, current=current,
-                                                     center=tuple(center or (0.0, 0.0))), need="document")
+                                                     center=_xy(center)), need="document")
 
     @mcp.tool()
     def femm_experiment_parametric(
@@ -343,7 +375,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             s, experiments_induction.torque_vs_slip, slips=slips, frequency=frequency, current=current, poles=poles,
             pole_pairs=pole_pairs, circuits=tuple(circuits or ("A", "B", "C")),
             rotor_groups=tuple(rotor_groups or (1, 4)), bar_groups=tuple(bar_groups or (4,)), rotor_angles=rotor_angles,
-            center=tuple(center or (0.0, 0.0))),
+            center=_xy(center)),
             need="document")
 
     @mcp.tool()
@@ -379,7 +411,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             s, experiments_dqmap.dq_map, i_max=i_max, poles=poles, pole_pairs=pole_pairs, id_min=id_min,
             iq_max=iq_max, n_id=n_id, n_iq=n_iq, positions=positions, span_deg_elec=span_deg_elec, method=method,
             gap_boundary=gap_boundary, gap_side=gap_side, rotate_groups=tuple(rotate_groups or (1,)),
-            torque_groups=torque_groups, center=tuple(center or (0.0, 0.0)),
+            torque_groups=torque_groups, center=_xy(center),
             circuits=tuple(circuits or ("A", "B", "C")), theta0_deg=theta0_deg, mirror=mirror, slots=slots,
             max_solves=max_solves),
             need="document")
@@ -431,7 +463,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             mech_loss_W=mech_loss_W, mech_loss_W_per_rpm=mech_loss_W_per_rpm, map_path=map_path,
             torque_source=torque_source, method=method, gap_boundary=gap_boundary, gap_side=gap_side,
             rotate_groups=tuple(rotate_groups or (1,)), n_id=n_id, n_iq=n_iq, positions=positions,
-            center=tuple(center or (0.0, 0.0)), theta0_deg=theta0_deg, max_solves=max_solves), need="document")
+            center=_xy(center), theta0_deg=theta0_deg, max_solves=max_solves), need="document")
 
     @mcp.tool()
     def femm_build_benchmark(kind: str, path: str | None = None, params: dict | None = None,
@@ -448,15 +480,13 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         def go(s: Session) -> Any:
             if kind not in benchmarks.BUILDERS:
                 raise ToolInputError(f"unknown benchmark {kind!r}", f"Use one of {sorted(benchmarks.BUILDERS)}.")
-            p = Path(path) if path else s.work_dir / f"{kind}.fem"
-            if not p.is_absolute():
-                p = s.work_dir / p
-            p.parent.mkdir(parents=True, exist_ok=True)
-            meta = benchmarks.BUILDERS[kind](s.link, p.as_posix(), **(params or {}))
-            s.physics = "magnetics"
-            s.document = p.as_posix()
-            s.solved = False
-            return meta
+            builder = benchmarks.BUILDERS[kind]
+            accepted = [k for k in inspect.signature(builder).parameters if k not in ("link", "path")]
+            unknown = [k for k in (params or {}) if k not in accepted]
+            if unknown and not any(p.kind is p.VAR_KEYWORD for p in inspect.signature(builder).parameters.values()):
+                raise ToolInputError(f"{kind} has no parameter {', '.join(map(repr, unknown))}",
+                                     f"Parameters of {kind}: {', '.join(accepted)}.")
+            return _build(s, path, kind, lambda target: builder(s.link, target, **(params or {})))
         return run_tool(ctx, session, go)
 
     @mcp.tool()
@@ -503,13 +533,5 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         full = pre["result"]
 
         def go(s: Session) -> Any:
-            p = Path(path) if path else s.work_dir / f"{name}.fem"
-            if not p.is_absolute():
-                p = s.work_dir / p
-            p.parent.mkdir(parents=True, exist_ok=True)
-            meta = templates.build(s.link, name, p.as_posix(), **full)
-            s.physics = "magnetics"
-            s.document = p.as_posix()
-            s.solved = False
-            return meta
+            return _build(s, path, name, lambda target: templates.build(s.link, name, target, **full))
         return run_tool(ctx, session, go)

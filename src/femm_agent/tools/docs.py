@@ -12,9 +12,13 @@ from pydantic import Field
 
 from .. import catalog, guide
 from ..catalog import data_dir
-from ._common import ToolContext, ToolInputError, envelope
+from ..config import PHYSICS
+from ._common import ToolContext, ToolInputError, envelope, number
 
 _HEADING = re.compile(r"^\s*(\d+(?:\.\d+){1,3})\.?\s+([A-Z][^.+=]{2,90}?)\s*$")
+
+
+MAX_FACTS_CHARS = 24_000       # of one femm_facts(query=) reply
 
 
 def manual_text(ctx: ToolContext, refresh: bool = False) -> tuple[str, str]:
@@ -31,7 +35,8 @@ def manual_text(ctx: ToolContext, refresh: bool = False) -> tuple[str, str]:
     cache.parent.mkdir(parents=True, exist_ok=True)
     exe = shutil.which("pdftotext")
     if exe:
-        r = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(pdf), str(cache)], capture_output=True, timeout=120)
+        r = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(pdf), str(cache)], capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=120)
         if r.returncode == 0 and cache.is_file():
             return cache.read_text(encoding="utf-8", errors="replace"), "pdftotext"
     try:
@@ -121,6 +126,11 @@ def register(mcp, ctx: ToolContext) -> None:
         phase: pre (mi_/ei_/hi_/ci_) or post (mo_/eo_/ho_/co_). Examples: 'block integral',
         'air gap', 'boundary', 'bitmap', 'mi_addmaterial'. Then femm_api_get(name) for full args."""
         def run():
+            if physics is not None and physics not in PHYSICS:
+                raise ToolInputError(f"unknown physics {physics!r}", f"Use one of {', '.join(PHYSICS)}, or leave it unset.")
+            if phase not in (None, "pre", "post"):
+                raise ToolInputError(f"unknown phase {phase!r}", "Use phase='pre' or phase='post', or leave it unset.")
+            number(limit, "limit", ge=1)
             hits = catalog.search(query, physics=physics, phase=phase, limit=limit)
             out: dict[str, Any] = {"matches": hits, "catalog_size": len(catalog.CATALOG)}
             if catalog.CATALOG.warning:
@@ -148,6 +158,9 @@ def register(mcp, ctx: ToolContext) -> None:
         Conditions', 'Air Gap'), or a keyword ('mo_gapintegral', 'Kelvin'): headings return the
         section text, keywords return snippets with their section names."""
         def run():
+            if not query.strip():
+                raise ToolInputError("query is empty", "Pass a section number ('3.7.1'), a heading or a keyword.")
+            number(max_chars, "max_chars", ge=200)
             text, how = manual_text(ctx, refresh)
             r = find_section(text, query, max_chars)
             r["source"] = how
@@ -218,7 +231,22 @@ def register(mcp, ctx: ToolContext) -> None:
                                 "femm_facts(full=True) the whole file."}
             parts = re.split(r"(?m)^(?=#{2,3} )", text)
             hits = [part for part in parts if query.lower() in part.lower()]
-            return {"file": p.name, "sections": hits, "matched": len(hits)}
+            # sections whose heading names the query first, then file order, up to MAX_FACTS_CHARS
+            hits.sort(key=lambda part: query.lower() not in part.splitlines()[0].lower())
+            shown: list[str] = []
+            used = 0
+            for part in hits:
+                if shown and used + len(part) > MAX_FACTS_CHARS:
+                    break
+                shown.append(part)
+                used += len(part)
+            out: dict[str, Any] = {"file": p.name, "sections": shown, "matched": len(hits)}
+            if len(shown) < len(hits):
+                out["not_shown"] = [part.splitlines()[0].lstrip("# ") for part in hits[len(shown):]]
+                out["hint"] = "Query one of the not_shown headings, or a more specific word."
+            elif not hits:
+                out["hint"] = "Nothing matches: femm_facts() lists the sections; try femm_manual_section or femm_api_search."
+            return out
         return envelope(run)
 
     @mcp.tool()

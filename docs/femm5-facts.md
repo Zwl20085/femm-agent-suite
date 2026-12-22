@@ -94,6 +94,8 @@ Value rendering, [manual] *Chapter 6* plus [live]:
 - Reply value for non-numeric Python lists is truncated at about 256 bytes (a design note in
   `docs/bulk-getters-design.md`; [live] enumerating `globals()` as a list of strings was cut off
   mid-string). Return tab-joined strings or use the documented flat getters instead of printing big lists.
+  [live, 5.0.20261101 build 1144] The text of any list or dict, numbers included, is cut at 255 bytes without a
+  mark; a string is sent whole, so `repr(x)` returns all of it, and a tuple of numbers arrives tab-separated and whole.
 - Backslashes in file names: a script string needs them doubled (the pyFEMM binding doubles every `\`
   before sending). Forward slashes are accepted on all platforms and results come back with forward
   slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry. See "Request line escaping" below
@@ -149,8 +151,8 @@ Error text examples [live]: `error:name 'mi_addnode' isn't defined` (no document
 - Typical solve sequence: `newdocument(0)`, `mi_probdef(...)`, geometry, properties, `mi_saveas(path)`,
   `mi_analyze(1)`, `mi_loadsolution()`, then `mo_*`. The model must be saved before analysis. [manual]
   *3.6.4 Problem Commands*; [live] unsaved -> `File must be saved before analysis`. `mi_analyze` blocks until
-  the solver finishes. `mi_createmesh()` is optional (analyze remeshes) and returns the element count.
-  [manual] *3.6.5 Mesh Commands*.
+  the solver finishes. `mi_createmesh()` is optional (analyze remeshes); the manual says it returns the element count
+  [manual] *3.6.5 Mesh Commands*, but over IPC it returns nothing (see "Verified by the engineering build").
 - Post-processing selections are stateful: `mo_selectblock(x,y)` TOGGLES, so selecting the same block twice
   deselects it and a following `mo_blockintegral` raises `No area selected for integration`. [live]
   Contours are built with `mo_addcontour`/`mo_bendcontour` and cleared with `mo_clearcontour`; the
@@ -214,8 +216,8 @@ items 7 onward come from the manual and engine source.
 12. Material library renames: the project notes (`CLAUDE.md`) record that many magnetic library names changed
     in FEMM 5 (for example `M-19 Steel` -> `M-19 14 mil`); the shipped libraries are `matlib.dat`,
     `statlib.dat`, `heatlib.dat`, `condlib.dat` and a user copy is kept under the personal FEMM directory.
-    [manual] *Material Library* (2.2.7). The rename claim is **unverified** by me; it is quoted from the repo
-    notes, and `mi_getmaterial("NoSuchName")` raises `Couldn't load "NoSuchName" from the materials library`
+    [manual] *Material Library* (2.2.7). Section 9 records the renames
+    verified since; `mi_getmaterial("NoSuchName")` raises `Couldn't load "NoSuchName" from the materials library`
     [live].
 
 ## 6. Licensing
@@ -459,7 +461,7 @@ experiments, health rules and file parser. Numbers come from `tests/test_experim
   10 kHz (0.25 mm mesh, skin depth 0.66 mm). 1/2 Re(V conj I) equals block integral 6 (total
   losses) to 0.00 %, so circuit phasors are peak amplitudes.
 - SPM (N42 linear, mu_r 1.05, Hc 994529 A/m -> Br 1.312 T): gap B 0.862 T vs 0.843 T
-  (Br lm / (lm + mu_r kc g)); PM flux-linkage fundamental 47.6 mWb vs 51.0 mWb (flat-gap
+  (Br lm / (lm + mu_r kc g)); PM flux-linkage fundamental 47.6 mWb vs 51.0 mWb (51.5 with the library N42's Br 1.312 T instead of 1.30; flat-gap
   estimate); Ld 0.427 mH, Lq 0.421 mH; mutual inductances reciprocal to 0.4 %. Mean torque at
   iq = 10 A over 0-30 deg (13 points) is 1.425 N*m against 1.428 N*m from 3/2 p (psi_d iq - psi_q
   id) with the FEM flux linkages (0.2 %). Until 0.3.0 the summary averaged all 13 rows, counting

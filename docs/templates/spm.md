@@ -112,7 +112,7 @@ Measured on FEMM 5 with the suite; the source of each line is given.
 | cogging peak to peak, rotate-and-remesh vs air-gap element | 0.3824 vs 0.3835 N m | two routes agree, 0.3 % | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | mean torque at i_q = 10 A, 0-30 deg | 1.425 N m | 3/2 p psi_d i_q from the FEM flux linkages = 1.428 N m (0.2 %) | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | back-EMF fundamental at 1000 rpm, rotate vs air-gap element | 9.973 vs 9.977 V | 0.04 % | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
-| PM flux linkage fundamental | 47.6 mWb | flat-gap estimate 51.0 mWb | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
+| PM flux linkage fundamental | 47.6 mWb | flat-gap estimate 51.5 mWb | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq; mutuals reciprocal to 0.4 % | docs/femm5-facts.md, "Verified by the engineering build", accuracy against analytic references |
 | 1/2 and 1/4 sectors vs full machine (flux linkage, EMF, torque) | within 0.05 % (inductance 0.12 %) | scale rule x N / x 1 | docs/femm5-facts.md, "Sector models" |
 | dq map (rotor_method age, 7 x 7): dq vs FEM torque; symmetry; integrability | 0.43 %; 0.051 %; 0.015 % | 2 %; 2 %; 5 % of L | docs/femm5-facts.md, "dq maps, torque-speed envelope and efficiency estimate" (tests/live/test_live_efficiency_map.py) |

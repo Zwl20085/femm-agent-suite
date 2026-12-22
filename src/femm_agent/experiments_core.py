@@ -425,6 +425,19 @@ class Run:
         return {c["CircuitName"]: complex(float(c.get("TotalAmps_re", 0) or 0), float(c.get("TotalAmps_im", 0) or 0))
                 for c in self.model.circuits() if c.get("CircuitName")}
 
+    def expect_magnetostatic(self) -> None:
+        """For experiments defined on magnetostatic solves: when the model's frequency is not 0, warn and add
+        an inconclusive check, so the verdict cannot be PASS (FEMM then solves a time-harmonic problem and
+        the real parts / time averages read back are another quantity)."""
+        hz = float(self.model.header.get("Frequency", 0) or 0)
+        if hz == 0:
+            return
+        msg = (f"the model's frequency is {hz:g} Hz, but {self.name} is defined on magnetostatic solves: flux linkages "
+               "are the real parts of phasors and torques time averages here; set frequency 0 (femm_problem_define) "
+               "and repeat")
+        self.warnings.append(msg)
+        self.checks.append(health._check("magnetostatic_model", None, hz, 0.0, None, msg))
+
     def linear_no_pm(self) -> bool:
         used = {lab["material"] for lab in self.model.block_labels()}
         for m in self.model.materials():
@@ -440,8 +453,9 @@ class Run:
         if self.restore_path:
             try:
                 self.ops.save_as(self.restore_path)
-            except Exception:
-                pass
+            except Exception as e:  # the results stand, but the session document was not written
+                self.warnings.append(f"saving the restored model to {self.restore_path} failed ({type(e).__name__}: {e}); "
+                                     f"FEMM's current file is the working copy {self.model_path}")
         if leave_solved and not _FINAL_SOLVE.get():
             self.ops.close_post()
             self.left_solved = False
@@ -471,7 +485,7 @@ class Run:
         out = {
             "experiment": self.name, "model": str(self.model_path), "document": self.restore_path or str(self.model_path),
             "parameters": parameters, "columns": columns, "rows": [[_jsonable(x) for x in r] for r in rows],
-            "summary": _jsonable(summary), "health": self.checks, "health_summary": health.summarize(self.checks),
+            "summary": _jsonable(summary), "health": _jsonable(self.checks), "health_summary": health.summarize(self.checks),
             "files": self.files, "warnings": self.warnings, "left_solved": self.left_solved,
             "timing": {"total_s": round(total, 3), "solves": self.ops.solves,
                        "per_solve_s": round(self.ops.solve_seconds / self.ops.solves, 4) if self.ops.solves else None},

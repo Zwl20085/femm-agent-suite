@@ -18,6 +18,7 @@ import webbrowser
 from pathlib import Path
 
 DEFAULT_PORT = 8765
+MAX_PORT = 65535
 DEFAULT_BACKEND = "femm5"
 
 
@@ -56,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     args = _parser().parse_args(argv)
+    if not 0 <= args.port <= MAX_PORT:
+        _parser().error(f"--port {args.port} is outside 0 .. {MAX_PORT}")
 
     from .app import Studio
     from .backends import make_backend
@@ -65,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.get("FEMM_AGENT_WORK", Path.home() / "femm-agent-work")) / "studio"
     studio = Studio(work, backend=make_backend(args.backend))
     server = None
-    ports = [args.port] if args.port == 0 else list(range(args.port, args.port + 20)) + [0]
+    ports = [args.port] if args.port == 0 else list(range(args.port, min(args.port + 20, MAX_PORT + 1))) + [0]
     for p in ports:
         try:
             server = make_server(studio, p, quiet=not args.verbose)

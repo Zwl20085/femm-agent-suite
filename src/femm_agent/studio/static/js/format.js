@@ -43,14 +43,12 @@ export function unitText(u) {
 /** Seconds as "0.4 s", "12 s", "3 min 05 s", "1 h 02 min". */
 export function duration(s) {
   if (typeof s !== "number" || !Number.isFinite(s) || s < 0) return "–";
-  if (s < 10) return s.toFixed(1) + " s";
-  if (s < 60) return Math.round(s) + " s";
-  if (s < 3600) {
-    const m = Math.floor(s / 60);
-    return `${m} min ${String(Math.round(s - 60 * m)).padStart(2, "0")} s`;
-  }
-  const h = Math.floor(s / 3600);
-  return `${h} h ${String(Math.round((s - 3600 * h) / 60)).padStart(2, "0")} min`;
+  if (s < 9.95) return s.toFixed(1) + " s";
+  const r = Math.round(s);                       // rounded first, so 119.6 s is "2 min 00 s", not "1 min 60 s"
+  if (r < 60) return r + " s";
+  if (r < 3600) return `${Math.floor(r / 60)} min ${String(r % 60).padStart(2, "0")} s`;
+  const m = Math.round(s / 60);
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
 }
 
 export function tickFmt(v) {

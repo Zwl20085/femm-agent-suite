@@ -1,6 +1,7 @@
 """Reporting tools: live health check, markdown reports, A/B comparison, file summaries, field maps."""
 from __future__ import annotations
 
+import itertools
 import json
 import time
 from pathlib import Path
@@ -11,16 +12,30 @@ from pydantic import Field
 from .. import diagnostics, experiments, femfile, reporting
 from ..sessions import Session
 from ._common import ToolContext, ToolInputError, envelope, run_tool, session_estimates
+from .document import SOLUTION_EXT, output_path, save_document
+from .geometry import MODEL_EXTENSIONS
+
+
+# formats matplotlib writes; any other suffix ("motor_1.5mm") is part of the name and gets .png
+IMAGE_SUFFIXES = (".png", ".svg", ".svgz", ".pdf", ".jpg", ".jpeg", ".eps", ".ps", ".tif", ".tiff", ".webp")
+REPORT_SECTIONS = ("model", "health", "field", "experiments")
 
 
 def _saved_model(s: Session) -> str:
     """Path of the saved current document (saves into the work dir if it was never saved)."""
-    if s.document:
-        return s.document
-    p = (s.work_dir / "model.fem").as_posix()
-    s.pre_call("saveas", p)
-    s.document = p
-    return p
+    return s.document or save_document(s)
+
+
+def _new_folder(p: Path) -> Path:
+    """Create ``p``, or ``p-2``, ``p-3``, ... when it exists: a second report in the same second keeps the first."""
+    for n in itertools.count(1):
+        d = p if n == 1 else p.with_name(f"{p.name}-{n}")
+        try:
+            d.mkdir(parents=True)
+            return d
+        except FileExistsError:
+            continue
+    raise AssertionError("unreachable")
 
 
 def register(mcp: Any, ctx: ToolContext) -> None:
@@ -72,16 +87,20 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         experiments_included and `doubts`: reasons not to
         take the numbers at face value ("health check not run on this session", "no analytic estimate
         attached", "planar depth left at default", experiments with failing checks). Relay every doubt to the
-        user; open report.md to read it."""
-        inc = set(include or ["model", "health", "field", "experiments"])
+        user (they are also at the top of report.md)."""
+        inc = set(include or REPORT_SECTIONS)
+        if inc - set(REPORT_SECTIONS):
+            def bad_include() -> None:
+                raise ToolInputError(f"unknown report section {', '.join(sorted(inc - set(REPORT_SECTIONS)))}",
+                                     f"Use include with some of {', '.join(REPORT_SECTIONS)}.")
+            return {**envelope(bad_include), "session": session}
         pre = envelope(lambda: diagnostics.check_not_applicable(not_applicable))     # refused before FEMM
         if not pre["ok"]:
             return {"ok": False, "session": session, **{k: v for k, v in pre.items() if k != "ok"}}
         na_given = pre["result"] if not_applicable is not None else None
 
         def go(s: Session) -> Any:
-            out_dir = s.work_dir / "reports" / time.strftime("%Y%m%d-%H%M%S")
-            out_dir.mkdir(parents=True, exist_ok=True)
+            out_dir = _new_folder(s.work_dir / "reports" / time.strftime("%Y%m%d-%H%M%S"))
             summary = checks = None
             depth_summary = None
             figs: list[tuple[str, str]] = []
@@ -117,7 +136,10 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                         except Exception as e:
                             warnings.append(f"field map skipped: {e}")
                 elif "health" in inc or "field" in inc:
-                    warnings.append("no solution loaded: health and field sections skipped (call femm_solve)")
+                    warnings.append("no solution loaded: health and field sections skipped (call femm_solve)"
+                                    if s.physics == "magnetics" else
+                                    f"health and field sections cover magnetics only: skipped for this {s.physics} model "
+                                    "(use femm_check_rule and femm_estimate)")
             exps = []
             if "experiments" in inc:
                 for f in (experiment_files or s.notes.get("experiments", [])):
@@ -125,27 +147,29 @@ def register(mcp: Any, ctx: ToolContext) -> None:
                         exps.append(json.loads(Path(f).read_text(encoding="utf-8")))
                     except Exception as e:
                         warnings.append(f"could not read {f}: {e}")
+            # before the report is written: these know the session (health run or not, estimates), report.md does not
+            ran_health = bool(s.checked or checks)
+            doubt_list = reporting.doubts(experiments=exps, checks=checks or [], model_summary=depth_summary,
+                                          health_run=ran_health if s.physics == "magnetics" else None,
+                                          estimates=session_estimates(ctx, s))
             res = reporting.build_report(out_dir, title, model_summary=summary, experiments=exps, checks=checks or [],
-                                         figures=figs, notes=notes)
+                                         figures=figs, notes=notes, doubts=doubt_list)
             res["warnings"] = warnings
             res["experiments_included"] = len(exps)
             if na_used is not None:
                 res["health_not_applicable"] = na_used
-            ran_health = bool(s.checked or checks)
-            res["doubts"] = reporting.doubts(experiments=exps, checks=checks or [], model_summary=depth_summary,
-                                             health_run=ran_health if s.physics == "magnetics" else None,
-                                             estimates=session_estimates(ctx, s))
+            res["doubts"] = doubt_list
             return res
         return run_tool(ctx, session, go)
 
     @mcp.tool()
     def femm_compare_results(a: str, b: Annotated[str, Field(description="Second result: path to an experiment .json file, or JSON text.")], rtol: float = 0.02, label_a: Annotated[str, Field(description="Name of result a in the comparison.")] = "A", label_b: Annotated[str, Field(description="Name of result b in the comparison.")] = "B") -> dict:
-        """A/B comparison of two experiment results (paths to the experiment .json files, or JSON
-        text): every numeric summary value and every common numeric column (rows matched on the first
-        column, e.g. angle). Use it to compare mesh refinements, the rotate vs air-gap-element
-        methods, or two designs. Differences beyond `rtol` are flagged. `doubts` (per side) lists
-        failing experiment checks, a planar depth left at 1 unit and the lack of an analytic
-        reference: a match between two unchecked results proves nothing."""
+        """A/B comparison of two experiment results `a`, `b` (.json paths or JSON text): every numeric
+        summary value and common column. Rows match on the first column; when it repeats, on
+        circuit + current, id + iq, speed + torque, else by order; phasors as complex. For
+        mesh refinements, rotate vs air-gap element, two designs. Differences above `rtol` are
+        flagged; no common row: no match. `doubts`: failed checks, default depth, no analytic
+        reference. A match of two unchecked results proves nothing."""
         return envelope(lambda: reporting.compare_results(a, b, rtol, label_a, label_b))
 
     @mcp.tool()
@@ -158,6 +182,9 @@ def register(mcp: Any, ctx: ToolContext) -> None:
             p = Path(path)
             if not p.is_file():
                 raise ToolInputError(f"no such file: {path}", "Pass an absolute path to a FEMM model or solution file.")
+            if p.suffix.lower() not in (*MODEL_EXTENSIONS, *SOLUTION_EXT):
+                raise ToolInputError(f"{p.name} is not a FEMM model or solution file",
+                                     "Use a .fem/.fee/.feh/.fec model or a .ans/.res/.anh/.anc solution.")
             m = femfile.parse_file(p)
             out = m.summary()
             if arrays and m.solution is not None:
@@ -190,26 +217,32 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         frame arrays. Needs matplotlib. Example: femm_animate_rotation(rotate_groups=[1], method='age',
         gap_boundary='AGE', stop=90, steps=24)."""
         from .. import animation
-        from .experiments import _run
+        from .experiments import _run, _xy
 
         def go(s: Session) -> Any:
             angs = animation.frame_angles(start, stop, steps, angles)
             return _run(s, animation.animate_rotation, angles=angs, rotate_groups=rotate_groups, method=method,
-                        gap_boundary=gap_boundary, center=tuple(center or (0.0, 0.0)), torque_groups=torque_groups,
+                        gap_boundary=gap_boundary, center=_xy(center), torque_groups=torque_groups,
                         zero_currents=zero_currents, fps=fps, b_max=b_max, levels=levels, png_frames=png_frames,
                         zoom=zoom, gap_side=gap_side)
         return run_tool(ctx, session, go, need="document")
 
     @mcp.tool()
-    def femm_plot_field(path: Annotated[str | None, Field(description="PNG to write (default <work_dir>/field_B.png).")] = None, zoom: list[float] | None = None, save_arrays: bool = False,
+    def femm_plot_field(path: Annotated[str | None, Field(description="Image to write (.png, .svg, .pdf).")] = None, zoom: list[float] | None = None, save_arrays: bool = False,
                         session: str = "main") -> dict:
         """|B| colour map of the loaded magnetics solution rendered from the bulk mesh arrays (works
         headless, no GUI screenshot). `zoom` = [xmin, xmax, ymin, ymax] in problem units; default file
         <work_dir>/field_B.png; save_arrays also writes the nodes/elements/B arrays as .npz."""
         def go(s: Session) -> Any:
-            p = Path(path) if path else s.work_dir / "field_B.png"
-            if not p.is_absolute():
-                p = s.work_dir / p
+            if s.physics != "magnetics":
+                raise ToolInputError(f"femm_plot_field draws |B| of magnetics models, this session has {s.physics}",
+                                     "Use femm_make_plot, femm_field_stats or femm_mesh_arrays for the other physics.")
+            if zoom and len(zoom) != 4:
+                raise ToolInputError(f"zoom must be [xmin, xmax, ymin, ymax], got {zoom!r}", "Pass four numbers.")
+            p = output_path(s, path) if path else s.work_dir / "field_B.png"
+            if p.suffix.lower() not in IMAGE_SUFFIXES:
+                p = p.with_name(p.name + ".png")
+            p.parent.mkdir(parents=True, exist_ok=True)
             npz = p.with_suffix(".npz") if save_arrays else None
             return experiments.field_snapshot(s.link, p, npz, zoom=zoom)
         return run_tool(ctx, session, go, need="solution")

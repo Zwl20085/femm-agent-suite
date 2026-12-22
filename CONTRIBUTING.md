@@ -22,6 +22,8 @@ python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m pytest -m live    # with FEMM 5 installed
 ```
 
+On macOS / Linux use `.venv/bin/python`.
+
 Users install the released package with `pip install femm-studio` (the PyPI distribution name; the
 import package is `femm_agent`). Releasing is described in [`docs/releasing.md`](docs/releasing.md).
 A venv made before 0.3.0 has the package under its old distribution name: run
@@ -30,8 +32,11 @@ A venv made before 0.3.0 has the package under its old distribution name: run
 1. Open an issue describing the tool or fix.
 2. Implement with tests (`tests/`), update `docs/femm5-facts.md` and the relevant skill under
    `.claude/skills/`.
-3. `tests/test_tool_names.py` must pass: every `femm_*` name mentioned in README or skills has
-   to be a registered tool.
+3. `tests/test_tool_names.py` and `tests/test_agent_docs.py` must pass: every `femm_*` name mentioned in
+   the docs or skills has to be a registered tool, and links must resolve.
+   Tables between `<!-- BEGIN GENERATED -->` markers and the pages in `docs/templates/` are generated:
+   run `scripts/sync_agent_docs.py` or `scripts/gen_template_docs.py` instead of editing them
+   ([`docs/dev/docs-and-skills.md`](docs/dev/docs-and-skills.md)).
 4. Open a pull request. Keep the change focused.
 
 ## Adding a FEMM command

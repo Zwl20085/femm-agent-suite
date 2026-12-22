@@ -129,6 +129,9 @@ class Spline2D:
         if self.Z.shape != (self.sx.n, self.sy.n):
             raise PerformanceInputError(f"map shape {self.Z.shape} does not match the axes ({self.sx.n}, {self.sy.n})",
                                         "psi arrays are indexed [id, iq].")
+        if not np.all(np.isfinite(self.Z)):
+            raise PerformanceInputError(f"the map holds {int(np.sum(~np.isfinite(self.Z)))} non-finite value(s) (NaN / inf)",
+                                        "One bad point spreads through the spline to the whole map: re-measure it.")
 
     def __call__(self, xq: Any, yq: Any, dx: bool = False, dy: bool = False) -> np.ndarray:
         """Values at the point pairs (xq[k], yq[k]) (broadcast to a common shape)."""
@@ -584,10 +587,10 @@ def phase_resistance(*, turns_per_phase: float, slot_area_mm2: float, conductors
     vals = {"turns_per_phase": turns_per_phase, "slot_area_mm2": slot_area_mm2,
             "conductors_per_slot": conductors_per_slot, "stack_mm": stack_mm, "fill_factor": fill_factor}
     for k, v in vals.items():
-        if not isinstance(v, (int, float)) or v <= 0:
+        if not isinstance(v, (int, float)) or not 0 < v < math.inf:
             raise PerformanceInputError(f"phase_resistance: {k} must be > 0, got {v!r}",
                                         "Give positive geometry and winding numbers (mm, turns).")
-    if end_length_mm < 0 or not 0 < fill_factor <= 1 or parallel_paths < 1:
+    if not 0 <= end_length_mm < math.inf or not 0 < fill_factor <= 1 or parallel_paths < 1:
         raise PerformanceInputError("phase_resistance: end_length_mm >= 0, 0 < fill_factor <= 1, parallel_paths >= 1",
                                     "Typical fill factors: 0.35-0.5 for round wire.")
     a = fill_factor * slot_area_mm2 / conductors_per_slot * 1e-6

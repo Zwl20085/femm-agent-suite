@@ -26,13 +26,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import json
 import mimetypes
+import os
 import re
 import secrets
 import socket
+import sys
 import time
 import urllib.parse
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -57,6 +61,40 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
        "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _JOB_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
 _CALC_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_TOKEN_RE = re.compile(r"(?<=token=)[^&\s\"']+")
+
+
+class _ClientGone(ConnectionError):
+    """The client of this request went away or stopped reading: nothing to answer, nothing worth a traceback.
+    Raised only by I/O on the client's own socket, so that a TimeoutError or ConnectionError of a backend
+    (its solver's socket) is still answered as a server error."""
+
+
+class _ClientWriter(io.BufferedIOBase):
+    """The response stream of a request (``wfile``): a failed write is a :class:`_ClientGone`."""
+
+    def __init__(self, raw: Any):
+        self._raw = raw
+
+    def writable(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self._raw.fileno()
+
+    def write(self, data: Any) -> int:
+        try:
+            return self._raw.write(data)
+        except OSError as e:
+            raise _ClientGone(str(e)) from e
+
+
+def _json_int(text: str) -> int:
+    """An integer of a request body. Beyond the float range (or Python's digit limit) it raises ValueError /
+    OverflowError here, once, instead of in whichever backend rule first compares it with a bound."""
+    n = int(text)
+    float(n)
+    return n
 
 
 class StudioHTTPServer(ThreadingHTTPServer):
@@ -70,6 +108,12 @@ class StudioHTTPServer(ThreadingHTTPServer):
         if excl is not None:
             self.socket.setsockopt(socket.SOL_SOCKET, excl, 1)
         super().server_bind()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # outside Handler._dispatch (which answers every backend error) only client I/O raises these: the request
+        # line that never comes, the refusal of a malformed one
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
 
     def __init__(self, studio: Studio, port: int = 0, token: str | None = None, quiet: bool = True):
         self.studio = studio
@@ -110,12 +154,24 @@ class Handler(BaseHTTPRequestHandler):
     timeout = CONNECTION_TIMEOUT_S
 
     # ------------------------------------------------------------------ plumbing
+    def setup(self) -> None:
+        super().setup()
+        self.wfile = _ClientWriter(self.wfile)
+
     def log_message(self, fmt: str, *args: Any) -> None:
-        if not self.server.quiet:
-            super().log_message(fmt, *args)
+        if not self.server.quiet:                     # the token of a ?token= request never reaches the log
+            super().log_message("%s", _TOKEN_RE.sub("...", fmt % args))
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """Refusals http.server makes itself (unknown method, malformed request): the same JSON envelope and
+        security headers as every other reply."""
+        self._body_done = True                         # the request may not have been parsed: nothing to drain
+        self.close_connection = True
+        self._fail(int(code), message or HTTPStatus(code).phrase)
 
     def _headers(self, status: int, ctype: str, length: int | None = None, extra: dict | None = None,
                  cache: str = "no-store") -> None:
+        self._replied = True
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         if length is not None:
@@ -194,12 +250,20 @@ class Handler(BaseHTTPRequestHandler):
         if n < 0 or n > MAX_BODY:
             self._drain()
             raise StudioError("request body too large or without length", None, status=413)
-        raw = self.rfile.read(n) if n else b""
+        try:
+            raw = self.rfile.read(n) if n else b""
+        except OSError as e:
+            raise _ClientGone(str(e)) from e
         self._body_done = True
         try:
-            return json.loads(raw.decode("utf-8") or "{}")
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            body = json.loads(raw.decode("utf-8") or "{}", parse_int=_json_int)
+        except OverflowError:
+            raise StudioError("a number in the body is too large", "Use a value in the parameter's range.") from None
+        except (ValueError, RecursionError):            # not UTF-8, not JSON, too many digits, nested too deeply
             raise StudioError("body is not valid JSON", None) from None
+        if body is not None and not isinstance(body, dict):
+            raise StudioError("the body must be a JSON object", "Send {name: value}.")
+        return body
 
     # ------------------------------------------------------------------ verbs
     def do_GET(self) -> None:          # noqa: N802
@@ -221,14 +285,18 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("PATCH")
 
     def _dispatch(self, method: str) -> None:
-        url = urllib.parse.urlsplit(self.path)
-        path = url.path
-        query = urllib.parse.parse_qs(url.query)
-        api = path.startswith("/api/") or path == "/api"
-        state_changing = method not in ("GET", "HEAD")
-        if not self._guard(api, state_changing, query):
-            return
+        self._replied = False
         try:
+            try:
+                url = urllib.parse.urlsplit(self.path)
+                query = urllib.parse.parse_qs(url.query)
+            except ValueError:
+                return self._fail(400, "bad request address")
+            path = url.path
+            api = path.startswith("/api/") or path == "/api"
+            state_changing = method not in ("GET", "HEAD")
+            if not self._guard(api, state_changing, query):
+                return
             if not api:
                 if method not in ("GET", "HEAD"):
                     return self._fail(405, "method not allowed")
@@ -237,9 +305,12 @@ class Handler(BaseHTTPRequestHandler):
             self._api(method, parts, query)
         except StudioError as e:
             self._json(e.status, e.payload())
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
+        except _ClientGone:
+            self.close_connection = True
         except Exception as e:                       # answer, never crash the server thread
+            if self._replied:                        # part of a reply is out: a second one would corrupt its body
+                self.close_connection = True
+                return
             self._fail(500, f"{type(e).__name__}: {e}", "Unexpected server error; see the console.")
 
     # ------------------------------------------------------------------ static files
@@ -362,7 +433,6 @@ class Handler(BaseHTTPRequestHandler):
     def _send_file(self, job, path: Path, ctype: str, extra: dict, immutable: bool) -> None:
         """Stream a file. Bundles of a finished job get an ETag (the job's files no longer change) and
         a revalidating cache policy; If-None-Match with that tag answers 304 without a body."""
-        size = path.stat().st_size
         cache = "no-store"
         if immutable and job.terminal:
             stat = path.stat()
@@ -375,15 +445,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._drain()
                 self._headers(304, ctype, None, extra, cache=cache)
                 return
-        self._headers(200, ctype, size, extra, cache=cache)
-        if self.command == "HEAD":
-            return
-        with open(path, "rb") as fh:
-            while True:
-                buf = fh.read(CHUNK)
+        with open(path, "rb") as fh:                 # opened before the headers: a file that cannot be read is a 500
+            left = os.fstat(fh.fileno()).st_size
+            self._headers(200, ctype, left, extra, cache=cache)
+            while left > 0 and self.command != "HEAD":
+                buf = fh.read(min(CHUNK, left))      # never more than Content-Length, if the file still grows
                 if not buf:
                     break
                 self.wfile.write(buf)
+                left -= len(buf)
 
     def _events(self, job_id: str) -> None:
         job = self.server.studio.get(job_id)

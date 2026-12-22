@@ -8,7 +8,7 @@ from pydantic import Field
 
 from ..config import DOC_EXTENSIONS, NEWDOCUMENT_CODES, PHYSICS
 from ..sessions import PHYSICS_BY_EXT, Session
-from ._common import ToolContext, ToolInputError, run_tool
+from ._common import ToolContext, ToolInputError, number, run_tool
 
 SOLUTION_EXT = {".ans": "magnetics", ".res": "electrostatics", ".anh": "heatflow", ".anc": "currentflow"}
 UNITS = ("inches", "millimeters", "centimeters", "mils", "meters", "micrometers")
@@ -36,23 +36,48 @@ def norm_units(u: str) -> str:
     return v
 
 
-def resolve_path(s: Session, path: str | None, default_stem: str = "model") -> str:
-    """Absolute forward-slash path; relative paths resolve against the session work dir."""
-    ext = DOC_EXTENSIONS[s.physics] if s.physics else ".fem"
+def output_path(s: Session, path: str) -> Path:
+    """Where a tool writes: absolute; relative paths resolve against the session work dir."""
+    p = Path(path).expanduser()
+    p = p if p.is_absolute() else s.work_dir / p
+    if p.is_dir():
+        raise ToolInputError(f"{p.as_posix()} is a folder", "Add a file name to the path.")
+    return p
+
+
+def resolve_path(s: Session, path: str | None, default_stem: str = "model", physics: str | None = None) -> str:
+    """Absolute forward-slash path of a model file; relative paths resolve against the session work dir.
+    The extension of the physics is appended when missing (``motor_1.5mm`` -> ``motor_1.5mm.fem``); the
+    extension of another physics or of a solution file is refused."""
+    ext = DOC_EXTENSIONS[physics or s.physics or "magnetics"]
     if not path:
         p = s.work_dir / f"{default_stem}{ext}"
     else:
-        p = Path(path)
-        if not p.is_absolute():
-            p = s.work_dir / p
-        if not p.suffix:
-            p = p.with_suffix(ext)
+        p = output_path(s, path)
+        got = p.suffix.lower()
+        if got != ext:
+            if got in PHYSICS_BY_EXT or got in SOLUTION_EXT:
+                raise ToolInputError(f"a {physics or s.physics or 'magnetics'} model cannot be saved as {got}",
+                                     f"Use the extension {ext}, or leave it out.")
+            p = p.with_name(p.name + ext)
     return p.resolve().as_posix()
+
+
+def replaces_file(s: Session, target: str) -> bool:
+    """True when saving to ``target`` replaces a file that is not this session's current document."""
+    return Path(target).is_file() and target != s.document
+
+
+def overwrite_note(replaced: bool, target: str) -> dict[str, Any]:
+    return {"overwrote_existing": f"{target} existed already and was replaced; pass path= to keep both"} if replaced else {}
 
 
 def save_document(s: Session, path: str | None = None) -> str:
     """Save the current pre-processor document (to `path`, the current document, or work_dir/model.<ext>)."""
     target = resolve_path(s, path) if path else (s.document or resolve_path(s, None))
+    s.notes["overwrote"] = replaces_file(s, target)
+    if target != s.document:
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
     s.pre_call("saveas", target)
     s.document = target
     return target
@@ -122,16 +147,18 @@ def register(mcp, ctx: ToolContext) -> None:
             if not p.is_file():
                 raise ToolInputError(f"file not found: {p}", "Check the path; relative paths resolve against the session work_dir (see femm_session_list).")
             ext = p.suffix.lower()
+            if ext not in PHYSICS_BY_EXT and ext not in SOLUTION_EXT:      # before FEMM sees it
+                raise ToolInputError(f"unknown FEMM file type {ext!r}",
+                                     "Use .fem .fee .feh .fec or a solution .ans .res .anh .anc "
+                                     "(femm_import_dxf reads a .dxf, femm_run_script a .py).")
             s.notes.pop("axi", None)
             s.call("opendocument", p.resolve().as_posix())
             if ext in PHYSICS_BY_EXT:
                 s.physics, s.document, s.solved = PHYSICS_BY_EXT[ext], p.resolve().as_posix(), False
-            elif ext in SOLUTION_EXT:
+            else:
                 s.physics, s.solved = SOLUTION_EXT[ext], True
                 cand = p.with_suffix(DOC_EXTENSIONS[s.physics])
                 s.document = cand.resolve().as_posix() if cand.is_file() else None
-            else:
-                raise ToolInputError(f"unknown FEMM file type {ext}", "Use .fem .fee .feh .fec or a solution .ans .res .anh .anc.")
             return {"opened": p.resolve().as_posix(), "physics": s.physics, "solved": s.solved}
         return run_tool(ctx, session, run)
 
@@ -139,8 +166,12 @@ def register(mcp, ctx: ToolContext) -> None:
     def femm_save(path: str | None = None, session: str = "main") -> dict:
         """Save the current model (xi_saveas). `path` absolute or relative to the work dir; the
         extension is added if missing. Without `path`: re-save the current file, or
-        <work_dir>/model.<ext> for a new model. femm_solve saves automatically."""
-        return run_tool(ctx, session, lambda s: {"saved": save_document(s, path)}, need="document")
+        <work_dir>/model.<ext> for a new model. femm_solve saves automatically. Replacing another
+        existing file is reported as `overwrote_existing`."""
+        def run(s: Session):
+            saved = save_document(s, path)
+            return {"saved": saved, **overwrite_note(s.notes["overwrote"], saved)}
+        return run_tool(ctx, session, run, need="document")
 
     @mcp.tool()
     def femm_close_document(session: str = "main") -> dict:
@@ -183,6 +214,16 @@ def register(mcp, ctx: ToolContext) -> None:
             if pt is None:
                 raise ToolInputError(f"problem_type must be planar or axi, got {problem_type!r}", "Use planar or axi.")
             warnings: list[str] = []
+            number(frequency, "frequency", ge=0)
+            number(precision, "precision", gt=0, lt=1)
+            number(min_angle, "min_angle", gt=0, lt=60)
+            if depth is not None:
+                number(depth, "depth", **({"gt": 0} if pt == "planar" else {"ge": 0}))      # axi ignores it
+            if ac_solver not in (None, 0, 1):
+                raise ToolInputError(f"ac_solver must be 0 or 1, got {ac_solver!r}",
+                                     "Use 0 (successive approximation) or 1 (Newton).")
+            if time_step is not None:
+                number(time_step, "time_step", ge=0)
             d = depth
             if d is None:
                 d = 1.0

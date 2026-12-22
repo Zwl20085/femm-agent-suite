@@ -1,7 +1,8 @@
 """FEMM Studio layering (docs/dev/studio-architecture.md), checked on the source: protocol/ imports
 nothing else from the package and no solver; backends import no HTTP code; nothing in studio/ imports
 mcp (``--mcp`` loads the MCP server lazily); only the femm5 backend and the Studio's FEMM-side pure
-modules (offers.py, geometry.py) reach the rest of femm_agent."""
+modules (offers.py, geometry.py) reach the rest of femm_agent, except ``femm_agent.compare`` (standard
+library only), which ``backends/base.py`` shares with ``reporting``."""
 import ast
 from pathlib import Path
 
@@ -78,10 +79,18 @@ def test_only_the_femm5_backend_and_the_femm_side_modules_reach_femm_agent():
         for full in imports(p):
             if not full.startswith("femm_agent") or full.startswith("femm_agent.studio"):
                 continue
+            if rel.as_posix() == "backends/base.py" and full.startswith("femm_agent.compare"):
+                continue
             if "femm5" in rel.parts or (len(rel.parts) == 1 and rel.name in FEMM_SIDE):
                 continue
             assert len(rel.parts) == 1 and rel.name in VERSION_ONLY and full in ("femm_agent", "femm_agent.__version__", "femm_agent.server", "femm_agent.server.main"), \
                 (str(rel), full)
+
+
+def test_the_shared_comparison_core_is_pure():
+    """``backends/base.py`` may import it because it brings nothing of FEMM along."""
+    got = imports(SRC.parent / "compare.py")
+    assert got and {full.split(".")[0] for full in got} <= {"__future__", "math", "typing"}
 
 
 def test_the_checks_see_a_violation():

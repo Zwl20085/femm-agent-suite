@@ -105,7 +105,8 @@ def _star_with_gh(run: Callable[..., Any], which: Callable[[str], str | None]) -
     if not gh:
         log.info("gh not found on PATH")
         return None
-    opts = {"capture_output": True, "text": True, "timeout": GH_TIMEOUT_S}
+    opts = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
+            "stdin": subprocess.DEVNULL, "timeout": GH_TIMEOUT_S}
     try:
         if run([gh, "auth", "status"], **opts).returncode != 0:
             log.info("gh is not logged in")

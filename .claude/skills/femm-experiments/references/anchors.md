@@ -70,7 +70,7 @@ femm_compare_results(<rotate cogging json>, <age cogging json>, rtol=0.05, label
 | gap B | 0.862 T | Br lm / (lm + mu_r kc g) = 0.843 T |
 | cogging peak to peak | 0.3824 N*m (rotate) / 0.3835 N*m (AGE) | the two routes agree to 0.3 %; period 30 deg |
 | cogging, WST vs virtual work | 6.6 % RMS (2 deg steps) | inside the 15 % tolerance |
-| psi_pm fundamental | 47.6 mWb | flat-gap estimate 51.0 mWb |
+| psi_pm fundamental | 47.6 mWb | flat-gap estimate 51.5 mWb |
 | back-EMF at 1000 rpm | 9.97 V peak (9.977 AGE vs 9.973 rotate), THD 27 % | full-pitch winding, full-arc magnets |
 | Ld / Lq | 0.427 / 0.421 mH | SPM: Ld close to Lq; mutuals reciprocal to 0.4 % |
 | torque at iq = 10 A, one position | about 12 % off the dq value | EMF harmonics x current |
@@ -122,6 +122,21 @@ use `femm_file_summary` for the real one. The plot x-axis is the first params ke
 Whether `dy` moves toward or away from the core depends on the geometry: confirm the sign on one
 case with `femm_file_summary` or `femm_geometry_summary` before the sweep. Moving a group that
 is not surrounded by air gives a wrong force (see force_vs_position).
+
+## dq map and efficiency map (`femm_template_build("ipm")`, V magnets)
+
+```
+femm_template_build("ipm", path="ipm.fem")
+femm_experiment_dq_map(i_max=12, poles=4, slots=24, gap_boundary="AGE", rotate_groups=[1])
+femm_experiment_efficiency_map(i_max=12, v_dc=170, r_phase=0.309, iron_loss="m19_femm_example",
+                               poles=4, slots=24, gap_boundary="AGE", rotate_groups=[1])
+```
+
+Pass the dq map's `files.map_npz` as `map_path` to reuse its grid. Recorded at these limits
+(`docs/femm5-facts.md`, "dq maps"): base speed 3566 rpm, max speed 5152 rpm, peak torque 4.434 N*m,
+peak efficiency 96.3 % (ESTIMATE), 478 solves, 380 s. There R came from
+`experiments_dqmap.winding_from_template` (0.309 ohm), so small differences are expected. For
+`spm_outer` add `gap_side="outer"`.
 
 ## L vs I
 

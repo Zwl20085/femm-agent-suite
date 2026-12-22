@@ -78,14 +78,27 @@ def companions_active() -> bool:
     return _COMPANION.get()
 
 
+def _closing(fn: Callable[..., str | None], *args, **kw) -> str | None:
+    """Call a figure function; when it raises, close the figure it had opened (pyplot keeps it alive)."""
+    plt = _plt()
+    before = set(plt.get_fignums()) if plt else set()
+    try:
+        return fn(*args, **kw)
+    except Exception:
+        if plt:
+            for n in set(plt.get_fignums()) - before:
+                plt.close(n)
+        raise
+
+
 def _themed(fn: Callable[..., str | None]) -> Callable[..., str | None]:
     @functools.wraps(fn)
     def wrapper(path, *args, theme: str = "light", **kw):
         palette(theme)
-        out = fn(path, *args, theme=theme, **kw)
+        out = _closing(fn, path, *args, theme=theme, **kw)
         if out is not None and theme == "light" and _COMPANION.get():
             try:
-                fn(dark_path(path), *args, theme="dark", **kw)
+                _closing(fn, dark_path(path), *args, theme="dark", **kw)
             except Exception:           # a missing twin only means the page shows the light image
                 pass
         return out
@@ -361,8 +374,13 @@ def plot_efficiency_map(path: str | Path, speeds, torques, eta, *, env_speed=Non
         lo = max(50.0, float(np.floor(np.percentile(finite, 5) / 2) * 2))
         levels = [x for x in (50, 60, 70, 75, 80, 84, 86, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99) if x >= lo]
         top = float(np.nanmax(z))
+        if top <= lo:                       # everything below 50 %: start the scale at the lowest value
+            lo = float(np.floor(np.min(finite)))
+            levels = [float(x) for x in np.linspace(lo, top, 7)[1:-1]]
         levels = [lo] + [x for x in levels if lo < x < top] + [top + 1e-6]
-        cs = ax.contourf(np.asarray(speeds, float), np.asarray(torques, float), z, levels=levels, cmap=_cmap(pal))
+        # extend="min": reachable points below the scale get its lowest colour (blank = outside the envelope)
+        cs = ax.contourf(np.asarray(speeds, float), np.asarray(torques, float), z, levels=levels, cmap=_cmap(pal),
+                         extend="min")
         ln = ax.contour(np.asarray(speeds, float), np.asarray(torques, float), z, levels=levels[1:-1],
                         colors=pal["ink2"], linewidths=0.5)
         ax.clabel(ln, fontsize=7, fmt="%g", colors=pal["ink"])

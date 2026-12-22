@@ -9,7 +9,7 @@ from .. import ipc
 from ..config import PHYSICS
 from ..materials import MaterialLibrary, library
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, as_complex, as_list, envelope, run_tool
+from ._common import ToolContext, ToolInputError, as_complex, envelope, number, require_items, run_tool
 
 # xi_modifymaterial propnum maps (data/commands.json enums; mi_ order follows mi_addmaterial)
 MODIFY_PROPS = {
@@ -19,6 +19,22 @@ MODIFY_PROPS = {
     "heatflow": {"name": 0, "k_x": 1, "k_y": 2, "qv": 3, "kt": 4},
     "currentflow": {"name": 0, "sigma_x": 1, "sigma_y": 2, "eps_x": 3, "eps_y": 4, "ltx": 5, "lty": 6},
 }
+
+
+def _check_physics(physics: str) -> None:
+    if physics not in PHYSICS:
+        raise ToolInputError(f"unknown physics {physics!r}", f"Use one of {', '.join(PHYSICS)}.")
+
+
+def _curve(points: Any, what: str) -> list[tuple[float, float]]:
+    """[[a, b], ...] checked before any command is sent (a curve is cleared before it is rewritten)."""
+    out = []
+    for p in require_items(points, what, "[[0, 0], [1.0, 200]]"):
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise ToolInputError(f"each entry of {what} must be a pair, got {p!r}",
+                                 "Magnetics: [B (T), H (A/m)]; heat flow: [T (K), k (W/m/K)].")
+        out.append((number(p[0], what), number(p[1], what)))
+    return out
 
 
 def _lib(ctx: ToolContext) -> MaterialLibrary:
@@ -63,8 +79,8 @@ def register(mcp, ctx: ToolContext) -> None:
         empty query alone returns the family index."""
         def run():
             lib = _lib(ctx)
-            if physics not in PHYSICS:
-                raise ToolInputError(f"unknown physics {physics!r}", f"Use one of {PHYSICS}.")
+            _check_physics(physics)
+            number(limit, "limit", ge=1)
             if not query and not folder:
                 fam = lib.families(physics)
                 return {"families": {k: (v if len(v) <= 12 else v[:12] + [f"... {len(v) - 12} more"]) for k, v in fam.items()},
@@ -84,6 +100,7 @@ def register(mcp, ctx: ToolContext) -> None:
         d_lam in mm, LamFill, LamType, WireD, ...). include_curve=True adds the B-H (or T-k) points.
         On a miss, returns suggestions (and the FEMM 4.2 -> 5 rename if known)."""
         def run():
+            _check_physics(physics)
             lib = _lib(ctx)
             m = lib.get(name, physics=physics)
             if m is None:
@@ -106,7 +123,7 @@ def register(mcp, ctx: ToolContext) -> None:
         '18 AWG'). On a miss the result lists suggestions; with fallback_to_suggestion=True the best
         suggestion (e.g. FEMM 4.2 'M-19 Steel' -> 'M-19 14 mil') is loaded instead and reported in
         'renamed' (use those names in femm_add_block_label)."""
-        return run_tool(ctx, session, lambda s: load_materials(ctx, s, as_list(names), fallback_to_suggestion),
+        return run_tool(ctx, session, lambda s: load_materials(ctx, s, require_items(names, "names", "['Air', 'Copper']"), fallback_to_suggestion),
                         need="document")
 
     @mcp.tool()
@@ -122,13 +139,20 @@ def register(mcp, ctx: ToolContext) -> None:
         magnetics: mu_x, mu_y (relative), h_c (A/m, magnets), j (source current density MA/m^2,
           complex OK), sigma (MS/m), lam_d (lamination thickness mm), phi_hmax (hysteresis angle deg),
           lam_fill (0..1), lam_type (0 none, 1 laminated x, 2 laminated y, 3 magnet wire, 4 stranded,
-          5 litz, 6 square wire), phi_hx, phi_hy, n_strands, wire_d (mm); bh_points [[B_T, H_A/m], ...]
+          5 litz, 6 square wire, 7 10% CCA, 8 15% CCA), phi_hx, phi_hy, n_strands, wire_d (mm); bh_points [[B_T, H_A/m], ...]
           makes it nonlinear (mu ignored).
         electrostatics: eps_x, eps_y (relative), qv (C/m^3).
         heatflow: k_x, k_y (W/m/K), qv (W/m^3), kt (volumetric heat capacity MJ/m^3/K).
         currentflow: sigma_x, sigma_y (S/m), eps_x, eps_y, ltx, lty (loss tangents)."""
         def run(s: Session):
             ph = s.physics
+            curve = _curve(bh_points, "bh_points") if bh_points else []
+            if curve and ph != "magnetics":
+                raise ToolInputError("bh_points is magnetics-only", "Use femm_material_add_bh for T-k curves in heat flow.")
+            if ph == "magnetics" and not 0 <= lam_type <= 8:
+                raise ToolInputError(f"lam_type must be 0..8, got {lam_type}",
+                                     "0 none, 1 laminated in x, 2 in y, 3 magnet wire, 4 stranded, 5 litz, 6 square wire, "
+                                     "7 10% CCA, 8 15% CCA (copper-clad aluminium).")
             if ph == "magnetics":
                 args: list[Any] = [name, mu_x, mu_x if mu_y is None else mu_y, h_c, as_complex(j), sigma, lam_d,
                                    phi_hmax, lam_fill, int(lam_type), phi_hx, phi_hy, int(n_strands), wire_d]
@@ -141,12 +165,10 @@ def register(mcp, ctx: ToolContext) -> None:
             s.pre_call("addmaterial", *args)
             out: dict[str, Any] = {"material": name, "command": f"{s.pre}_addmaterial",
                                    "args": [str(a) if isinstance(a, complex) else a for a in args]}
-            if bh_points:
-                if ph != "magnetics":
-                    raise ToolInputError("bh_points is magnetics-only", "Use femm_material_add_bh for T-k curves in heat flow.")
-                for b, hh in bh_points:
-                    s.pre_call("addbhpoint", name, float(b), float(hh))
-                out["bh_points"] = len(bh_points)
+            if curve:
+                for b, hh in curve:
+                    s.pre_call("addbhpoint", name, b, hh)
+                out["bh_points"] = len(curve)
             return out
         return run_tool(ctx, session, run, need="document")
 
@@ -161,7 +183,7 @@ def register(mcp, ctx: ToolContext) -> None:
             ph = s.physics
             if ph not in ("magnetics", "heatflow"):
                 raise ToolInputError(f"{ph} has no nonlinear material curves", "Only magnetics (B-H) and heatflow (T-k).")
-            pts = [(float(a), float(b)) for a, b in points]
+            pts = _curve(points, "points")
             warnings = []
             for (a0, b0), (a1, b1) in zip(pts, pts[1:]):
                 if a1 <= a0 or b1 <= b0:
@@ -186,12 +208,17 @@ def register(mcp, ctx: ToolContext) -> None:
         currentflow name sigma_x sigma_y eps_x eps_y ltx lty. Re-solve afterwards."""
         def run(s: Session):
             table = MODIFY_PROPS[s.physics]
-            done = {}
-            for k, v in changes.items():
+            if not changes:
+                raise ToolInputError("nothing to change", f"Pass changes={{key: value}} with keys among {list(table)}.")
+            todo = {}
+            for k, v in changes.items():        # everything is checked before the first command
                 key = k.strip().lower()
                 if key not in table:
                     raise ToolInputError(f"unknown property {k!r} for {s.physics}", f"Use one of {list(table)}.")
-                s.pre_call("modifymaterial", name, table[key], v if key == "name" else as_complex(v))
-                done[key] = v
+                todo[key] = str(v) if key == "name" else as_complex(v)
+            done = {}
+            for key in sorted(todo, key=lambda x: x == "name"):     # the rename last: the others use the old name
+                s.pre_call("modifymaterial", name, table[key], todo[key])
+                done[key] = str(todo[key]) if isinstance(todo[key], complex) else todo[key]
             return {"material": name, "changed": done}
         return run_tool(ctx, session, run, need="document")

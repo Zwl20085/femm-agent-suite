@@ -27,7 +27,7 @@ export const INITIAL = Object.freeze({
   result: null,          // that job's result (GET /api/jobs/<id> .result), null while it runs
   output: null,          // that job's Output Data (GET /api/jobs/<id>/output)
   compareId: null,       // the job to compare the selected one with
-  compare: null,         // GET /api/jobs/<selected>/compare/<compareId> result, or {error}
+  compare: null,         // GET /api/jobs/<compareId>/compare/<selectedId> result (A = selected), or {error}
   external: [],          // CSV files loaded from disk [{id, name, file, size, parsed}] (output/import.js): external data
   activeTab: "geometry", // ribbon tab id (tabs.js)
   colourMode: "class",   // viewport colour mode: class | material | winding | field

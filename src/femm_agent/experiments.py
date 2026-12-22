@@ -131,6 +131,7 @@ def _preflight_rotation(run: Run, rotate_groups: Sequence[int], method: str, tor
         estimate.pole_pairs_of(drive, "drive")
         run.require_circuits(list(drive.get("circuits", ["A", "B", "C"])), "drive.circuits")
     run.warn_sector(center, slots, poles, method)
+    run.expect_magnetostatic()
     run.torque_from_gap = method == "age"
 
 
@@ -301,10 +302,12 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
                         gap_side=gap_side)
     circuits = list(circuits) if circuits is not None else run.circuit_names()
     angs = _angles(angles, start, stop, steps, True)
-    recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive,
-                           gap_side=gap_side)
-    if drive:
-        _restore_currents(run)
+    try:
+        recs = _rotation_sweep(run, angs, rotate_groups, center, method, gap_boundary, torque_groups, circuits, drive,
+                               gap_side=gap_side)
+    finally:
+        if drive:
+            _restore_currents(run)
     tq = [r["torque"] for r in recs]
     k = _torque_scale(run)
     vw = [v * k for v in health.virtual_work_derivative([math.radians(a) for a in angs], [r["coenergy"] for r in recs])]
@@ -328,9 +331,9 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
         run.checks.append(health.curve_consistency(tq, gaps, "WST", "air-gap element", tolerance, name="torque_wst_vs_gap"))
     run.checks.append(health.torque_ripple(tq))
     t_dq = None
-    if drive and len(circuits) == 3 and all(c in circuits for c in drive.get("circuits", [])):
+    names = list((drive or {}).get("circuits", ["A", "B", "C"]))
+    if drive and len(names) == 3 and all(c in circuits for c in names):
         p = estimate.pole_pairs_of(drive, "drive")
-        names = list(drive.get("circuits"))
         t_dq = []
         for r in recs:
             th = math.radians(p * r["angle"] + float(drive.get("theta0_deg", 0.0)))
@@ -362,6 +365,27 @@ def torque_vs_angle(link, rotate_groups: Sequence[int] = (1,), *, angles: Sequen
 
 # ============================================================================= cogging
 
+def one_period(values: Sequence[float], periods: float) -> tuple[list[float] | None, float | None, bool]:
+    """One cogging period out of a sweep of ``periods`` periods with the end point included (pure):
+    ``(samples, mismatch value, interpolated)``. ``samples``: one period, end point excluded, uniform;
+    ``mismatch value``: the curve one period after its first sample. When a whole number of sample
+    intervals does not fit in a period, both come from linear interpolation (``interpolated`` True).
+    A sweep shorter than one period gives ``(None, None, False)``: it has no spectrum or period mean."""
+    n = len(values) - 1
+    if n < 1 or periods < 1 - 1e-9:
+        return None, None, False
+    per = n / periods
+    if abs(per - round(per)) < 1e-6:
+        m = int(round(per))
+        return list(values[:m]), values[min(m, n)], False
+
+    def at(x: float) -> float:
+        k = min(int(x), n - 1)
+        return values[k] + (values[k + 1] - values[k]) * (x - k)
+    m = max(int(per), 1)
+    return [at(k * per / m) for k in range(m)], at(per), True
+
+
 def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int | None = None,
             pole_pairs: int | None = None, steps: int = 31,
             periods: float = 1.0, center: Sequence[float] = (0.0, 0.0), method: str = "rotate",
@@ -378,6 +402,8 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
     benchmark, rotate-and-remesh: 9 steps FAIL, 13 and 31 PASS; air-gap element: 13 FAIL, 31 PASS); below 13
     the result carries a warning (not an error)."""
     poles = 2 * estimate.resolve_pole_pairs(poles, pole_pairs, "cogging")
+    if not (math.isfinite(periods) and periods > 0):
+        raise ExperimentInputError(f"periods must be > 0, got {periods!r}", "Use periods=1 (one cogging period).")
     run = Run(link, "cogging", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, torque_groups, circuits, center, slots=slots, poles=poles,
@@ -403,22 +429,43 @@ def cogging(link, rotate_groups: Sequence[int] = (1,), *, slots: int, poles: int
     tq = [r["torque"] for r in recs]
     k = _torque_scale(run)
     vw = [v * k for v in health.virtual_work_derivative([math.radians(a) for a in angs], [r["coenergy"] for r in recs])]
-    one = tq[:-1] if len(tq) > 2 else tq
-    per_samples = int(round(len(one) / periods)) if periods >= 1 else len(one)
-    h = estimate.harmonics(one[:per_samples])
+    whole = abs(periods - round(periods)) < 1e-9 and round(periods) >= 1
+    period_samples, wrap, interpolated = one_period(tq, periods)
+    # whole periods: every sample (end point excluded) counts once; else the one period cut out of the sweep
+    one = tq[:-1] if whole and len(tq) > 2 else (period_samples or tq)
+    if period_samples is None:
+        h: dict[str, Any] = {"order": [], "amplitude": []}
+        if len(tq) > 1:
+            run.warnings.append(f"cogging: {periods:g} period(s) swept: no harmonics, mean or periodicity check without a "
+                                "whole cogging period (use periods >= 1); peak-to-peak and RMS are of the swept part")
+    elif whole and interpolated:       # a whole number of periods in the window: exact, every periods-th order
+        w, m = estimate.harmonics(tq[:-1]), int(round(periods))
+        h = {"order": list(range(len(w["order"][::m]))), "amplitude": w["amplitude"][::m]}
+    else:
+        h = estimate.harmonics(period_samples)
+        if interpolated:
+            run.warnings.append(f"cogging: {len(tq) - 1} intervals over {periods:g} periods do not give a whole number per "
+                                "period: the harmonics come from samples interpolated onto one period (high orders "
+                                "are attenuated); use periods=1")
     lcm = math.lcm(int(slots), int(poles))
     rows = [[r["angle"], r["torque"], v, r["coenergy"]] for r, v in zip(recs, vw)]
     cols = ["angle_deg", "cogging_torque_Nm", "torque_virtual_work_Nm", "coenergy_J"]
     pp = max(tq) - min(tq)
-    run.checks.append(health.zero_mean(one))
-    run.checks.append(health.periodicity(tq, len(tq) - 1, 0.1, name="cogging_periodic"))
+    if period_samples is None:
+        why = "the sweep is shorter than one cogging period"
+        run.checks.append(health.not_applicable("cogging_zero_mean", why))
+        run.checks.append(health.not_applicable("cogging_periodic", why))
+    else:
+        run.checks.append(health.zero_mean(one))
+        curve = tq if whole else [*period_samples, wrap]
+        run.checks.append(health.periodicity(curve, len(curve) - 1, 0.1, name="cogging_periodic"))
     if method == "rotate" and len(tq) >= 3:
         run.checks.append(health.curve_consistency(tq, vw, "WST", "virtual work", 0.15,
                                                    name="cogging_vs_virtual_work"))
     top = sorted(((a, o) for o, a in zip(h["order"][1:], h["amplitude"][1:])), reverse=True)[:5]
     summary = {"peak_to_peak_Nm": pp, "rms_Nm": math.sqrt(sum(t * t for t in one) / len(one)),
                "period_deg": period, "lcm_Q_2p": lcm,
-               "harmonics": [{"order_per_period": o, "order_per_rev": o * lcm / max(periods, 1) if periods >= 1 else o * lcm,
+               "harmonics": [{"order_per_period": o, "order_per_rev": o * lcm,
                               "amplitude_Nm": a} for a, o in top],
                "method": method}
     plots = [("torque", lambda p: plotting.plot_curves(p, angs, {"cogging torque": tq}, title="Cogging torque",
@@ -445,6 +492,10 @@ def back_emf(link, rotate_groups: Sequence[int] = (1,), *, poles: int | None = N
     import numpy as np
 
     pole_pairs = estimate.resolve_pole_pairs(poles, pole_pairs, "back_emf")
+    if steps < 4:
+        raise ExperimentInputError(f"steps must be >= 4, got {steps}: fewer samples per electrical period cannot resolve "
+                                   "the fundamental and its derivative",
+                                   "Use steps=36 (resolves orders up to 17).")
     run = Run(link, "back_emf", out_dir, restore_path, solve_timeout, tag)
     check_gap_side(gap_side)
     _preflight_rotation(run, rotate_groups, method, None, circuits, center, poles=2 * pole_pairs,
@@ -537,6 +588,7 @@ def bh_check(link, *, out_dir=None, restore_path=None, min_fraction: float = 0.2
     magnets) or from the B-H curve, the permeance coefficient Pc = -B_m/(mu0 H_m) and B_m/Br.
     Health: every magnet keeps min B_m >= ``min_fraction`` * Br (demagnetisation risk)."""
     run = Run(link, "bh_check", out_dir, restore_path, solve_timeout, tag)
+    run.expect_magnetostatic()
     ops = run.ops
     ops.solve()
     ans = femfile.parse_file(femfile.solution_path(run.model_path))
@@ -548,9 +600,10 @@ def bh_check(link, *, out_dir=None, restore_path=None, min_fraction: float = 0.2
     cols = ["label_index", "material", "x", "y", "Bm_mean_T", "Bm_min_T", "Hm_mean_A_per_m", "Pc", "Br_T",
             "Bm_over_Br", "note"]
     ok_rows = [r for r in rows if r[4] is not None]
+    pcs = [r[7] for r in ok_rows if r[7] is not None]
     summary = {"magnets": len(rows),
                "worst_Bm_min_T": min((r[5] for r in ok_rows), default=None),
-               "mean_Pc": (sum(r[7] for r in ok_rows if r[7]) / len(ok_rows)) if ok_rows else None}
+               "mean_Pc": sum(pcs) / len(pcs) if pcs else None}
     if not rows:
         run.checks.append(health.not_applicable("pm_operating_point", "no permanent-magnet block labels (H_c = 0 everywhere)"))
     return run.finish({"min_fraction": min_fraction}, cols, rows, summary, [], leave_solved=False)
@@ -581,6 +634,9 @@ def magnet_operating_points(ans: "femfile.FemmFile", B, area, min_fraction: floa
         if "magdir_formula" in lab:
             rows.append([li, lab["material"], lab["x"], lab["y"], None, None, None, None, None, None,
                          "magdir formula: skipped"])
+            checks.append(health.not_applicable(
+                f"pm_operating_point[{lab['material']}@({lab['x']:.3g},{lab['y']:.3g})]",
+                "magnetisation direction given by a formula: this magnet was not checked"))
             continue
         hc = float(m["H_c"])
         mur = float(m.get("Mu_x") or 1.0)

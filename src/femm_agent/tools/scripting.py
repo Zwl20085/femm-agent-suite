@@ -14,11 +14,13 @@ from pydantic import Field
 
 from .. import catalog, ipc
 from ..sessions import PHYSICS_BY_CODE, PHYSICS_BY_EXT, Session
-from ._common import ToolContext, ToolInputError, as_list, envelope, jsonable, run_tool
+from ._common import ToolContext, ToolInputError, as_list, bounded_value, envelope, jsonable, run_tool, unique_stamp, write_new
+from .document import output_path
 
 _SOL_EXT = {".ans": "magnetics", ".res": "electrostatics", ".anh": "heatflow", ".anc": "currentflow"}
 _PRE_PHYS = {"mi": "magnetics", "ei": "electrostatics", "hi": "heatflow", "ci": "currentflow"}
-_INTERNAL = re.compile(r"^(1\+1|setcurrentdirectory\(.*\)|quit\(\)|globals\(\)\.(pop|get)\(.*\))$")
+_INTERNAL = re.compile(r"^(1\+1|setcurrentdirectory\(.*\)|quit\(\)|globals\(\)\.(pop|get)\(.*\)"
+                       r"|repr\(globals\(\)\.get\(.*\)\))$")
 
 
 # What femm-lua.bat does (build 06Oct2026): set FEMM_DIR to its own folder, then run
@@ -71,25 +73,71 @@ def lua_command(bin_dir: Path, script: Path, args: list[str], port: int, headles
                          "This FEMM 5 build has no Lua 4 runner; port the script to MicroPython (femm_run_script).")
 
 
-def track_state(s: Session, line: str) -> None:
-    """Keep the session's physics/solved flags right after raw calls (femm_call/eval/scripts)."""
-    for m in re.finditer(r"newdocument\(\s*(\d)", line):
-        s.physics, s.document, s.solved = PHYSICS_BY_CODE.get(int(m.group(1)), s.physics), None, False
-        s.notes.pop("axi", None)
-    for m in re.finditer(r"(?:opendocument|open)\(\s*[\"']([^\"']+)[\"']", line):
-        ext = Path(m.group(1)).suffix.lower()
-        if ext in PHYSICS_BY_EXT:
-            s.physics, s.document, s.solved = PHYSICS_BY_EXT[ext], m.group(1), False
+_STATE_CALL = re.compile(
+    r"newdocument\(\s*(?P<new>\d)"
+    r"|(?:opendocument|open)\(\s*[\"'](?P<open>[^\"']+)[\"']"
+    r"|\b(?P<load>[mehc]i)_loadsolution\("
+    r"|\b[mehc]i_saveas\(\s*[\"'](?P<save>[^\"']+)[\"']"
+    r"|\b(?P<probdef>[mehc]i_probdef)\("
+    r"|\b(?P<postclose>[mehc]o_close)\(\s*\)"
+    r"|\b(?P<close>[mehc]i_close)\(\s*\)")
+
+
+def track_state(s: Session, line: str, failed: bool = False) -> bool:
+    """Keep the session's physics / document / solved flags right after raw calls (femm_call / eval /
+    scripts), reading the state-changing commands in the order they appear. ``failed``: the script stopped
+    with an error somewhere, so a solution it was to load is not taken as loaded. Returns True when the
+    text holds such a command."""
+    seen = False
+    for m in _STATE_CALL.finditer(line):
+        seen = True
+        if m["new"] is not None:
+            s.physics, s.document, s.solved = PHYSICS_BY_CODE.get(int(m["new"]), s.physics), None, False
             s.notes.pop("axi", None)
-        elif ext in _SOL_EXT:
-            s.physics, s.solved = _SOL_EXT[ext], True
-    for m in re.finditer(r"\b([mehc]i)_loadsolution\(", line):
-        s.physics = _PRE_PHYS[m.group(1)]
-        s.solved = True
-    for m in re.finditer(r"\b([mehc]i)_saveas\(\s*[\"']([^\"']+)[\"']", line):
-        s.document = m.group(2)
-    if re.search(r"\b[mehc]i_probdef\(", line):
-        s.notes.pop("axi", None)
+        elif m["open"] is not None:
+            ext = Path(m["open"]).suffix.lower()
+            if ext in PHYSICS_BY_EXT:
+                s.physics, s.document, s.solved = PHYSICS_BY_EXT[ext], m["open"], False
+                s.notes.pop("axi", None)
+            elif ext in _SOL_EXT:
+                s.physics, s.solved = _SOL_EXT[ext], True
+                s.notes.pop("axi", None)
+        elif m["load"] is not None:
+            s.physics, s.solved = _PRE_PHYS[m["load"]], True
+        elif m["save"] is not None:
+            s.document = m["save"]
+        elif m["probdef"] is not None:
+            s.notes.pop("axi", None)
+        elif m["postclose"] is not None:
+            s.solved = False
+        else:                                       # xi_close: the document is gone, and its solution with it
+            s.physics, s.document, s.solved = None, None, False
+    if failed and seen:
+        s.solved = False
+    return seen
+
+
+def _child_options() -> dict[str, Any]:
+    """subprocess.run options shared by the script runners. stdin is closed: the MCP server's own stdin is
+    the JSON-RPC stream, and a child that inherited it could swallow requests or wait on it for ever. UTF-8
+    with replacement: the locale codec (cp936, cp1252 ...) fails on the engine's output."""
+    kw: dict[str, Any] = {"stdin": subprocess.DEVNULL, "capture_output": True, "text": True, "encoding": "utf-8",
+                          "errors": "replace"}
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return kw
+
+
+def _find_script(path: str, roots: list[Path], kind: str) -> Path:
+    """An existing script: absolute, or relative to one of ``roots`` (work dirs), else to the server's cwd."""
+    given = Path(path).expanduser()
+    tried = [given] if given.is_absolute() else [r / given for r in roots] + [Path.cwd() / given]
+    for p in tried:
+        if p.is_file():
+            return p.resolve()
+    raise ToolInputError(f"script not found: {tried[0].as_posix()}",
+                         f"Pass an existing {kind} path; relative paths resolve against the session work dir "
+                         "(femm_session_list).")
 
 
 def literal(v: Any) -> Any:
@@ -100,6 +148,26 @@ def literal(v: Any) -> Any:
         except Exception:
             return v
     return v
+
+
+# FEMM sends at most 255 bytes of the text of a list or dict (docs/femm5-facts.md), without a mark; a string it
+# sends whole. A little lower: the reply is stripped, and a cut can fall inside a character.
+_CUT_BYTES = 250
+
+
+def _maybe_cut(v: Any) -> bool:
+    return isinstance(v, str) and len(v.encode("utf-8")) >= _CUT_BYTES
+
+
+def global_value(link: ipc.FemmLink, name: str) -> Any:
+    """The value of a global of the engine, complete: a reply long enough to have been cut is asked for again
+    as ``repr(...)``, a string (reading a global twice has no side effect)."""
+    v = link.eval(f"globals().get({name!r})")
+    if _maybe_cut(v):
+        whole = link.eval(f"repr(globals().get({name!r}))")
+        if isinstance(whole, str) and len(whole) >= len(v):
+            v = whole
+    return literal(v)
 
 
 def _scripts_dir(s: Session) -> Path:
@@ -151,12 +219,11 @@ def register(mcp, ctx: ToolContext) -> None:
     def femm_call(command: str, args: list[Any] | None = None, session: str = "main") -> dict:
         """Call any FEMM 5 scripting command by name with positional `args`, e.g.
         femm_call('mi_makeABC', [7, 50, 0, 0, 0]) or femm_call('mo_getgapb', ['AGE', 15]).
-        The call is checked against the command catalog first; warnings (wrong arity or types,
-        unknown name, pyFEMM-only helpers such as mo_getb that the engine lacks) are returned in
-        `warnings`, and the call is still sent unless the name is unknown to both the catalog and
-        the engine. Strings are quoted for you (a string containing a double quote or a control
-        character is refused as an input error; '\\' becomes '/'); complex values: [re, im] is NOT converted here,
-        pass a string expression via femm_eval instead. Use femm_api_search to find commands."""
+        The call is sent even when the command catalog finds fault with it (arity, types, unknown name,
+        pyFEMM-only helpers such as mo_getb that the engine lacks): read `warnings`. Strings are quoted for
+        you (a double quote or control character is refused; '\\' becomes '/'). Complex arguments: use
+        femm_eval, [re, im] is NOT converted here. A reply above 2000 values is cut and written in full to
+        `value_truncated.file`. Use femm_api_search to find commands."""
         def run(s: Session):
             a = as_list(args)
             warnings = catalog.validate_args(command, a)
@@ -170,7 +237,10 @@ def register(mcp, ctx: ToolContext) -> None:
                                          "Catalog warnings: " + " | ".join(warnings)) from e
                 raise
             track_state(s, ipc.build_command(command, a))
-            out: dict[str, Any] = {"command": ipc.build_command(command, a)[:300], "value": jsonable(v)}
+            value, cut = bounded_value(s, jsonable(v), command)
+            out: dict[str, Any] = {"command": ipc.build_command(command, a)[:300], "value": value}
+            if cut:
+                out["value_truncated"] = cut
             if warnings:
                 out["warnings"] = warnings
             if entry is not None:
@@ -189,9 +259,17 @@ def register(mcp, ctx: ToolContext) -> None:
         def run(s: Session):
             if "\n" in expression or "\r" in expression:
                 raise ToolInputError("expression must be a single line", "Use femm_run_script(code=...) for multi-line code.")
+            if not expression.strip():
+                raise ToolInputError("expression is empty", "Pass one line of MicroPython, e.g. 'mi_getboundingbox()'.")
             v = s.link.eval(expression)
             track_state(s, expression)
-            return {"value": jsonable(literal(v))}
+            data = literal(v)
+            value, cut = bounded_value(s, jsonable(data), "eval")
+            out = {"value": value, **({"value_truncated": cut} if cut else {})}
+            if isinstance(data, str) and data[:1] in ("[", "(", "{") and _maybe_cut(data) and len(data) <= 255:
+                out["warning"] = ("incomplete: FEMM sends only the first 255 characters of a list or dict. Evaluate "
+                                  "repr(<expression>) instead, or use femm_run_script, to get all of it")
+            return out
         return run_tool(ctx, session, run)
 
     @mcp.tool()
@@ -201,36 +279,36 @@ def register(mcp, ctx: ToolContext) -> None:
         """Run a multi-line MicroPython script with FEMM's commands as globals (mi_addnode(...) etc.,
         no `femm.` prefix). Give `code` or `path` (.py).
         mode=inprocess (default): written to <work_dir>/scripts and executed inside this session's
-          engine with exec(open(p).read()) (VERIFIED on FEMM 5): it sees and changes the session's
+          engine with exec(open(p).read()): it sees and changes the session's
           model; set a global `result` (or `result_var`) to return a value; print() output is NOT
           captured (the engine's stdout is discarded).
         mode=batch: runs `femm_headless --port <free> -run script.py args...` as a separate engine
           (fresh state, exits at the end); returns stdout, stderr and exit code (1 on a script
           error, with the message in stderr). Use for long independent jobs or sys.argv-driven scripts."""
         def run_inprocess(s: Session):
+            limit = ipc.check_timeout(timeout)
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", result_var):
+                raise ToolInputError("result_var must be an identifier", "Use e.g. result_var='result'.")
             if path:
-                p = Path(path)
-                if not p.is_absolute():
-                    p = s.work_dir / p
-                if not p.is_file():
-                    raise ToolInputError(f"script not found: {p}", "Pass an existing .py path or code=...")
+                p = _find_script(path, [s.work_dir], ".py")
                 text = p.read_text(encoding="utf-8", errors="replace")
             elif code:
                 text = code
-                p = _scripts_dir(s) / f"script_{int(time.time() * 1000)}.py"
-                p.write_text(code, encoding="utf-8")
+                p = write_new(_scripts_dir(s) / f"script_{unique_stamp()}.py", code)
             else:
                 raise ToolInputError("give code or path", "Pass code='...' or path='script.py'.")
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", result_var):
-                raise ToolInputError("result_var must be an identifier", "Use e.g. result_var='result'.")
             t0 = time.time()
             # clear a stale result first so we don't report the previous script's value
             s.link.eval(f"globals().pop({result_var!r}, None)")
-            s.link.eval(f"exec(open({ipc.encode_arg(p.resolve().as_posix())}).read())", timeout=timeout)
+            try:
+                s.link.eval(f"exec(open({ipc.encode_arg(p.resolve().as_posix())}).read())", timeout=limit)
+            except Exception:
+                track_state(s, text, failed=True)       # what ran before the error did change the session
+                raise
             track_state(s, text)
-            val = s.link.eval(f"globals().get({result_var!r})")
+            value, cut = bounded_value(s, jsonable(global_value(s.link, result_var)), result_var)
             return {"script": p.resolve().as_posix(), "mode": "inprocess", "seconds": round(time.time() - t0, 3),
-                    result_var: jsonable(literal(val))}
+                    result_var: value, **({"value_truncated": cut} if cut else {})}
 
         if mode == "inprocess":
             return run_tool(ctx, session, run_inprocess)
@@ -239,28 +317,24 @@ def register(mcp, ctx: ToolContext) -> None:
             inst = ctx.sessions.install
             if inst is None:
                 raise ipc.FemmLinkError("FEMM 5 not found. Install it or set FEMM_DIR.")
+            limit = ipc.check_timeout(timeout)
             wd = ctx.sessions.default_work_dir / "batch"
             wd.mkdir(parents=True, exist_ok=True)
             if path:
-                p = Path(path).resolve()
-                if not p.is_file():
-                    raise ToolInputError(f"script not found: {p}", "Pass an existing .py path.")
+                live = ctx.sessions.sessions.get(session)
+                p = _find_script(path, [live.work_dir if live else ctx.sessions.default_work_dir / session], ".py")
             elif code:
-                p = wd / f"batch_{int(time.time() * 1000)}.py"
-                p.write_text(code, encoding="utf-8")
+                p = write_new(wd / f"batch_{unique_stamp()}.py", code)      # the folder all sessions share
             else:
                 raise ToolInputError("give code or path", "Pass code='...' or path='script.py'.")
             exe = inst.bin_dir / ("femm_headless.exe" if os.name == "nt" else "femm_headless")
             if not exe.is_file():
                 exe = inst.headless
-            port = ipc.pick_free_port(ipc.DEFAULT_PORT + 50)
+            port = ipc.pick_free_port()      # OS-picked: scanning up from a fixed port gave parallel jobs the same one
             cmd = [str(exe), "--port", str(port), "-run", str(p)] + [str(a) for a in as_list(args)]
             t0 = time.time()
-            kw: dict[str, Any] = {}
-            if os.name == "nt":
-                kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(p.parent), **kw)
+                r = subprocess.run(cmd, timeout=limit, cwd=str(p.parent), **_child_options())
             except subprocess.TimeoutExpired as e:
                 raise ToolInputError(f"batch script exceeded {timeout} s",
                                      f"Retry femm_run_script(mode='batch', timeout={2 * timeout:g}) (2x the current value), "
@@ -281,37 +355,37 @@ def register(mcp, ctx: ToolContext) -> None:
     def femm_run_lua(path: Annotated[str, Field(description="The .lua script to run.")], args: list[str] | None = None, headless: Annotated[bool, Field(description="Run femm-lua without a window (-h).")] = True, timeout: Annotated[float, Field(description="Seconds before the run is abandoned.")] = 600.0) -> dict:
         """Run a legacy FEMM 4.2 Lua script unchanged with FEMM 5's bundled Lua 4 interpreter
         (what bin/femm-lua.bat runs, `femm-lua -h -p <free port> script.lua args`, started without a
-        shell so `args` reach the script as plain strings). It spawns its
-        own engine (not a session) and exits when done. VERIFIED on Windows with a small
-        newdocument/mi_probdef/mi_addnode/print script. Returns stdout/stderr/exit code. To port a
-        Lua script permanently, rewrite it with femm_run_script (MicroPython) instead."""
+        shell so `args` reach the script as plain strings). It spawns its own engine (not a session)
+        and exits when done. Returns stdout/stderr/exit code. To port a Lua script permanently,
+        rewrite it with femm_run_script (MicroPython) instead."""
         def run():
             inst = ctx.sessions.install
             if inst is None:
                 raise ipc.FemmLinkError("FEMM 5 not found. Install it or set FEMM_DIR.")
-            p = Path(path).resolve()
-            if not p.is_file():
-                raise ToolInputError(f"script not found: {p}", "Pass an existing .lua path.")
-            port = ipc.pick_free_port(ipc.DEFAULT_PORT + 80)
+            limit = ipc.check_timeout(timeout)
+            p = _find_script(path, [ctx.sessions.default_work_dir / "main", ctx.sessions.default_work_dir], ".lua")
+            port = ipc.pick_free_port()
             cmd, env = lua_command(inst.bin_dir, p, as_list(args), port, headless)
             t0 = time.time()
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(p.parent), env=env)
+                r = subprocess.run(cmd, timeout=limit, cwd=str(p.parent), env=env, **_child_options())
             except subprocess.TimeoutExpired as e:
                 raise ToolInputError(f"Lua script exceeded {timeout} s",
                                      f"Retry femm_run_lua(path, timeout={2 * timeout:g}) (2x the current value); the "
-                                     "script may wait for input or loop - run it by hand once to see.") from e
+                                     "script may loop or wait for input (it gets none) - run it by hand once to see.") from e
             return {"script": p.as_posix(), "exit_code": r.returncode, "stdout": (r.stdout or "")[-20000:],
                     "stderr": (r.stderr or "")[-5000:], "seconds": round(time.time() - t0, 3)}
         return envelope(run)
 
     @mcp.tool()
     def femm_journal(limit: int = 200, save: bool = False, session: str = "main") -> dict:
-        """The raw command lines this session sent to FEMM (most recent `limit`), i.e. exactly what
+        """The raw command lines this session sent to FEMM (most recent `limit`, 0 = all), i.e. exactly what
         the engine executed; commands FEMM refused are prefixed '#! ' with the error. save=True also writes the full journal as a replayable in-process
         script (<work_dir>/scripts/journal.py: run it with femm_run_script(path=...)).
         Internal pings are filtered out. Use femm_export_pyfemm_script for a standalone file."""
         def run(s: Session):
+            if limit < 0:
+                raise ToolInputError(f"limit must be >= 0, got {limit}", "Pass limit=200, or 0 for every line.")
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             out: dict[str, Any] = {"total": len(lines), "lines": lines[-limit:] if limit else lines}
             if len(s.link.journal) >= s.link.journal_limit:
@@ -331,6 +405,11 @@ def register(mcp, ctx: ToolContext) -> None:
         Default path: <work_dir>/scripts/<session>_pyfemm.py. femm_eval expressions that are not
         plain calls are kept as comments."""
         def run(s: Session):
+            p = output_path(s, path) if path else _scripts_dir(s) / f"{s.name}_pyfemm.py"
+            if p.suffix.lower() != ".py":
+                if p.suffix:
+                    raise ToolInputError(f"{p.name} is not a .py file name", "The export is a Python script: pass a .py path.")
+                p = p.with_name(p.name + ".py")
             lines = [ln for ln in s.link.journal if not _INTERNAL.match(ln.strip())]
             inst = ctx.sessions.install
             text = journal_to_pyfemm(lines, headless, str(inst.bin_dir) if inst else None)
@@ -338,9 +417,6 @@ def register(mcp, ctx: ToolContext) -> None:
             if truncated:   # never hand out a cut-off journal as if it reproduced the session
                 note = _truncation_note(s.link)
                 text = f"# WARNING: INCOMPLETE. {note}\n" + text + f"\n# WARNING: INCOMPLETE. {note}\n"
-            p = Path(path) if path else _scripts_dir(s) / f"{s.name}_pyfemm.py"
-            if not p.is_absolute():
-                p = s.work_dir / p
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
             res = {"file": p.resolve().as_posix(), "calls": len(lines), "preview": text.splitlines()[:15]}

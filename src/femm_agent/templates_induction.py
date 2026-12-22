@@ -34,7 +34,7 @@ from typing import Any
 
 from . import estimate
 from .benchmarks import _circle, _draw_slotted_stator, _label, _material, _rot, _save
-from .templates_pm import MIN_CORE, MIN_FEATURE, GeometryError, _turns_per_layer, stator_checks, winding_for
+from .templates_pm import MIN_CORE, MIN_FEATURE, MIN_WEB, GeometryError, _turns_per_layer, stator_checks, winding_for
 from .units import MU0
 
 BAR_MATERIAL = "Rotor bar"
@@ -68,6 +68,10 @@ def rotor_checks(*, rotor_or: float, rotor_bars: int, bar_type: str, bridge: flo
         out.append((f"bars reach the rotor centre: bar bottom radius {x_b:.3f} mm (rotor_or - bridge - bar_depth)",
                     "Reduce bar_depth or bridge, or increase rotor_or."))
         return out
+    corner = math.hypot(x_t, bar_w / 2)      # the flat bar top is a chord: its corners are the outermost points
+    if rotor_or - corner < MIN_WEB:
+        out.append((f"bar corners reach radius {corner:.3f} mm, out of the rotor surface at {rotor_or} mm (bridge {bridge} "
+                    f"mm is too thin for bar_w {bar_w} mm)", "Increase bridge or reduce bar_w."))
     tooth = 2 * math.pi * x_b / rotor_bars - bar_w
     if tooth < MIN_FEATURE:
         out.append((f"rotor teeth vanish: tooth width {tooth:.3f} mm at the bar bottom (radius {x_b:.3f} mm, "

@@ -69,6 +69,7 @@ def test_f4_induction_bridge(link, bar_type, monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(templates_induction, "MIN_FEATURE", 0.0)          # the builder re-checks; measure FEMM itself
+        m.setattr(templates_induction, "MIN_WEB", -1.0)             # and its bar-corner check
         assert _solve(link, "induction", {"bar_type": bar_type, "bridge": 0.02, "slip": 0.0}) is False
         assert _solve(link, "induction", {"bar_type": bar_type, "bridge": 0.05, "slip": 0.0}) is True
     with pytest.raises(templates.TemplateInputError):

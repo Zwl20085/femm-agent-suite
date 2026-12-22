@@ -34,7 +34,7 @@ blocked and no FEMM 5 found).
 | `preview(template, params, work_dir)` | `{family, geometry, meta, offers, model_view}` | `model_view` is a validated `ModelView` dict (below); the app caches previews by a hash of the parameters |
 | `clean_options(offer, options)` | the cleaned options | `base.check_options` does types, ranges and choices |
 | `open_job(job_dir, template, params, meta)` | a `JobSession` | one per job |
-| `compare_outputs(a, b, rtol)` | dict | job vs job; `base.compare_outputs` is a generic one |
+| `compare_outputs(a, b, rtol)` | dict | job vs job; `base.compare_outputs` is a generic one (the numeric core of `reporting.compare_results`) |
 | `shutdown()` | | release anything kept between previews |
 
 ### The ModelView (`protocol/schema.py`)

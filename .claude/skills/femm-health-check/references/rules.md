@@ -23,6 +23,10 @@ runs any of the ones listed here on your own numbers.
 | `pm_operating_point` | B_m / Br per magnet | >= 0.2 | thin magnet, big gap, strong d-axis current |
 | `compare_to_estimate` | relative difference FEM vs formula | 15 % | wrong units, wrong formula, or a modelling error; the idealisation can explain only so much |
 
+A rule answers CHECK (`ok: null`), never PASS, when it has nothing to judge: samples that do not span a
+whole period plus the repeated end point, lists of different length, no field energy, an element size
+of 0. NaN or inf in the data is a FAIL ("the solve or the reading failed").
+
 Experiments add their own named checks built from these (for example
 `force_wst_vs_virtual_work`, `cogging_vs_virtual_work`, `three_phase_balance`,
 `half_wave_antisymmetry`, `mutual_reciprocity`, `torque_fem_vs_dq`, `mean_torque_vs_dq`,

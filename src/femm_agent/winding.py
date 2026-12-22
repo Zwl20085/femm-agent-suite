@@ -235,7 +235,7 @@ def design(slots: int, poles: int | None = None, pole_pairs: int | None = None, 
         hs = [1.0] + hs
     t = math.gcd(Q, p)
     q = Fraction(Q, 3 * 2 * p)
-    y = coil_span if coil_span is not None else max(1, Q // (2 * p))
+    y = y_in if coil_span is not None else max(1, Q // (2 * p))
     base: dict[str, Any] = {
         "feasible": False, "reason": None, "slots": Q, "poles": 2 * p, "pole_pairs": p, "layers": L, "phases": 3,
         "q": float(q), "q_fraction": f"{q.numerator}/{q.denominator}" if q.denominator != 1 else str(q.numerator),

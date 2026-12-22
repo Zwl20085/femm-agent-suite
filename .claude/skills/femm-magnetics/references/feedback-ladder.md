@@ -60,7 +60,7 @@ idealisation, not to solver precision:
 | C-core L | 7.47 vs 4.81 mH | the formula ignores fringing and slot leakage |
 | solenoid centre B | +0.7 % | finite mesh and boundary |
 | SPM gap B | 0.862 vs 0.843 T | flat-gap approximation |
-| SPM psi_pm | 47.6 vs 51.0 mWb | flat gap, no leakage, ideal steel (builder note: FEM typically 5-15 % lower) |
+| SPM psi_pm | 47.6 vs 51.5 mWb | flat gap, no leakage, ideal steel (builder note: FEM typically 5-15 % lower) |
 
 A disagreement larger than the idealisation can explain is a FAIL until you understand it.
 

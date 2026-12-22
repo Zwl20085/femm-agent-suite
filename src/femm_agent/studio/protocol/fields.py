@@ -109,7 +109,13 @@ MAX_TEXT_LENGTH = 200
 
 
 def _is_number(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    """A finite real number, numpy scalars included (np.int64 and np.float32 are not int / float)."""
+    if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:                              # an int beyond the float range
+        return False
 
 
 def text_columns(names: Sequence[str], rows: Sequence[Sequence[Any]]) -> tuple[dict[str, dict[str, list]], str | None]:

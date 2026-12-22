@@ -88,7 +88,7 @@ export function decodeBundle(buffer) {
   if (PREAMBLE_BYTES + hlen > size) throw new BundleError("bundle header runs past the end of the file");
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(PREAMBLE_BYTES, PREAMBLE_BYTES + hlen));
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(PREAMBLE_BYTES, PREAMBLE_BYTES + hlen));
   } catch (e) {
     throw new BundleError("bundle header is not UTF-8");
   }

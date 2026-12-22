@@ -31,6 +31,28 @@ function setAttrs(e, attrs) {
   }
 }
 
+/** A redraw that runs only when `key` (JSON) differs from its last run: a list or select rebuilt on every progress
+ *  event or queue poll loses the focus, an open dropdown and the click in progress on it. */
+export function onChange(draw) {
+  let last = null;
+  return (key, ...args) => {
+    const k = JSON.stringify(key);
+    if (k === last) return false;
+    last = k;
+    draw(...args);
+    return true;
+  };
+}
+
+/** Refill `node`, keeping the focus on the control with the same data-focus key. */
+export function refill(node, ...kids) {
+  const a = typeof document.activeElement === "undefined" ? null : document.activeElement;
+  const key = a && a.dataset && node.contains(a) ? a.dataset.focus : null;
+  fill(node, ...kids);
+  if (key) { const b = Array.from(node.querySelectorAll("[data-focus]")).find((x) => x.dataset.focus === key); if (b) b.focus(); }
+  return node;
+}
+
 export function clear(node) {
   node.textContent = "";
   return node;
