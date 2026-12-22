@@ -320,6 +320,20 @@ build numbers in [`docs/femm5-facts.md`](docs/femm5-facts.md):
   applicable (`health_not_applicable`) and the health check lists it with that reason instead of a
   FAIL (`femm_health_check(not_applicable={rule: reason})` does the same for your own models, and
   `femm_report` reuses it).
+- **Some experiment verdicts check less than they seem to.** `force_vs_position` is not covered by the
+  check that the model is magnetostatic, so it can PASS on a model with a non-zero frequency: set
+  frequency 0 first. The torque ripple check is informational and never fails on the size of the ripple,
+  so a torque sweep where no other check ran (for example a driven sweep whose `circuits` leaves out a
+  driven phase) can PASS on it alone: read `health`, not only the verdict.
+- **Efficiency maps of two different machines pair no rows** in `femm_compare_results` and in the Studio's
+  "Compare with": the torque grid is a fraction of each machine's own peak torque. The result then
+  carries `not_compared` and is never "the same". When only some rows pair there is no doubt;
+  `rows_compared` of each column is the only sign.
+- **An unnamed model is saved as `model.fem`** (`.fee`, `.feh`, `.fec`) in the session's work folder, so a
+  second unnamed model replaces the first (reported as `overwrote_existing`). Pass a `path`.
+- **The default coil span is floor(Q / 2p)**, which gives a lower winding factor than the nearest whole
+  span when the fraction of Q / 2p is above 0.5 (27 slots, 10 poles, double layer: kw1 0.877 at span 2,
+  0.941 at span 3). Pass `coil_span`.
 
 ## Install
 
@@ -410,6 +424,13 @@ The console script `femm-mcp` is the same server.
 | `FEMM_AGENT_WORK` | root of the per-session work dirs (models, arrays, plots, reports) | `~/femm-agent-work` |
 | `FEMM_AGENT_SESSION_WAIT` | seconds a tool call waits for a busy session before answering "busy" | 5 |
 | `FEMM_AGENT_HOME` | per-user state folder (the star answer) | `%LOCALAPPDATA%\femm-agent-suite`, `~/Library/Application Support/femm-agent-suite`, `~/.local/state/femm-agent-suite` |
+
+If FEMM was installed from inside a sandboxed app, `FEMM_DIR` can name a path that exists only inside that
+app's storage, and from a normal shell FEMM looks missing. Point `FEMM_DIR` at the real folder, or
+reinstall FEMM from a normal shell.
+
+With an older mcp: mcp 1.21.0 and earlier do not import with the newest pydantic (an upstream
+incompatibility). Upgrade mcp, or pin `pydantic==2.12.5`.
 
 </details>
 

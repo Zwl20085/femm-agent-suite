@@ -124,6 +124,10 @@ handle this with `gap_side="outer"`.
 | report | `femm_report(title, include=["model", "health", "field", "experiments"])` | report.md (doubts and verdicts above the numbers) + report.json + figures in `<work_dir>/reports/<timestamp>/` |
 | A/B comparison | `femm_compare_results(a, b, rtol=0.02)` | two experiment JSON files (or JSON text); rows matched on the first column (when it repeats: on circuit + current, id + iq or speed + torque, else by occurrence); phasors compared as complex; differences beyond rtol flagged; nothing in common or no row at the same point = `same_within_rtol` false, with a doubt |
 
+Efficiency maps of two different machines pair no rows (the torque grid is a fraction of each machine's own
+peak torque): `not_compared` is set and `same_within_rtol` is false. A partly paired comparison raises no
+doubt: read `rows_compared` of each column.
+
 GUI screenshots: after a solve the post-processor has focus; `view="pre"` switches back to the
 geometry. FEMM's default density plot (legend -1) auto-scales; explicit bounds of 0/0 give a legend
 that reads 0 everywhere, so pass real `lower`/`upper` when you set `plot_type`.

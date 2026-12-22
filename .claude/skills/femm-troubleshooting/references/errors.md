@@ -41,7 +41,7 @@ description." The server never crashes on a bad call.
 | `unknown tool '...'` | not a tool of this server, or not in the compact profile | the closest names are in the hint |
 | `non_finite: [...]` in a reply | FEMM returned NaN or infinity at these places; they are `null` in the result | do not report them; check the solve and the point / region |
 | `value_truncated: {file, total_length}` | the value was too large for a reply | read the JSON file |
-| `overwrote_existing: "..."` | a save, solve or model builder replaced another existing file | tell the user; pass `path=` to keep both |
+| `overwrote_existing: "..."` | a save, solve or model builder replaced another existing file; an unnamed model is always `<work_dir>/model.<ext>`, so a second one replaces the first | tell the user; pass `path=` to keep both |
 | `reused: true` + `warning` from `femm_session_open` | the session was already open with other options, which were not applied | another session name, or close it first |
 
 ## FEMM messages observed live (build 06Oct2026)

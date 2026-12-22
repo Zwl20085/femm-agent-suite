@@ -58,6 +58,15 @@ are thinned in the reply (the CSV has all). The JSON paths feed `femm_report` an
 | `femm_experiment_efficiency_map` | `i_max`, `v_dc` or `v_max`, `r_phase` or `winding`, `iron_loss` (null / "m19_femm_example" / {kh, ke, kex}), `speed_max_rpm`, `map_path` or the dq_map options | per (speed, torque): id, iq, \|i\|, \|v\|, pf, losses, efficiency, region; `envelope`, `mtpa`, base / max speed, `doubts` | the map checks + map vs full-period mean at the loss points (2 %); `efficiency_is_an_estimate` (always informational: never PASS) |
 | `femm_build_benchmark` | `kind` (ccore, coilgun, spm, round_wire), `path`, `params` (spm: `{"sector": N}` for 1/N of the machine, AGE route) | a saved, validated model + groups, circuits, analytic estimates (sector: `scale_to_full_machine`) | (the anchors below) |
 
+Two verdicts to read with care:
+
+- `femm_experiment_force_vs_position` does not check that the model is magnetostatic (the rotating
+  experiments, `inductance`, `dq_map` and `bh_check` do), so it can PASS at a non-zero frequency. Set
+  frequency 0 with `femm_problem_define` first.
+- The ripple check of `femm_experiment_torque_vs_angle` never fails on the size of the ripple. When no other
+  check ran (a driven sweep whose `circuits` leaves out a driven phase, or an undriven sweep of fewer than
+  three angles, without a WST vs gap comparison), the verdict is PASS on ripple alone: do not report that torque as checked.
+
 Units: moves in problem units, angles in mechanical degrees, forces N, torque N*m, flux linkage
 Wb-turn, inductance H. Planar results include the model depth.
 

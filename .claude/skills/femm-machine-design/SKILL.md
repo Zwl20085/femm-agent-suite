@@ -132,6 +132,9 @@ vs 3/2 p (psi_d i_q - psi_q i_d) within 0.01 % (air-gap element; 1.3 % for spm_o
 psi_pm 0.95 / 0.98 / 0.97 of the estimate. Anything else (SRM, sectors of these templates) is drawn
 with `femm-geometry`.
 
+The default `coil_span` is floor(Q / 2p). When Q / 2p has a fraction above 0.5 the next span up has the higher
+kw1 (27 slots, 10 poles, double layer: 0.877 at the default 2, 0.941 at 3): pass `coil_span`.
+
 ### Templates: induction motor, inductor, transformer, solenoid
 
 - `induction` (family induction-machine): three-phase squirrel-cage motor, the same parallel-slot

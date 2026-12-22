@@ -192,6 +192,15 @@ and the file list stay light.
 
 Replies use the tool envelope shape: `{"ok": true, "result": ...}` or `{"ok": false, "error": {"message", "hint"}}`.
 
+## Known limits
+
+- An unexpected server error (HTTP 500) says "see the console", but no traceback is printed there; `--verbose`
+  only logs the request line. The error type and message are in the reply itself.
+- The page was last checked in a real browser on the mock backend only, not on FEMM 5.
+- "Compare with" pairs no rows of the efficiency maps of two different machines: the torque grid is a fraction of
+  each machine's own peak torque. The comparison says so and is never "the same". When only some rows pair, no doubt
+  is raised; `rows_compared` in the comparison reply is the only sign.
+
 ## Changes from the earlier page (0.3.0)
 
 The single-page form with three panes (parameters, views, run and results) is replaced by the tab workflow above.

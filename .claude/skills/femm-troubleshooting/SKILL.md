@@ -23,6 +23,7 @@ description: Diagnosing FEMM 5 problems with the femm MCP tools: every error hin
 |---|---|---|
 | `femm_status` shows `install.found: false`; tools answer "FEMM 5 not found" | FEMM not installed, or not in a default location | install FEMM 5 (https://www.femm.info/doku/doku.php?id=download5) or set `FEMM_DIR` to the bin folder holding `femm_headless` and restart the MCP server |
 | default locations | | Windows `C:\femm-qt\bin` (also Program Files / LOCALAPPDATA `femm-qt\bin`), macOS `/Applications/femm_gui.app/Contents/MacOS`, Linux `~/.local/opt/femm-qt/bin`, `/opt/femm-qt/bin`, or `femm_headless` on PATH |
+| `FEMM_DIR` is set, but FEMM is not found from a normal shell | FEMM was installed from inside a sandboxed app: the path exists only inside that app's storage | point `FEMM_DIR` at the real folder, or reinstall FEMM from a normal shell; restart the MCP server |
 | `... exited immediately with code N` / `started but never listened on port N` | the engine crashed at start or another program holds the port | `femm_session_open(port=<free port>)`; check the FEMM install runs `femm_headless --version` |
 | `port N is already in use` | a fixed `port` that another engine (or anything else) uses | omit `port` (a free one is picked) or choose another |
 | `femm-qt is already connected to another client` | one FEMM engine serves exactly one TCP client | do not attach to an engine another client uses; open your own session |

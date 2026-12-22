@@ -55,7 +55,8 @@ that the engine does **not** define (`femm_call` warns about those).
 
 8. **Large values**: a value above 2000 numbers is cut in the reply (`femm_call`, `femm_eval`,
    `femm_run_script`); `value_truncated.file` is a JSON file with all of it.
-   `femm_eval` with `warning: incomplete`: FEMM cut a list or dict at 255 characters; evaluate `repr(<expression>)`.
+   `femm_eval` with `warning: incomplete`: FEMM cut a list or dict at 255 bytes, and the
+   tool does not evaluate twice (side effects); evaluate `repr(<expression>)`, or use `femm_run_script`.
 
 `femm_call`, `femm_eval` and `femm_run_script` track `newdocument`, `opendocument`, `*_loadsolution`,
 `*_saveas` and `*_close` in what they send, so the curated tools stay in sync with what you did by hand.

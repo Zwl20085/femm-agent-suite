@@ -73,6 +73,7 @@ Added
 - Reply fields: `non_finite` (where NaN or infinity became null), `value_truncated` (a large value is
   written to a file), `overwrote_existing`, and `reused` / `warning` from `femm_session_open`.
 - README quick start and Claude Desktop setup; skills and developer docs follow the changes above.
+- Known limits found by the audit (README, skills, `docs/studio.md`) and open follow-ups (`CONTRIBUTING.md`).
 
 ## 0.3.0 (2026-12-01)
 
