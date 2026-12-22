@@ -14,7 +14,7 @@ from pydantic import Field
 
 from .. import catalog
 from ..sessions import Session
-from ._common import ToolContext, ToolInputError, as_list, file_stem, jsonable, number, require_items, run_tool
+from ._common import ToolContext, ToolInputError, as_list, file_stem, jsonable, number, require_items, run_tool, unique_stamp
 from .document import SOLUTION_EXT, output_path
 from .geometry import MODEL_EXTENSIONS, _pt
 
@@ -386,7 +386,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 raise ToolInputError(f"unknown fmt {fmt!r}", "Use fmt='npz' or fmt='csv'.")
             if not keys:
                 raise ToolInputError("which names no array", f"Use 'all' or some of {list(BULK[s.physics])}.")
-            stem = file_stem(re.sub(r"\.(npz|csv)$", "", name, flags=re.I)) if name else f"mesh_{time.time_ns() // 1_000_000}"
+            stem = file_stem(re.sub(r"\.(npz|csv)$", "", name, flags=re.I)) if name else f"mesh_{unique_stamp()}"
             arrays, summary = {}, {}
             t0 = time.time()
             for k in keys:
@@ -448,7 +448,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 rows = [[i * 360.0 / (len(flat) // 2), flat[2 * i], flat[2 * i + 1]] for i in range(len(flat) // 2)]
                 d = s.work_dir / "arrays"
                 d.mkdir(parents=True, exist_ok=True)
-                p = d / f"gap_{re.sub(r'[^A-Za-z0-9_.-]+', '_', boundary)}_{int(time.time())}.csv"
+                p = d / f"gap_{re.sub(r'[^A-Za-z0-9_.-]+', '_', boundary)}_{unique_stamp()}.csv"
                 with open(p, "w", newline="") as f:
                     w = csv.writer(f)
                     w.writerow(["angle_deg", "Br_T", "Bt_T"])
@@ -497,7 +497,7 @@ def register(mcp, ctx: ToolContext) -> None:
             p.parent.mkdir(parents=True, exist_ok=True)
             final = p.resolve()
             # FEMM writes to a new name first: an existing image is replaced only by a new one
-            target = final.with_name(f"{final.stem}.{time.time_ns()}{final.suffix}").as_posix()
+            target = final.with_name(f"{final.stem}.{unique_stamp()}{final.suffix}").as_posix()
             stem = Path(s.document).stem if s.document else None
             if view == "pre":
                 if stem:
@@ -572,7 +572,7 @@ def register(mcp, ctx: ToolContext) -> None:
                                          "Pass a .txt or .csv path, or leave path unset.")
             else:
                 (s.work_dir / "plots").mkdir(parents=True, exist_ok=True)
-                p = s.work_dir / "plots" / f"plot_{plot_type}_{int(time.time())}.txt"
+                p = s.work_dir / "plots" / f"plot_{plot_type}_{unique_stamp()}.txt"
             _set_contour(s, contour)
             p.parent.mkdir(parents=True, exist_ok=True)
             target = p.resolve().as_posix()

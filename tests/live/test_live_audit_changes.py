@@ -1,5 +1,8 @@
 """Live checks of behaviour changed or doubted in the 2026-12 audit: ac_sweep at 0 Hz, templates whose slot / bar
 corners come close to the gap, a coilgun slug that covers the default air label, mirroring everything selected."""
+import json
+from pathlib import Path
+
 import pytest
 
 pytestmark = pytest.mark.live
@@ -47,3 +50,21 @@ def test_mirror_all_copies_every_selected_kind(tools):
     after = ok("femm_geometry_summary")
     for kind in ("nodes", "segments", "arcs", "block_labels"):
         assert after[kind] == 2 * before[kind], (kind, before, after)
+
+
+def test_a_large_script_result_comes_back_whole(tools):
+    """FEMM sends 255 bytes of a dict's text: the tool must fetch the rest, not return the cut text."""
+    tools.ok("femm_new_document", physics="magnetics")
+    r = tools.ok("femm_run_script", code="result = {(i, q): i * q + 0.5 for i in range(50) for q in range(50)}")
+    data = json.loads(Path(r["value_truncated"]["file"]).read_text(encoding="utf-8"))
+    assert len(data) == 2500 and data["(49, 49)"] == 49 * 49 + 0.5
+    r = tools.ok("femm_run_script", code="result = [k + 0.5 for k in range(200)]")
+    assert r["result"] == [k + 0.5 for k in range(200)]
+    assert "repr(" in tools.ok("femm_eval", expression="[k + 0.5 for k in range(200)]")["warning"]
+    assert tools.ok("femm_eval", expression="repr([k + 0.5 for k in range(200)])")["value"] == r["result"]
+
+
+def test_axisymmetric_benchmark_with_depth_zero_solves(tools):
+    tools.ok("femm_build_benchmark", kind="coilgun", path="coilgun_depth0.fem")
+    tools.ok("femm_problem_define", units="inches", problem_type="axi", depth=0)
+    assert tools.ok("femm_solve")["elements"] > 1000

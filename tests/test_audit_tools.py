@@ -2,9 +2,13 @@
 no lost files, replies an agent can act on. Offline (fake engine over the real wire protocol)."""
 import asyncio
 import json
+import os
+import re
 import socket
 import threading
-
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -445,6 +449,94 @@ def test_parallel_script_files_do_not_collide(kit):
     assert len({x for x in kit.eng.sent("exec(open(")}) == 3
 
 
+@pytest.fixture()
+def frozen_clock(monkeypatch):
+    """Every call falls in one clock tick (about 15 ms on Windows)."""
+    now, now_ns, local = time.time(), time.time_ns(), time.localtime()
+    monkeypatch.setattr(time, "time_ns", lambda: now_ns)
+    monkeypatch.setattr(time, "time", lambda: now)
+    strftime = time.strftime
+    monkeypatch.setattr(time, "strftime", lambda f, t=None: strftime(f, t or local))
+
+
+def _cutting_engine(kit, value):
+    """FEMM's replies for a global: 255 bytes of a container's text, all of a repr() string."""
+    kit.eng.answers["repr(globals().get('result'))"] = repr(value)
+    kit.eng.answers["globals().get('result')"] = repr(value)[:255]
+
+
+@pytest.mark.parametrize("value", [[k + 0.5 for k in range(200)], [1.0] * 51, {"a": "x" * 400}, "[" + "y" * 400, [1.5]],
+                         ids=["long list", "exactly 255", "dict", "string", "short"])
+def test_a_script_result_is_complete_although_femm_cuts_the_reply(kit, value):
+    _cutting_engine(kit, value)
+    r = kit("femm_run_script", code="result = 1")["result"]
+    assert r["result"] == value
+    exported = kit("femm_export_pyfemm_script")["result"]["file"]
+    assert "globals()" not in open(exported, encoding="utf-8").read()       # reading the result is not the user's script
+
+
+def test_eval_says_when_femm_cut_the_reply(kit):
+    kit.eng.answers["[k"] = repr([k + 0.5 for k in range(200)])[:255]
+    assert "repr(" in kit("femm_eval", expression="[k + 0.5 for k in range(200)]")["result"]["warning"]
+    kit.eng.answers["repr([k"] = repr([k + 0.5 for k in range(200)])
+    r = kit("femm_eval", expression="repr([k + 0.5 for k in range(200)])")["result"]
+    assert len(r["value"]) == 200 and "warning" not in r
+
+
+def test_file_stamps_are_distinct_within_a_tick_and_across_threads(frozen_clock):
+    names = [_common.unique_stamp() for _ in range(20_000)]
+    with ThreadPoolExecutor(8) as ex:
+        for part in ex.map(lambda _: [_common.unique_stamp() for _ in range(5_000)], range(8)):
+            names += part
+    assert len(set(names)) == 60_000
+
+
+def test_files_written_within_one_tick_are_all_kept(kit, frozen_clock):
+    s = kit.ctx.sessions.sessions["main"]
+    for k in range(3):
+        assert kit("femm_run_script", code=f"a = {k}")["ok"]
+    assert sorted(p.read_text() for p in (s.work_dir / "scripts").iterdir()) == ["a = 0", "a = 1", "a = 2"]
+    notes = [_common.bounded_value(s, [k] * 3000, "result")[1]["file"] for k in range(3)]
+    assert [json.loads(open(f).read())[0] for f in notes] == [0, 1, 2]
+    reports = {kit("femm_report", include=["experiments"])["result"]["markdown"] for _ in range(3)}
+    assert len(reports) == 3
+    assert kit("femm_solve")["ok"]
+    kit.eng.answers.update({"mo_getallnodes": "", "mo_getallgapb": "0.1\t0.2\t0.3\t0.4"})
+    kit.eng.answers["mo_makeplot"] = lambda line: open(re.search(r'"([^"]+)"', line)[1], "w").close() or ""
+    for tool, kw, n in (("femm_mesh_arrays", {"which": "nodes"}, 3), ("femm_gap_results", {"boundary": "AGE"}, 3)):
+        seen = [json.dumps(kit(tool, **kw)) for _ in range(3)]
+        assert all('"ok": true' in x for x in seen), seen
+        assert len({re.search(r"[^\"]*/arrays/[^\"]*", x)[0] for x in seen}) == n
+    plots = [kit("femm_make_plot", contour=[[0, 0], [1, 0]]) for _ in range(3)]
+    assert len(list((s.work_dir / "plots").iterdir())) == 3, plots
+
+
+def test_batch_scripts_of_parallel_calls_run_their_own_code(kit, frozen_clock, monkeypatch, tmp_path):
+    """The batch folder is shared by every call: each engine must be handed its own script."""
+    from femm_agent.tools import scripting
+
+    (tmp_path / "bin").mkdir()
+    exe = tmp_path / "bin" / ("femm_headless.exe" if os.name == "nt" else "femm_headless")
+    exe.touch()
+    monkeypatch.setattr(Sessions, "install", SimpleNamespace(bin_dir=exe.parent, headless=exe))
+    together = threading.Barrier(4, timeout=10)
+
+    def run(cmd, **_kw):
+        together.wait()                                            # every script is on disk now
+        return SimpleNamespace(returncode=0, stdout=open(cmd[4]).read(), stderr="")
+    monkeypatch.setattr(scripting.subprocess, "run", run)
+    with ThreadPoolExecutor(4) as ex:
+        out = list(ex.map(lambda k: kit("femm_run_script", code=f"print({k})", mode="batch"), range(4)))
+    assert [r["result"]["stdout"] for r in out] == [f"print({k})" for k in range(4)]
+
+
+def test_a_script_file_is_never_overwritten(tmp_path):
+    p = _common.write_new(tmp_path / "s.py", "a")
+    with pytest.raises(FileExistsError):
+        _common.write_new(p, "b")
+    assert p.read_text() == "a"
+
+
 # ------------------------------------------------------------------ input that is valid and was refused / lost
 
 def test_axisymmetric_depth_may_be_zero(kit):
@@ -478,6 +570,8 @@ def test_a_large_script_value_of_any_type_is_written(kit, value, first):
 
 def test_run_script_returns_a_map_keyed_by_tuples(kit):
     kit.eng.answers["globals().get('result')"] = repr({(i, q): 1.5 for i in range(50) for q in range(50)})
+    direct = kit("femm_run_script", code="result = 1")                  # Kit: json.dumps of what the tool returns
+    assert direct["ok"] and direct["result"]["value_truncated"]["total_length"] == 2500
     err, r = kit.wire("femm_run_script", {"code": "result = 1"})
     assert not err and r["ok"], r
     assert r["result"]["result"]["(0, 0)"] == 1.5

@@ -94,6 +94,8 @@ Value rendering, [manual] *Chapter 6* plus [live]:
 - Reply value for non-numeric Python lists is truncated at about 256 bytes (a design note in
   `docs/bulk-getters-design.md`; [live] enumerating `globals()` as a list of strings was cut off
   mid-string). Return tab-joined strings or use the documented flat getters instead of printing big lists.
+  [live, 5.0.20261101 build 1144] The text of any list or dict, numbers included, is cut at 255 bytes without a
+  mark; a string is sent whole, so `repr(x)` returns all of it, and a tuple of numbers arrives tab-separated and whole.
 - Backslashes in file names: a script string needs them doubled (the pyFEMM binding doubles every `\`
   before sending). Forward slashes are accepted on all platforms and results come back with forward
   slashes. [manual] *3.3 Files and Directories*, `mi_saveas` entry. See "Request line escaping" below

@@ -1,6 +1,7 @@
 """Reporting tools: live health check, markdown reports, A/B comparison, file summaries, field maps."""
 from __future__ import annotations
 
+import itertools
 import json
 import time
 from pathlib import Path
@@ -23,6 +24,18 @@ REPORT_SECTIONS = ("model", "health", "field", "experiments")
 def _saved_model(s: Session) -> str:
     """Path of the saved current document (saves into the work dir if it was never saved)."""
     return s.document or save_document(s)
+
+
+def _new_folder(p: Path) -> Path:
+    """Create ``p``, or ``p-2``, ``p-3``, ... when it exists: a second report in the same second keeps the first."""
+    for n in itertools.count(1):
+        d = p if n == 1 else p.with_name(f"{p.name}-{n}")
+        try:
+            d.mkdir(parents=True)
+            return d
+        except FileExistsError:
+            continue
+    raise AssertionError("unreachable")
 
 
 def register(mcp: Any, ctx: ToolContext) -> None:
@@ -87,8 +100,7 @@ def register(mcp: Any, ctx: ToolContext) -> None:
         na_given = pre["result"] if not_applicable is not None else None
 
         def go(s: Session) -> Any:
-            out_dir = s.work_dir / "reports" / time.strftime("%Y%m%d-%H%M%S")
-            out_dir.mkdir(parents=True, exist_ok=True)
+            out_dir = _new_folder(s.work_dir / "reports" / time.strftime("%Y%m%d-%H%M%S"))
             summary = checks = None
             depth_summary = None
             figs: list[tuple[str, str]] = []

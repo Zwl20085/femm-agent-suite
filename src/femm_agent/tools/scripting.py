@@ -14,12 +14,13 @@ from pydantic import Field
 
 from .. import catalog, ipc
 from ..sessions import PHYSICS_BY_CODE, PHYSICS_BY_EXT, Session
-from ._common import ToolContext, ToolInputError, as_list, bounded_value, envelope, jsonable, run_tool
+from ._common import ToolContext, ToolInputError, as_list, bounded_value, envelope, jsonable, run_tool, unique_stamp, write_new
 from .document import output_path
 
 _SOL_EXT = {".ans": "magnetics", ".res": "electrostatics", ".anh": "heatflow", ".anc": "currentflow"}
 _PRE_PHYS = {"mi": "magnetics", "ei": "electrostatics", "hi": "heatflow", "ci": "currentflow"}
-_INTERNAL = re.compile(r"^(1\+1|setcurrentdirectory\(.*\)|quit\(\)|globals\(\)\.(pop|get)\(.*\))$")
+_INTERNAL = re.compile(r"^(1\+1|setcurrentdirectory\(.*\)|quit\(\)|globals\(\)\.(pop|get)\(.*\)"
+                       r"|repr\(globals\(\)\.get\(.*\)\))$")
 
 
 # What femm-lua.bat does (build 06Oct2026): set FEMM_DIR to its own folder, then run
@@ -149,6 +150,26 @@ def literal(v: Any) -> Any:
     return v
 
 
+# FEMM sends at most 255 bytes of the text of a list or dict (docs/femm5-facts.md), without a mark; a string it
+# sends whole. A little lower: the reply is stripped, and a cut can fall inside a character.
+_CUT_BYTES = 250
+
+
+def _maybe_cut(v: Any) -> bool:
+    return isinstance(v, str) and len(v.encode("utf-8")) >= _CUT_BYTES
+
+
+def global_value(link: ipc.FemmLink, name: str) -> Any:
+    """The value of a global of the engine, complete: a reply long enough to have been cut is asked for again
+    as ``repr(...)``, a string (reading a global twice has no side effect)."""
+    v = link.eval(f"globals().get({name!r})")
+    if _maybe_cut(v):
+        whole = link.eval(f"repr(globals().get({name!r}))")
+        if isinstance(whole, str) and len(whole) >= len(v):
+            v = whole
+    return literal(v)
+
+
 def _scripts_dir(s: Session) -> Path:
     d = s.work_dir / "scripts"
     d.mkdir(parents=True, exist_ok=True)
@@ -242,8 +263,13 @@ def register(mcp, ctx: ToolContext) -> None:
                 raise ToolInputError("expression is empty", "Pass one line of MicroPython, e.g. 'mi_getboundingbox()'.")
             v = s.link.eval(expression)
             track_state(s, expression)
-            value, cut = bounded_value(s, jsonable(literal(v)), "eval")
-            return {"value": value, **({"value_truncated": cut} if cut else {})}
+            data = literal(v)
+            value, cut = bounded_value(s, jsonable(data), "eval")
+            out = {"value": value, **({"value_truncated": cut} if cut else {})}
+            if isinstance(data, str) and data[:1] in ("[", "(", "{") and _maybe_cut(data) and len(data) <= 255:
+                out["warning"] = ("incomplete: FEMM sends only the first 255 characters of a list or dict. Evaluate "
+                                  "repr(<expression>) instead, or use femm_run_script, to get all of it")
+            return out
         return run_tool(ctx, session, run)
 
     @mcp.tool()
@@ -268,8 +294,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 text = p.read_text(encoding="utf-8", errors="replace")
             elif code:
                 text = code
-                p = _scripts_dir(s) / f"script_{time.time_ns()}.py"
-                p.write_text(code, encoding="utf-8")
+                p = write_new(_scripts_dir(s) / f"script_{unique_stamp()}.py", code)
             else:
                 raise ToolInputError("give code or path", "Pass code='...' or path='script.py'.")
             t0 = time.time()
@@ -281,8 +306,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 track_state(s, text, failed=True)       # what ran before the error did change the session
                 raise
             track_state(s, text)
-            val = s.link.eval(f"globals().get({result_var!r})")
-            value, cut = bounded_value(s, jsonable(literal(val)), result_var)
+            value, cut = bounded_value(s, jsonable(global_value(s.link, result_var)), result_var)
             return {"script": p.resolve().as_posix(), "mode": "inprocess", "seconds": round(time.time() - t0, 3),
                     result_var: value, **({"value_truncated": cut} if cut else {})}
 
@@ -300,8 +324,7 @@ def register(mcp, ctx: ToolContext) -> None:
                 live = ctx.sessions.sessions.get(session)
                 p = _find_script(path, [live.work_dir if live else ctx.sessions.default_work_dir / session], ".py")
             elif code:
-                p = wd / f"batch_{time.time_ns()}.py"
-                p.write_text(code, encoding="utf-8")
+                p = write_new(wd / f"batch_{unique_stamp()}.py", code)      # the folder all sessions share
             else:
                 raise ToolInputError("give code or path", "Pass code='...' or path='script.py'.")
             exe = inst.bin_dir / ("femm_headless.exe" if os.name == "nt" else "femm_headless")

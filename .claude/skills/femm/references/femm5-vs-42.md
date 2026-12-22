@@ -26,8 +26,8 @@ checked. Source of everything here: `femm_facts` (docs/femm5-facts.md).
 
 One request is one newline-terminated MicroPython statement or expression; the reply is one line:
 the value (tab-separated for several values), an empty line for `None`, or `error:<message>`.
-Complex numbers are spelled with a capital `I` (`1+I*2`). Lists of non-numbers are truncated near
-256 bytes; a request line longer than the 65536-byte receive buffer is split and the tail is run
+Complex numbers are spelled with a capital `I` (`1+I*2`). The text of a list or dict is cut at
+255 bytes without a mark (`repr(x)` is a string and comes whole); a request line longer than the 65536-byte receive buffer is split and the tail is run
 as a separate command (keep lines short; use `femm_run_script` for long code). One client per
 engine: a second connection gets `femm-qt is already connected to another client`. The headless
 engine exits within about 0.5 s of its client disconnecting, and on `quit()`.

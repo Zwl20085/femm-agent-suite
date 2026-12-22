@@ -1,8 +1,10 @@
 """Shared plumbing for every tool group: the envelope, hints, and the tool context."""
 from __future__ import annotations
 
+import itertools
 import json
 import math
+import os
 import re
 import sys
 import threading
@@ -162,6 +164,22 @@ def file_stem(name: str, what: str = "name") -> str:
     return name
 
 
+_STAMP_COUNT = itertools.count(1)
+
+
+def unique_stamp() -> str:
+    """``<ms since 1970>_<pid>_<n>`` for the name of a file this server writes: sorts by time, and never repeats.
+    The clock alone does: two calls within one tick (about 15 ms on Windows) would share, and overwrite, a file."""
+    return f"{time.time_ns() // 1_000_000}_{os.getpid()}_{next(_STAMP_COUNT)}"
+
+
+def write_new(p: Path, text: str) -> Path:
+    """Write a file that must not exist yet (a script about to be run): a clash is an error, never an overwrite."""
+    with open(p, "x", encoding="utf-8") as f:
+        f.write(text)
+    return p
+
+
 MAX_INLINE_VALUES = 2000      # numbers / items in one reply value; more goes to a file
 MAX_INLINE_CHARS = 20_000
 
@@ -190,9 +208,9 @@ def bounded_value(s: Session, value: Any, label: str) -> tuple[Any, dict[str, An
         return value, None
     d = s.work_dir / "arrays"
     d.mkdir(parents=True, exist_ok=True)
-    p = d / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', label)[:40] or 'value'}_{time.time_ns() // 1_000_000}.json"
+    p = d / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', label)[:40] or 'value'}_{unique_stamp()}.json"
     bad: list[str] = []
-    p.write_text(json.dumps(json_safe(value, bad), allow_nan=False), encoding="utf-8")
+    write_new(p, json.dumps(json_safe(value, bad), allow_nan=False))
     size = len(value) if isinstance(value, (list, tuple, set, frozenset, dict, str)) else 1
     note = {"non_finite": f"{len(bad)} NaN / infinity written as null"} if bad else {}
     return _head(value, 100), {**note, "file": p.as_posix(), "total_length": size,
@@ -312,13 +330,13 @@ def as_complex(v: Any) -> Any:
 
 
 def jsonable(v: Any) -> Any:
-    """Make FEMM replies JSON-safe: complex -> {"re", "im"} (or a float if purely real)."""
+    """Make FEMM replies JSON-safe: complex -> {"re", "im"} (or a float if purely real), dict keys -> strings."""
     if isinstance(v, complex):
         return {"re": v.real, "im": v.imag} if v.imag else v.real
     if isinstance(v, (list, tuple)):
         return [jsonable(x) for x in v]
     if isinstance(v, dict):
-        return {k: jsonable(x) for k, x in v.items()}
+        return {k if isinstance(k, str) else str(k): jsonable(x) for k, x in v.items()}
     return v
 
 

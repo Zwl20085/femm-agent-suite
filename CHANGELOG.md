@@ -49,7 +49,9 @@ Fixed
 - Tools: arguments are checked before the first FEMM command, so a bad entry does not leave half an
   edit; a failed solve no longer leaves the old field marked as this model's solution; the session
   state follows raw commands in the order they ran, also in a script that fails; script runners close
-  stdin and read UTF-8; file names with a dot (`motor_1.5mm`) keep it; a failed screenshot keeps the
+  stdin and read UTF-8; `femm_run_script` returns a list or dict result whole (FEMM cuts its text at 255
+  characters; `femm_eval` warns), and calls made at the same moment no longer share a script or result
+  file; file names with a dot (`motor_1.5mm`) keep it; a failed screenshot keeps the
   existing image; block selections no longer toggle themselves off when a point is given twice;
   `femm_circuit_results` gives the resistance at any current.
 - Sessions and IPC: session names that would leave the work folder are refused; `timeout` must be
